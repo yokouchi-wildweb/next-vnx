@@ -261,3 +261,4 @@
 - id:20261104-084644-search-non-text-cast | date:2026-11-20T17:38:59Z | commit:34cb37376 | upstream:c65f18a5b7ac16e7913a063e0a818bd2fa96b1e8 | notes:-
 - id:20261104-084812-shadow-tokens-style-docs | date:2026-11-20T17:40:26Z | commit:21ccf0569 | upstream:f3ea021f7334141c8ca034dc500a499a5fa0e634 | notes:optional shadow move n/a
 - id:20261104-085545-marketing-layout-switch | date:2026-11-20T17:40:27Z | commit:69f527094 | upstream:1045c4f324ba5c2e8d1d0910d8c5de7444fa23f3 | notes:-
+- id:20261103-231610-auth-form-public-hooks | date:2026-11-20T17:44:34Z | commit:7f184a147 | upstream:9ed5977cf775377133616a72b6f0ff9a1697a88d | notes:job check passed (typecheck, eslint) on junction 79b0340c2 + this head
