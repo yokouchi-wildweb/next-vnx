@@ -262,3 +262,4 @@
 - id:20261104-084812-shadow-tokens-style-docs | date:2026-11-20T17:40:26Z | commit:21ccf0569 | upstream:f3ea021f7334141c8ca034dc500a499a5fa0e634 | notes:optional shadow move n/a
 - id:20261104-085545-marketing-layout-switch | date:2026-11-20T17:40:27Z | commit:69f527094 | upstream:1045c4f324ba5c2e8d1d0910d8c5de7444fa23f3 | notes:-
 - id:20261103-231610-auth-form-public-hooks | date:2026-11-20T17:44:34Z | commit:7f184a147 | upstream:9ed5977cf775377133616a72b6f0ff9a1697a88d | notes:job check passed (typecheck, eslint) on junction 79b0340c2 + this head
+- id:20261104-173649-feature-gate-relocate | date:2026-11-20T17:49:20Z | commit:4b2b96615 | upstream:73886ed682121898eb505d70b478b0bf739af57f | notes:FEATURE_GATE_CHECK=all test:feature-gate 15/15; job check passed (typecheck, eslint) on junction 487746afe + this head
