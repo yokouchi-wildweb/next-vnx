@@ -234,6 +234,45 @@ describe("ownership:check", () => {
     });
   });
 
+  describe("既定(*.default.*)はそこを作ったリポの物(default-add / default-edit)", () => {
+    /** 上流のページ(既定 frame.default.ts あり・なし)を持つ親 */
+    function parentWithPages() {
+      const parent = makeParent();
+      write(parent, "src/app/(user)/(public)/news/page.tsx", "export default 1;\n");
+      write(parent, "src/app/(user)/(public)/news/frame.default.ts", "export const frameDefault = { page: {} };\n");
+      write(parent, "src/app/(user)/(protected)/layout.tsx", "export default 1;\n");
+      commitAll(parent, "pages");
+      return parent;
+    }
+
+    test("親のルートの隣に足した frame.default.ts と、親の frame.default.ts の書き換えは違反(1)、中間 Tier の物にしない", () => {
+      const fork = makeFork(parentWithPages());
+      write(fork, "src/app/(user)/(protected)/frame.default.ts", "export const frameDefault = { layout: {} };\n");
+      write(fork, "src/app/(user)/(public)/news/frame.default.ts", "export const frameDefault = { page: { fill: true } };\n");
+      commitAll(fork, "defaults");
+      const result = runCheck(fork);
+      assert.equal(result.status, "fail");
+      const reasonOf = (path) => result.entries.find((entry) => entry.path === path)?.reason;
+      assert.equal(reasonOf("src/app/(user)/(protected)/frame.default.ts"), "default-add");
+      assert.equal(reasonOf("src/app/(user)/(public)/news/frame.default.ts"), "default-edit");
+      assert.deepEqual(result.middleTier, []);
+      const out = cli(fork);
+      assert.equal(out.status, 1);
+      assert.match(out.stdout, /\[default-add\] src\/app\/\(user\)\/\(protected\)\/frame\.default\.ts/);
+    });
+
+    test("親のルートの隣の frame.ts と、自分のルートの frame.default.ts / frame.ts は合格(0)", () => {
+      const fork = makeFork(parentWithPages());
+      write(fork, "src/app/(user)/(public)/news/frame.ts", "export const frame = { page: { fill: true } };\n");
+      write(fork, "src/app/(user)/(protected)/frame.ts", "export const frame = { layout: {} };\n");
+      write(fork, "src/app/(user)/(public)/mine/page.tsx", "export default 1;\n");
+      write(fork, "src/app/(user)/(public)/mine/frame.default.ts", "export const frameDefault = { page: {} };\n");
+      commitAll(fork, "frames ok");
+      const result = runCheck(fork);
+      assert.equal(result.status, "pass", JSON.stringify(result.entries.filter((e) => e.verdict === "violation")));
+    });
+  });
+
   test("受け口の行は生成区画(宣言から): core の受け口の印なしの項目と core の 1 行スイッチの .replace は合格、受け口の外の core への追加は core-add", () => {
     const parent = makeParent();
     const intakePath = "src/lib/forkOwnership/intake.txt";

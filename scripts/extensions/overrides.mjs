@@ -12,6 +12,7 @@ import { SEARCH_ROOT } from "../../src/lib/forkOwnership/declarations.mjs";
 // <対象> は user.role・user.profile のように . も含む
 const OVERRIDE_FILE = /^(?:[A-Za-z_][\w.-]*\.override|override)\.(ts|tsx)$/;
 const CRON_DIR = "src/app/api/cron";
+const FRAME_OVERRIDE = /^src\/app\/(?:.*\/)?frame\.override\.tsx?$/;
 
 /** 空白とコメントだけのソースか(cron・serviceRegistry の生成器と同じ判定) */
 export const isBlankSource = (text) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "").trim() === "";
@@ -20,6 +21,8 @@ export const isBlankSource = (text) => text.replace(/\/\*[\s\S]*?\*\//g, "").rep
 const isOverridePath = (path) => {
   const name = path.slice(path.lastIndexOf("/") + 1);
   if (!OVERRIDE_FILE.test(name)) return false;
+  // src/app の frame.override.ts は override ではない(枠の宣言は frame.default.ts / frame.ts。止めるのは frames.mjs)
+  if (FRAME_OVERRIDE.test(path)) return false;
   return !name.startsWith("override.") || new RegExp(`^${CRON_DIR}/[^/]+/override\\.ts$`).test(path);
 };
 

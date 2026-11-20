@@ -3,6 +3,7 @@
 // 仕様: ./README.md「判定」
 
 import { matchIntake } from "./intake.mjs";
+import { classifyDottedName } from "./dottedNames.mjs";
 import { overrideTargetUnit, placeUnitOf } from "./unitNames.mjs";
 import { parseForkRegions, stripOwnedRegions } from "./regions.mjs";
 
@@ -24,6 +25,8 @@ export const REASONS = {
   "gate-add": "violation", // 門番 src/featureGate/ の中への受け口の項目でない追加(受け口は rules/・alwaysOnExceptions/・dependencyExceptions/・required/)
   "unit-clash": "violation", // 検査する場所(受け口・wiring・route の隣・scripts の直下)への追加が基準の単位と同名(x.ts と x.tsx、ファイルとフォルダ)
   "override-own": "violation", // fork が足した <対象>.override の対象が基準に無い(override は上の Tier の項目にだけ)
+  "default-add": "violation", // fork が基準のファイルのあるフォルダに <名前>.default.* を足した(既定はそこを作ったリポの物。自分のフォルダの自分の既定は可)
+  "default-edit": "violation", // fork が基準の <名前>.default.* を書き換えた(既定の上に重ねる側のファイルに書く。例 frame.default.ts → 隣の frame.ts)
   "outside-intake": "violation", // 受け口の外の書き換え
   "outside-region": "violation", // fork の区画の外も書き換えた
   "region-markers": "violation", // fork の区画の印が壊れている
@@ -72,6 +75,10 @@ function judgeModified(rule, baseText, headText) {
     : "outside-intake";
 }
 
+const dirOf = (path) => path.slice(0, Math.max(path.lastIndexOf("/"), 0));
+/** <名前>.default.<拡張子>(既定。D173: そこを作ったリポだけが書く) */
+const isDefaultName = (path) => classifyDottedName(path.slice(path.lastIndexOf("/") + 1)).kind === "default";
+
 /**
  * @param {{
  *   changes: { status: string, path: string, from?: string }[],  // git diff --name-status -M <base> HEAD の各行(R は from → path)
@@ -88,6 +95,8 @@ function judgeModified(rule, baseText, headText) {
  */
 export function judge({ changes, baseText, headText, baseLibs, baseHasCore = false, baseHasGate = false, intake, places = null, baseUnits = new Map() }) {
   const libs = new Set(baseLibs);
+  // 基準のファイルのあるフォルダ(親の物の隣への *.default.* の追加 = default-add)
+  const baseDirs = new Set([...baseUnits.values()].map(dirOf));
   const entries = changes.map((change) => {
     const status = change.status[0];
     const rule = matchIntake(intake, change.path);
@@ -100,6 +109,7 @@ export function judge({ changes, baseText, headText, baseLibs, baseHasCore = fal
       if (lib !== null && libs.has(lib)) reason = "ancestor-lib-add";
       else if (baseHasCore && change.path.startsWith(CORE_PREFIX) && (rule === null || rule.kind === "debt")) reason = "core-add";
       else if (baseHasGate && change.path.startsWith(GATE_PREFIX) && (rule === null || rule.kind === "debt")) reason = "gate-add";
+      else if (places && isDefaultName(change.path) && baseDirs.has(dirOf(change.path))) reason = "default-add";
       else if (unit !== null && baseUnits.has(unit)) {
         reason = "unit-clash";
         clash = baseUnits.get(unit);
@@ -109,6 +119,8 @@ export function judge({ changes, baseText, headText, baseLibs, baseHasCore = fal
       reason = "deleted";
     } else if (status === "R") {
       reason = "renamed";
+    } else if (places && isDefaultName(change.path)) {
+      reason = "default-edit";
     } else {
       reason = judgeModified(rule, baseText(change.path) ?? "", headText(change.path) ?? "");
     }

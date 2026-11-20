@@ -80,6 +80,7 @@ export const extensionPoints = {
 
 - 検査(`extensions:check`、`switches.mjs`): `<名前>.default.ts(x)` があれば隣にスイッチが要る / スイッチはコメントを除いて re-export 1 文だけ / 指す先は `<名前>.default` か `<名前>.replace` で実在する(旧い fork の名前の印つきの先は止めて移し方を案内する)/ 上流(Tier1)のスイッチは `.default` を指す / 隣に `<名前>.default` の無い `<名前>.replace` は孤立で失敗(route の隣 `_layout` / `_screen` / `_components` は `test:screens` の側)
 - 多段: 下の Tier は同じスイッチを書き換える(親の実装を使い続けるなら触らない)
+- `.default` は作ったリポが出す既定の共通の印(D171)で、1 行スイッチだけの物ではない。`.default` を使うほかの仕組みは自分のファイルの形を 1 か所で公開し(例 `frames.mjs` の `CLAIMED_DEFAULTS` = `src/app` の `frame.default.ts`。形 `{ by, under, name | pattern }`)、`switches.mjs` の `CLAIMERS` に足す。名乗った形はスイッチの既定として扱わない
 - page.tsx・枠の layout.tsx の 1 行スイッチ(`_screen` / `_components` を指す)は別の仕組み(`src/lib/screens/README.md`、`test:screens`)
 
 ## override(既定を変える隣のファイル)
@@ -89,6 +90,12 @@ export const extensionPoints = {
 - 足した Tier の物。下の Tier は同じファイルを書き換える: 受け継ぐ = 触らない / 既定へ戻す = キーを消すかファイルを消す / 全部を戻す = 空(空白とコメントだけ = 不在と同じ)。合成は git の merge だけ
 - **上流(Tier1)は override を出荷しない**(空のものも)。既定は既定の場所に書く。検査: `extensions:check`(`overrides.mjs`)
 - 生成器・検査は空のファイルと不在を同じに扱う(cron の `scripts/cron/discover.ts`・`scripts/registry/serviceRegistry/discover.mjs`)
+
+## 枠の表(frame.default.ts / frame.ts の宣言から)
+
+- `src/app` の `frame.default.ts`(ルートを作ったリポの既定、`frameDefault`)と `frame.ts`(その下のリポの宣言、`frame`。既定の上に重なる)を `frames.mjs` が字面で読み(`literalOf`)、親の鎖を解決した表を枠の根ごとに `<枠の根>/_layout/extensions/frameTable.ts` へ書く(`src/app/(user)`・`src/app/admin`。一覧の数に入る)。範囲はキー `layout` / `page` で名指す。宣言の書き方・重ねる順・表の形: `src/app/_layout/frame/README.md`
+- 失敗: 枠の外・隣に layout / page が無い・`layout:` / `page:` の相手が無い・キーが無い・知らないキー・private / @slot / intercepting の下・形の違う値・宣言にない部位・ほかの名前(`frame.override.ts` など)・上流(Tier1)の `frame.ts`。全部の部位を隠す宣言は warn(止めない)
+- 親の物の隣に `*.default.*` を足す・親の既定を書き換えるのは `ownership:check` の default-add / default-edit(git の分岐点が要るので生成器は見ない)。親のルートの隣に `frame.ts` を足すのは intake の `add` 行
 
 ## 受け口の一覧の生成区画(intake.txt)
 
@@ -108,6 +115,7 @@ export const extensionPoints = {
 | `src/lib/forkOwnership/declarations.mjs` | 宣言の探索とリテラルの読み取り(宣言の唯一の読み手。ここには置かない) |
 | `extensions.mjs` | 項目の走査・一覧の組み立て・ずれと手で置いたファイルの検出 |
 | `intake.mjs` | 受け口の一覧の生成区画の行 |
+| `frames.mjs` | 枠の表(frame.default.ts / frame.ts の解決) |
 | `derive/featureTables.mjs` | 組み込みの変換(規則の features → tables) |
 | `pureImports.mjs` | 値 import の推移の検査と override のキーの読み取り |
 | `switches.mjs` / `overrides.mjs` | 1 行スイッチの形・孤立した `.replace`、孤立した override と上流の override の検査 |
