@@ -21,7 +21,7 @@ auth/
 │   │   ├── sendSignInLink.ts / sendEarlyRegistrationLink.ts / sendPasswordResetLink.ts / sendEmailChangeLink.ts
 │   │   └── phoneVerification/   # 電話番号の重複チェック・OTP 検証
 │   └── client/          # 各 /api/auth/* を呼ぶ ClientService (axios + normalizeHttpError)
-├── hooks/               # useAuthSession, useLogout, usePreRegistration, useRegistration, oauth/* など
+├── hooks/               # useAuthSession, useLogout, usePreRegistration, useRegistration, useEmailRegistrationForm / useOAuthRegistrationForm / useVerificationEmailSendForm / useEarlyRegistrationSendForm / useOAuthSignupFlow (公開 hook の契約表), oauth/* (内部の部品), registration/・signup/ (内部) など
 ├── components/          # AuthSessionProvider 系, Signup / Verification / Registration / OAuth / UserLogin / AdminLogin / PhoneVerification 等
 └── utils/               # password.ts (hash/verify), createOAuthProvider.ts など
 ```
@@ -107,6 +107,56 @@ API ルート側の認可はファクトリーが構造的に強制する（`cre
 - ログアウト: `useLogout` → `services/client/logout.ts` → `POST /api/auth/logout`（Cookie 削除）
 - `AuthSessionClientProvider` は `useFirebaseAuthSync`（JWT はあるのに Firebase Auth が未サインインのとき `/api/auth/firebase-token` のカスタムトークンで再サインイン）と DAU 記録も担う
 - 管理者ログイン: `AdminLogin` + `useAdminLogin` → `POST /api/auth/local/login`（admin カテゴリのみ、失敗は `loginAudit` で記録・ロックアウト判定）
+
+## 公開 hook の契約表
+
+認証の守り（reCAPTCHA・ID トークン・セッション更新・遷移）と form の処理は `hooks/` 直下の公開 hook が持ち、既定の部品は hook を呼んで描くだけ。fork が画面を作り替えるときは処理を写さず同じ hook を呼び、返る `form` を `AppForm` + 任意の markup（`FieldRenderer` 等）で描く。契約 = hook の名前・引数・戻り値・form の項目名（変えるときは notice）。
+
+- `hooks/registration/`・`hooks/signup/` は公開 hook の内部（送信の流れ `submitFlow.ts` / `sendFlow.ts`・共通の送信 hook・formEntities）。`hooks/oauth/transition.ts`（OAuth の遷移の決め方）も内部。部品・fork はここを import しない
+- 送信の流れの単体テスト: `pnpm test:auth-registration-flow`
+
+### 本登録 form（`/signup/register`）
+
+| hook | 引数 | form の項目名 |
+| --- | --- | --- |
+| `useEmailRegistrationForm()` | なし | `email`（localStorage の認証済みメール、読み取り専用）・`name`・`password`・`passwordConfirmation`（double モードのみ）・`role`・`profileData`・`inviteCode`・`agreeToTerms` |
+| `useOAuthRegistrationForm()` | なし | `email`・`name`（provider のプロフィールで初期化）・`role`・`profileData`・`inviteCode`・`agreeToTerms` |
+
+戻り値（2 本共通。Email は `passwordConfirmationRequired` が加わる）:
+
+- `form`: `UseFormReturn<EmailRegistrationFormValues | OAuthRegistrationFormValues>`（zodResolver 済み。型は同じファイルから export）
+- `onSubmit(values)`: `AppForm` の `onSubmit` に渡す。セッション確認（無し = 401 文言・Email はメール一致・OAuth は provider を検査）→ 未適用の招待コードなら止める → ID トークン + reCAPTCHA v3 で登録 → `refreshSession` → `/signup/complete` へ遷移（遷移ガード経由）
+- `isLoading`: 登録 API の通信中
+- `rootErrorMessage`: `form` の root エラー（`string | null`）。失敗の文言・429 silent の文言が入る
+- `selectedRole` / `profiles`: `RoleProfileFields` に渡すロールとプロフィール設定
+- `inviteCodeState`: `InviteCodeField` の `state`（`InviteCodeApplyState`）
+- `recaptchaV2`: `{ open, siteKey, onClose, onVerify }`。v2 チャレンジが要求されたとき `RecaptchaV2Challenge` に渡す（`siteKey` が null の間は描かない）。v2 トークンを得ると保留中の内容で自動で再送する
+- `rateLimitWarning`: `{ open, onOpenChange }`。429（silent でない）で開く `RateLimitWarningModal` 用
+- `passwordConfirmationRequired`（Email のみ）: パスワード（確認）欄を出すか
+
+### メール送信 form（`/signup` のメール入力・`/entry` の事前登録）
+
+| hook | 引数 | form の項目名 |
+| --- | --- | --- |
+| `useVerificationEmailSendForm({ urlAfterEmailSent })` | `urlAfterEmailSent`: 送信後の遷移先 | `email` |
+| `useEarlyRegistrationSendForm({ urlAfterEmailSent })` | 同上 | `email` |
+
+戻り値（2 本共通。メール認証は `recaptchaV2` が加わる）:
+
+- `form`: `UseFormReturn<EmailSendFormValues>`（zodResolver 済み。型は `useVerificationEmailSendForm` から export）
+- `onSubmit(values)`: `AppForm` の `onSubmit` に渡す。登録済みのメールなら root エラーで止める → （メール認証のみ reCAPTCHA v3）→ メールアドレスを localStorage へ保存（本登録 form が読む）→ リンクを送信 → `urlAfterEmailSent` へ遷移
+- `isSubmitting`: 送信中（事前登録は登録済み確認中も含む）
+- `rootErrorMessage`: `form` の root エラー（`string | null`）。登録済み・送信失敗の文言
+- `recaptchaV2`（メール認証のみ）: `{ open, siteKey, onClose, onVerify }`。`RecaptchaV2Challenge` に渡す。v2 トークンを得ると保留中のメールアドレスへ自動で再送する
+
+### OAuth の登録・ログイン（`/signup/oauth`）
+
+| hook | 引数 | 戻り値 |
+| --- | --- | --- |
+| `useOAuthSignupFlow({ provider, redirectTo })` | `provider?: UserProviderType`・`redirectTo?: string`（登録済みユーザーのログイン後の遷移先、既定 `"/"`） | `{ phase, requiresReactivation }` |
+
+- 中で `useOAuthPhase`（認証の段階: initial / redirecting / processing / completed / alreadyRegistered / invalidProcess）を進め、段階が決まると移る: `completed` = `APP_FEATURES.auth.signup.afterVerificationPath?method=thirdParty` へ遷移ガード経由 / `alreadyRegistered` + 休会中 = `/reactivate` へ置き換え / `alreadyRegistered` = 成功トースト「登録済みユーザーでログインしました」+ `redirectTo` へ置き換え
+- 画面は `phase` ごとの表示（読み込み中・`InvalidProcessState`）だけを描く。`useOAuthPhase` は段階だけが要る呼び出し向けに残る（遷移はしない）
 
 ## 関連
 
