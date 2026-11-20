@@ -219,3 +219,4 @@
 - id:20261102-220346-hotfix-pick-checks | date:2026-11-20T17:21:46Z | commit:3afd625f6 | upstream:d59e30b61d6b3e95a50dfe2a721a4f632a43816d | notes:required_actions none
 - id:20261102-222255-frame-mobile-a11y | date:2026-11-20T17:22:14Z | commit:f55d9dcc6 | upstream:afdef418aaa122e2449c699612ba8558e9f32717 | notes:-
 - id:20261102-222312-picker-popover-side-single-scroll | date:2026-11-20T17:23:46Z | commit:c5b598254 | upstream:77d7d7a5fd527bf4d1b628de3527b11e10fe6e13 | notes:-
+- id:20261102-222212-plural-inflection-lib | date:2026-11-20T17:23:46Z | commit:d0bd7aaa5 | upstream:bac0cd5abfd4a30fdb91e8f49f06d949db751a3f | notes:-
