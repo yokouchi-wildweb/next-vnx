@@ -237,3 +237,4 @@
 - id:20261103-124908-media-failed-upload-restore | date:2026-11-20T17:25:47Z | commit:fb45446cf | upstream:cc2b5eba692a0e3274411d66f769f206a3529062 | notes:-
 - id:20261103-132000-firestore-where-unsupported-op-throws | date:2026-11-20T17:25:48Z | commit:64919d3a2 | upstream:47845cca744aaf6eb9131257de95d0155c78cf2f | notes:-
 - id:20261103-133000-format-date-ja-fixed-zone | date:2026-11-20T17:25:49Z | commit:f215008cb | upstream:d8f3cb8610fd799de7680948228a9439b192aa86 | notes:typecheck left to job check / Yardmaster
+- id:20261103-134000-user-name-sanitize | date:2026-11-20T17:25:50Z | commit:91053a864 | upstream:75e573942fb2bd56c4f1d308b4a15f93d1ce0989 | notes:-
