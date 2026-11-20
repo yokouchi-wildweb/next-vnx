@@ -214,3 +214,4 @@
 - id:20261101-191742-core-indexes | date:2026-11-20T17:21:26Z | commit:ca9939889 | upstream:1b4cc443ddcca1a51a8faa108ad0156d704f637a | notes:step 1 is oripa-do only; fork has no .fork-ownership permits
 - id:20261101-192021-sort-key-index-recipe | date:2026-11-20T17:21:30Z | commit:b404a6f09 | upstream:07ab718ce6e9884c92f861857f93066fdb92d528 | notes:no db:push needed (no sort index declared in fork)
 - id:20261101-203337-collection-guide-large-table | date:2026-11-20T17:21:34Z | commit:9a1c24b8e | upstream:2c3b62b7229b89d4eba3f5f9bc3c5fb0810eb5f9 | notes:-
+- id:20261102-153615-firestore-softdelete-deletedat | date:2026-11-20T17:21:38Z | commit:cdc6e4536 | upstream:4236af3852001397e85d260824d18b6255bf0618 | notes:-
