@@ -258,3 +258,4 @@
 - id:20261103-095341-fork-name-markers-removed | date:2026-11-20T17:37:09Z | commit:b2a8bf1ef | upstream:60d2e689528534f70c8f328abca08c325e36c9f2 | notes:job check passed (typecheck, eslint) on junction ba131a777 + 54bc01dc7
 - id:20261104-084536-codemod-display-spread | date:2026-11-20T17:38:58Z | commit:fb8abec1f | upstream:c64fb89f800ee8c000e1f45523a30104aa94ec20 | notes:-
 - id:20261104-084626-enum-switch-input | date:2026-11-20T17:38:58Z | commit:f65f125b3 | upstream:695776f98b2b12229b99bbe89f4513cd6fa98ae6 | notes:-
+- id:20261104-084644-search-non-text-cast | date:2026-11-20T17:38:59Z | commit:34cb37376 | upstream:c65f18a5b7ac16e7913a063e0a818bd2fa96b1e8 | notes:-
