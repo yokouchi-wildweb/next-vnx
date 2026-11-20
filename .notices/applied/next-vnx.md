@@ -260,3 +260,4 @@
 - id:20261104-084626-enum-switch-input | date:2026-11-20T17:38:58Z | commit:f65f125b3 | upstream:695776f98b2b12229b99bbe89f4513cd6fa98ae6 | notes:-
 - id:20261104-084644-search-non-text-cast | date:2026-11-20T17:38:59Z | commit:34cb37376 | upstream:c65f18a5b7ac16e7913a063e0a818bd2fa96b1e8 | notes:-
 - id:20261104-084812-shadow-tokens-style-docs | date:2026-11-20T17:40:26Z | commit:21ccf0569 | upstream:f3ea021f7334141c8ca034dc500a499a5fa0e634 | notes:optional shadow move n/a
+- id:20261104-085545-marketing-layout-switch | date:2026-11-20T17:40:27Z | commit:69f527094 | upstream:1045c4f324ba5c2e8d1d0910d8c5de7444fa23f3 | notes:-
