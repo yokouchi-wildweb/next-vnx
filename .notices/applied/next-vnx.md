@@ -231,3 +231,4 @@
 - id:20261103-103553-tsconfig-drop-baseurl | date:2026-11-20T17:25:44Z | commit:897ae0b6f | upstream:2fdadd657a19acf9dc98d30f95da8c0c0c962fd9 | notes:typecheck / ownership run by job check at the junction; pnpm build not run here
 - id:20261103-123202-order-status-routed-taken | date:2026-11-20T17:25:44Z | commit:7aa6d4c97 | upstream:a91010044252e1cd9c7f85dc9982659875fc6947 | notes:-
 - id:20261103-123638-fix-pick-ahead | date:2026-11-20T17:25:45Z | commit:fec3befef | upstream:76ebe669597c485b175a896669682b40b63d912f | notes:-
+- id:20261103-130000-user-delete-route-soft-delete | date:2026-11-20T17:25:45Z | commit:0be09fa2b | upstream:c250763011274f417192bfe07d5bdfb93882418c | notes:typecheck left to job check / Yardmaster
