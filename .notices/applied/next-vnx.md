@@ -244,3 +244,5 @@
 - id:20261103-125408-dc-delete-code-references | date:2026-11-20T17:25:53Z | commit:4460da17b | upstream:1c74213084f1db637288120af805b7c5e29fd6e3 | notes:required_actions none
 - id:20261103-125440-infinite-scroll-revalidate-on-focus | date:2026-11-20T17:25:54Z | commit:675e5e62a | upstream:b0c61acb5eaaf74bb9c3404eb2cf8791e04fa0e5 | notes:-
 - id:20261103-125547-setting-test-fork-sections | date:2026-11-20T17:29:25Z | commit:3e3428788 | upstream:d76654613cde7bd1d03d2f9abce8b8f2e4a18656 | notes:-
+- id:20261103-140000-small-fixes-from-council-survey | date:2026-11-20T17:29:27Z | commit:3b06b850e | upstream:aa3dc5a37629cf47e853f435711448dcbe0844c9 | notes:rate-limit key source changes to readClientIp (counters restart once on hosts with x-vercel-forwarded-for) — no fork action
+- id:20261103-134731-fork-copy-policy-docs | date:2026-11-20T17:29:28Z | commit:a55aa3609 | upstream:8b31ba8aba9bb2933b1775449d500696a3ef2e36 | notes:-
