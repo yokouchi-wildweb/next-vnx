@@ -72,7 +72,9 @@
     "test:data-migration-db": "cross-env APP_ENV=.env.development npx tsx --import ./scripts/test/serverOnlyStub.mjs --test src/features/core/storageObject/dataMigrationImport.db.test.ts",
     "test:worktree": "npx tsx --import ./scripts/test/serverOnlyStub.mjs --test scripts/worktree/worktree.test.ts",
     "test:cron-wiring": "npx tsx --import ./scripts/test/serverOnlyStub.mjs --test scripts/cron/cronWiring.test.mjs",
-    "test:feature-gate": "npx tsx --import ./scripts/test/serverOnlyStub.mjs --test src/proxies/featureGate.test.mjs",
+    "test:feature-gate": "npx tsx --import ./scripts/test/serverOnlyStub.mjs --test src/featureGate/checks/featureGate.test.mjs",
+    "test:feature-gate:reach": "node --test src/featureGate/checks/reachability.test.mjs",
+    "test:feature-gate:tools": "npx tsx --import ./scripts/test/serverOnlyStub.mjs --test src/featureGate/checks/gateTools.test.ts",
     "test:proxy-frame": "node --test scripts/proxies/proxyFrame.test.mjs",
     "test:extensions": "node --test scripts/extensions/extensions.test.mjs",
     "test:extension-items": "npx tsx --import ./scripts/test/serverOnlyStub.mjs --test scripts/extensions/upstreamItems.test.mts",
@@ -194,7 +196,7 @@
     "test:script-entries": "node --test scripts/script-entries/check.test.mjs",
     "test:no-server-action": "node --test eslint-rules/no-server-action.test.mjs",
     "test:domain-display": "node --test scripts/registry/alpha/domainDisplay.test.mjs",
-    "test:codemods": "node --test scripts/codemods/domain-display-buttons.test.mjs scripts/codemods/wiring-domains-split.test.mjs scripts/codemods/crud-entry-split.test.mjs scripts/codemods/domain-json-client-display.test.mjs scripts/codemods/fork-name-markers.test.mjs",
+    "test:codemods": "node --test scripts/codemods/domain-display-buttons.test.mjs scripts/codemods/wiring-domains-split.test.mjs scripts/codemods/crud-entry-split.test.mjs scripts/codemods/domain-json-client-display.test.mjs scripts/codemods/fork-name-markers.test.mjs scripts/codemods/feature-gate-relocate.test.mjs",
     "test:client-chunks": "node --test scripts/bundle/clientChunks.test.mjs && node scripts/bundle/clientChunks.mjs"
   },
   "engines": {
