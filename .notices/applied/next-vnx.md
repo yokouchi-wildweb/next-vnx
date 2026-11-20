@@ -239,3 +239,4 @@
 - id:20261103-133000-format-date-ja-fixed-zone | date:2026-11-20T17:25:49Z | commit:f215008cb | upstream:d8f3cb8610fd799de7680948228a9439b192aa86 | notes:typecheck left to job check / Yardmaster
 - id:20261103-134000-user-name-sanitize | date:2026-11-20T17:25:50Z | commit:91053a864 | upstream:75e573942fb2bd56c4f1d308b4a15f93d1ce0989 | notes:-
 - id:20261103-125116-route-transition-overlay-removed | date:2026-11-20T17:25:51Z | commit:e623b2dfa | upstream:5ecb18abdfe17c1da982023d3b19507d91a824fe | notes:-
+- id:20261103-125018-data-import-partial-failure | date:2026-11-20T17:25:51Z | commit:5e01fab85 | upstream:917b4edf2b9fa2b285065d61313b140e7a9c1a98 | notes:-; open: tell admins that related rows edited inside an export ZIP are no longer applied to existing rows on re-import (import related domain from its own screen) | human:notice manual_steps
