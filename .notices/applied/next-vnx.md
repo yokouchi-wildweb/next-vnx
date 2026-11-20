@@ -212,3 +212,4 @@
 - id:20261101-183106-actor-through-routes | date:2026-11-20T17:21:11Z | commit:2fa44f90a | upstream:45b337a85c25b6f2e811ede401713350497e0503 | notes:git grep of both patterns outside src/features/core = 0 hits
 - id:20261101-183231-crud-client-query-timeout | date:2026-11-20T17:21:17Z | commit:96fd5af18 | upstream:71d00bfb4693bdec5f809e2ebe5d4c6843bd55e8 | notes:fork has no permit on apiClientFactory.ts; WhereExpr users in fork paths are upstream screens/routes
 - id:20261101-191742-core-indexes | date:2026-11-20T17:21:26Z | commit:ca9939889 | upstream:1b4cc443ddcca1a51a8faa108ad0156d704f637a | notes:step 1 is oripa-do only; fork has no .fork-ownership permits
+- id:20261101-192021-sort-key-index-recipe | date:2026-11-20T17:21:30Z | commit:b404a6f09 | upstream:07ab718ce6e9884c92f861857f93066fdb92d528 | notes:no db:push needed (no sort index declared in fork)
