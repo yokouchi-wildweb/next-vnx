@@ -233,3 +233,4 @@
 - id:20261103-123638-fix-pick-ahead | date:2026-11-20T17:25:45Z | commit:fec3befef | upstream:76ebe669597c485b175a896669682b40b63d912f | notes:-
 - id:20261103-130000-user-delete-route-soft-delete | date:2026-11-20T17:25:45Z | commit:0be09fa2b | upstream:c250763011274f417192bfe07d5bdfb93882418c | notes:typecheck left to job check / Yardmaster
 - id:20261103-124738-block-ref-prop | date:2026-11-20T17:25:46Z | commit:d54c0dfd3 | upstream:4cb3dea9f714f62426f2805772ce212c5da8f0b0 | notes:-
+- id:20261103-131000-coupon-redeem-failure-recorded | date:2026-11-20T17:25:46Z | commit:ba5f96a35 | upstream:c970c234313e103d54f88899292f179cff54df03 | notes:-
