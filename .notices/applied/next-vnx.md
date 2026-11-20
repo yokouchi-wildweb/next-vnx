@@ -249,3 +249,4 @@
 - id:20261103-134732-closed-orders-resolves | date:2026-11-20T17:29:28Z | commit:6eba7d3f9 | upstream:653e677fcc3e6b17609a588e5d18f8f9c2456138 | notes:-
 - id:20261103-125532-infinite-scroll-list-loadmore-error | date:2026-11-20T17:32:50Z | commit:1c91ab881 | upstream:141a3410adb02d865dc897b179a9bc1b87e24840 | notes:-
 - id:20261103-125656-wiring-test-fork-items | date:2026-11-20T17:32:50Z | commit:3f9bd1c5f | upstream:deb1cd299d046d9ce84c7141b64b30f2f507b5b4 | notes:-
+- id:20261103-125709-flux-out-of-segment-check-renames | date:2026-11-20T17:32:50Z | commit:fd74ce844 | upstream:d9b4cec2a7788663ff7391fccf2a9a0e7efa17b7 | notes:required_actions none
