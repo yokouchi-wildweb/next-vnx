@@ -229,3 +229,4 @@
 - id:20261103-093026-route-map-read-parts-access | date:2026-11-20T17:23:49Z | commit:149ec523d | upstream:9ccc312c80b6c2ba438f733353385bc583468c1d | notes:-
 - id:20261103-093235-route-map-viewer | date:2026-11-20T17:23:50Z | commit:6154eaf34 | upstream:f0897b5cac71afbf6e67425a0751d7fc944673ea | notes:required_actions none
 - id:20261103-103553-tsconfig-drop-baseurl | date:2026-11-20T17:25:44Z | commit:897ae0b6f | upstream:2fdadd657a19acf9dc98d30f95da8c0c0c962fd9 | notes:typecheck / ownership run by job check at the junction; pnpm build not run here
+- id:20261103-123202-order-status-routed-taken | date:2026-11-20T17:25:44Z | commit:7aa6d4c97 | upstream:a91010044252e1cd9c7f85dc9982659875fc6947 | notes:-
