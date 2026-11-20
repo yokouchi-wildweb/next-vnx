@@ -77,7 +77,7 @@ gate.filter(menuItems);          // server の gate.filter と同じ判定(hidde
 | 部品 | 場所 | いつ効くか | やること |
 |---|---|---|---|
 | 規則 | `rules/<名前>.ts` の `export const rule` | — | 1 機能 1 ファイル、名前 = ファイル名 = `FeatureName`。`pathPatterns` / `features` / `enabled()` / `redirectTo` |
-| 一覧 | `extensions/rules.ts`（生成物） | — | 規則 + 名前 + `features` から導いた表名。読み手は入口(`gate`・`node.ts` の `rules`)を通してこれだけを読む |
+| 一覧 | `extensions/rules.ts`（生成物） | — | 規則 + 名前 + `features` から導いた表名と汎用 API の住所(`domainApiPaths`)・設定の節の住所(`settingPaths`、どちらも `pathPatterns` にも足す)。読み手は入口(`gate`・`node.ts` の `rules`)を通してこれだけを読む |
 | ルートゲート | `src/proxies/featureGate.ts`(`gate.path` を呼ぶ) | リクエストごと | `pathPatterns` に一致するページを `/404`、API を 404 にする |
 | API の部品工場 | `src/wiring/apiRoute.ts` が `gate.path` を Factory の口 `gate` に結ぶ | API のリクエストごと | 閉じた住所の API は Factory も 404(proxy の安全網。`src/lib/routeFactory/README.md`) |
 | スキーマゲート | `node/gatedSchema.ts`（`@/featureGate/node` の `gatedSchema`、`pnpm db:push` / `db:push:check`） | push のとき | 導いた表を push 対象から外す |
@@ -92,7 +92,7 @@ import { APP_FEATURES } from "@/config/app/app-features.config";
 import type { FeatureGateRule } from "@/featureGate";
 
 export const rule: FeatureGateRule = {
-  pathPatterns: ["/wallet", "/api/wallet", "/api/me/wallet"],
+  pathPatterns: ["/wallet", "/api/me/wallet"], // 汎用 API の /api/wallet・/api/walletHistory は書かない(features から導く)
   features: ["core/wallet", "core/walletHistory"],
   enabled: () => APP_FEATURES.wallet.enabled,
 };
@@ -101,6 +101,8 @@ export const rule: FeatureGateRule = {
 - `pathPatterns` はセグメント境界の前方一致（`/demo` は `/demo-login` を含まない）。`=` を付けると完全一致（`=/mypage` は `/mypage` だけで、fork が `/mypage/<自分のページ>` を足しても巻き込まない）。照合は `src/lib/pathPattern`（門番の判定・ルート地図・test:feature-gate が共有）。動的セグメントは書けないので、値が config で決まるなら展開して書く（例: 通貨 slug ごとの `/wallet/<slug>/purchase`）
 - **閉じた住所の下の画面・API は一緒に閉じる**（前方一致）。上流の規則の接頭の下に fork が足した画面も閉じる
 - `features` = 外す表を持つ機能のフォルダ（`src/features` からの相対、文字列リテラルの配列）。表名は書かない: `extensions:generate`（宣言の `derive: "featureTables"`）がフォルダの下の全 `pgTable` から導く（`scripts/registry/tableScan.mjs`、字面・コメントの中は見ない）。fork が上流のフォルダに足した表も上流の規則が拾う。フォルダの一部の表だけを外す書き方は無い。表を持たない規則は `features` を書かない
+- **汎用 API の住所（`/api/<domain>`）は書かない**: 生成器が `features` の各フォルダの `services/server/domainEntry.ts` の `domainEntries` のキーから `/api/<キー>` を導き（字面）、一覧の項目の `domainApiPaths` と `pathPatterns` の後ろに足す（全部の読み手に効く）。`domainEntry.ts` の無いフォルダは何も足さない。手書きと重なると `test:feature-gate` が知らせる（上流の規則は失敗、fork の規則は表示だけ）。ドメインを足した・キーを変えたら `pnpm extensions:generate`（ずれは `extensions:check` が止める）
+- **設定の節の住所（`/admin/settings/<key>`）も書かない**: 設定の節（`src/features/core/setting/sections/`）に `feature: "<規則名>"`（か配列）を書くと、生成器がその規則の `settingPaths` と `pathPatterns` に足す（`scripts/extensions/derive/gateSettingPaths.mjs`）。管理メニューの行は住所の絞り込みで消える。規則名でない `feature` は生成で失敗
 - `enabled` は config の値を読む同期関数（値の置き場は config）
 - `redirectTo` を指定すると 404 の代わりにそこへ rewrite する（例: サインアップ停止中の `/signup-closed`）
 - 住所の重なりは許す（OR）。**行き先の違う重なりは、ファイル名の順で最初の無効な規則の `redirectTo`**。上流の規則どうしの行き先の違う重なりは `test:feature-gate` で失敗、fork の規則と上流の重なりは表示だけ
@@ -121,6 +123,20 @@ export const rule: FeatureGateRule = {
 - `drizzle-kit push` を直接叩くとゲートを通らない（全テーブルが作られる。消えはしない）。push は必ず `pnpm db:push` で行う
 - 外す表を残す表が外部キーで参照していると例外（導いた表に掛かる）
 
+### db:clear と閉じた機能の表
+
+`pnpm db:clear`（`scripts/db/clear/`、計画は純関数 `plan.ts`、検査 `pnpm test:db-clear`）は閉じた機能の表（`@/featureGate/node` の `closedTables`）に触れない。
+
+- 選べる表（対話の選択肢と `--all`）から閉じた表を外し、外した表は名前を出す
+- 選んだ表を参照する表を schemaRegistry の外部キーから推移的に足し、確認の前に「選んだ表 / 足した参照元 / 外した表（DB に無い・閉じた）」を見せる
+- DB にある閉じた表が消す表を参照していると、何も消さずに全部並べて exit 1（DB に無い閉じた表には制約も無いので止めない）
+- 消すのは 1 文の `TRUNCATE TABLE "a", "b", … RESTRICT`（全部消えるか何も消えないか。連鎖の削除は使わない）
+- 閉じた表も選び・参照元に足すのは `--include-closed` のときだけ
+
+### seed と閉じた機能
+
+`pnpm db:seed` の項目（`scripts/db/seed/data/registry.ts`）は省略可の `feature?: FeatureName | FeatureName[]` を持ち、1 つでも閉じていれば飛ばして名前を出す。閉じられるフォルダを import する項目に `feature` が無いと `pnpm test:db-seed` が落とす。詳細: `scripts/db/seed/README.md`「閉じた機能と seed」
+
 ### 決まりごと
 
 - **ゲート対象のドメインにルートを足したら、同じ規則の `pathPatterns` に追記する**（表は `features` のフォルダから自動で入る）。`pnpm test:feature-gate` が次を検査する:
@@ -140,10 +156,12 @@ export const rule: FeatureGateRule = {
 
 | 入口 | 閉じ方 |
 |---|---|
-| cron の `src/app/api/cron/<name>/task.ts` | `cronTask` に `enabled`（config を読む同期関数。CLI の `pnpm task` は proxy を通らない） |
+| cron の `src/app/api/cron/<name>/task.ts` | タスクの住所 `/api/cron/<name>` を、import する機能のフォルダを `features` に持つ規則の全部が `pathPatterns` で覆う（閉じた機能のタスクは route = `@/wiring/cronRoute`・`pnpm task`・`cron:generate` が住所で飛ばす。task.ts に機能の入切は書かない。`src/lib/cron/README.md`「機能の門」） |
 | 宣言に `alwaysOn: true` の拡張点の項目（`cleanupHandlers`・`coinIssuanceSources`・`rollupMetrics`） | 項目に `enabled` |
 | fork の手書きの登録表（下の `registries`） | 使い所を `...(<フラグ> ? [x] : [])` で包む |
 | 常に読み込まれる結線（`src/app/layout.tsx`・`src/wiring/**`・`src/proxies/**`・`src/featureGate/**`） | import しない。避けられないものは理由付きの例外表 |
+
+- 規則のファイル（`rules/<名前>.ts`）が機能のドメインの入切の値 `@/features/<d>/config`（`config.ts`、値だけ）を読むのは閉じ漏れに数えない（入切の値の置き場はそのドメインの config。`closable` のひな形がこの形）。`config.ts` が値の外（services・drizzle・server-only）に届くと到達の検査 `test:feature-gate:reach` が止める
 
 - 上流の例外表はテスト内の `ALWAYS_ON_EXCEPTIONS`（縮む表。当たらなくなった行は失敗）
 - **fork の分は 1 項目 1 ファイルの受け口に理由つきで**: `alwaysOnExceptions/<名前>.ts`(名前は英字始まりの英数字、fork の印は付けない。宣言の点 `alwaysOnExceptions`・`alwaysOnRegistries`)
@@ -163,8 +181,20 @@ export const rule: FeatureGateRule = {
 - upstream の機能を使わない: その機能のフラグを false にする。ルートは 404、テーブルは作られない。コードは削除しない
 - upstream の画面を使わない: 画面を消したり `_` 付きに rename したりせず（所有の検査で違反、src/lib/forkOwnership/README.md）、`APP_FEATURES.pages`（マイページ全体と account の各画面・/entry・/services・規約 3 種）か `adminConsole` のスイッチ（サンプルのドメイン・チャットルームの管理・通知テンプレート・デモユーザー）を false にする。止めたページはルート地図に `gated-off(<pattern>)` と載る。置き換えたいときは止めずに 1 行スイッチで `_components/` の Screen へ向ける
 - スイッチの無い upstream の画面を止めたい: upstream に依頼する（`/order <親>`）。fork の規則で upstream の画面を止めない（upstream の規則と重なり、merge のたびに見直しになる）
+- 新しいドメインを閉じられる形で作る: domain.json に `"closable": true`（Neon のみ）を書いて `pnpm forge`。dc:generate が規則 `rules/<domain>.ts`（管理画面の住所・`features`・`enabled`）と入切の値 `src/features/<domain>/config.ts` の `<SNAKE>_CONFIG.enabled`（既定 fork = true・Tier1 = false）を書き捨てで書く。汎用 API の住所は導出に任せる。画面を足したら規則の `pathPatterns` に手で足す
 - fork 自身の機能を閉じたい: `rules/<名前>.ts`(上流の規則と違う名前)に規則を 1 つ置き、`pnpm extensions:generate`。upstream の機能と一緒に開閉させるなら同じフラグを `enabled` に書く（例: `enabled: () => APP_FEATURES.payment.enabled`）
 - 機能を切ったら `pnpm test:feature-gate` が列挙するルート・表・入口を、規則に入れるか、呼び出し側でフラグを見る
+- ウォレットと購入を外す(規則 `wallet` と `payment` を閉じる): core を編集しなくてよい。画面・汎用 API・自前の API・webhook・cron(`wallet-*`・`expire-pending-purchases`)の住所が閉じ、常時実行の項目(一括調整のジョブ・退会の後片付け・コイン発行の源)が止まり、管理メニューの行と利用者の管理一覧の残高調整が消える(`checks/walletOff.test.tsx`、`test:feature-gate:client`)。残り(設定の議会の legate の持ち分、縮む表 `checks/dependencyDebt.mjs`): coupon の購入割引のカテゴリ(`coupon/handlers/init.ts` が常に登録)・コイン発行の源 `purchaseBonusGap` が config を直に読む(本物の config では一緒に閉じる)
+- 区切り gate-s3 の取り込み: 依存の検査が fork でも落ちる。codemod `scripts/codemods/feature-gate-s3.mjs` が今開いている機能の違反を `required/` に書き出し、cron の route.ts の import を直す(`scripts/codemods/README.md`)
+
+### features:list / features:set
+
+道具は門番の `node.ts`（`readFeatureReport`・`planFeatureSet`、`node/describe.ts`・`node/setEnabled.ts`）。scripts はそれを呼ぶだけ（`scripts/features/`）。
+
+- `pnpm features:list [--name <規則名>] [--json]`: 規則ごとに開閉・必須（`required/`）・住所（手書き / 汎用 API の導出 / 設定の節の導出）・機能のフォルダ・表・依存（閉じられるフォルダを外から値で読むファイルと、許された形。依存の検査の走査そのもの。上流の縮む表の行は「未」と出る）・名前の呼び出し箇所（`gate.enabled` / `gate.assert` / `useGate().enabled` の字面の `"<名前>"`。変数で渡す名前は見えない）。読むだけ
+- `pnpm features:set <規則名> on|off`: 規則の `enabled` が機能のドメインの config の `<X>_CONFIG.enabled` だけを読み（`enabled: () => X_CONFIG.enabled`、`@/features/<d>/config` から import）、その `config.ts` の `<X>_CONFIG` にリテラルの `enabled: true|false` が 1 つだけあるとき、その 1 行を書き換える（`closable` のひな形の形、L1.19）。それ以外は何も書かず、規則の `enabled` の字面（値を読む場所）を出して exit 2（手で直す）。必須の機能を off にしようとすると何も書かずに exit 1
+- `features:set` は `db:push`・`extensions:generate` を打たない（表を持つ機能を開けたら `pnpm db:push` は人が打つ）
+- 上流の規則は今どれも共有の config（`APP_FEATURES` など）を読むので `features:set` は場所の案内だけになる。入切の値がドメインの config へ移った規則から書けるようになる
 
 ### 依存の検査
 
@@ -179,7 +209,8 @@ export const rule: FeatureGateRule = {
 
 - 数えない: 生成の一覧(`src/registry`)・`src/featureGate`・テスト・型だけの import。動的 import と副作用 import は数える
 - 今の上流の違反はテストの中の縮む表 `UPSTREAM_DEPENDENCY_DEBT`(直った行が表に残ると落ちる)
-- 強さ: Tier1(`src/lib/CATALOG.md` の先頭の節が自分。lint の Tier の切り替えと同じ判定)は落とす。Tier1 でない repo は区切り gate-s2 の間は表示だけ(違反を一覧に出して通す)で、次の区切り gate-s3 で落とす側に切り替わる。それまでに上の 1〜6 のどれかで通しておく
+- 強さ: 全 Tier で落とす(区切り gate-s3 から。gate-s2 の間は Tier1 でない repo では表示だけだった)。fork の移行は codemod `scripts/codemods/feature-gate-s3.mjs`(今開いている機能の違反を `required/<規則>.ts` に書き出す。閉じた機能の違反は一覧に出すので手で直す。`scripts/codemods/README.md`)
+- 上流の縮む表は `checks/dependencyDebt.mjs`(L1.20、置き場の木の一時許可と同じ扱い): 各行に持ち主・消す依頼(`order`、持ち主の legate の指令 id。まだ無ければ「未起票」)・直し方。新しい違反は表に足せない(requires・gate・required/・例外で通す)。直った行は同じ commit で表から消す(`test:feature-gate` が残りを落とす)。0 行になった出荷で、表と読み取りのコード(`dependencies.test.mjs`・`node/describe.ts`)も消す。`features:list` は該当の依存に「縮む表(消す依頼 <order>)」と出す
 - 限界: 字面だけを見る。別のモジュールを経由した到達、2 の呼び出しが import の使い所を本当に守っているか、機能どうしの前提(payment が閉じれば wallet の画面も閉じる等)はたどらない
 
 ### 門番の範囲外
@@ -199,4 +230,4 @@ export const rule: FeatureGateRule = {
 
 ## 旧い置き場からの移行(fork)
 
-旧い置き場(`src/proxies/featureGateRules/`・`scripts/proxies/alwaysOnExceptions/`・`src/proxies/pathPattern.mjs`・`scripts/registry/schemaGate.ts`・生成一覧 `src/proxies/extensions/featureGateRules.ts`)からの移し方は `node scripts/codemods/feature-gate-relocate.mjs`(dry-run → `--apply`、`scripts/codemods/README.md`)。旧い型 `@/proxies/types` の `FeatureGateRule` は非推奨の再 export で次の区切りまで残る。
+旧い置き場(`src/proxies/featureGateRules/`・`scripts/proxies/alwaysOnExceptions/`・`src/proxies/pathPattern.mjs`・`scripts/registry/schemaGate.ts`・生成一覧 `src/proxies/extensions/featureGateRules.ts`)からの移し方は `node scripts/codemods/feature-gate-relocate.mjs`(dry-run → `--apply`、`scripts/codemods/README.md`)。旧い型 `@/proxies/types` の `FeatureGateRule`・`GatedFeatureRule` の再 export は区切り gate-s3 で消した(型は `@/featureGate` から。この道具が直す)。
