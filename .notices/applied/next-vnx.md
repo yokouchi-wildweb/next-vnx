@@ -221,3 +221,4 @@
 - id:20261102-222312-picker-popover-side-single-scroll | date:2026-11-20T17:23:46Z | commit:c5b598254 | upstream:77d7d7a5fd527bf4d1b628de3527b11e10fe6e13 | notes:-
 - id:20261102-222212-plural-inflection-lib | date:2026-11-20T17:23:46Z | commit:d0bd7aaa5 | upstream:bac0cd5abfd4a30fdb91e8f49f06d949db751a3f | notes:-
 - id:20261103-085005-checklist-popover-create-focus | date:2026-11-20T17:23:47Z | commit:cc086bba0 | upstream:dc38c5f8b3cbe7b4ca4db6260f0e3c8ffdebbeba | notes:-
+- id:20261103-085052-image-loading-appimage | date:2026-11-20T17:23:47Z | commit:caa1bb3ba | upstream:9ad63d95860a45e14a36ff767533eec880b21b22 | notes:DOM change (data-component="AppImage"); fork CSS targeting img in #header / background layer still matches per notice
