@@ -4,9 +4,10 @@
 import type { FrameTable } from "@/app/_layout/frame";
 
 export const frameTable = [
-  { pattern: ["(auth)","demo-login"], scope: "page", hide: ["footer-sp","footer-pc","bottom-nav-sp","bottom-nav-pc"], fill: false },
-  { pattern: ["(auth)","signup"], scope: "layout", hide: ["footer-sp","bottom-nav-sp","bottom-nav-pc"], fill: false },
-  { pattern: [], scope: "layout", hide: ["bottom-nav-pc"], fill: false },
-  { pattern: ["maintenance"], scope: "page", hide: ["header-nav-sp","header-nav-pc","footer-sp","footer-pc","bottom-nav-sp","bottom-nav-pc"], fill: false },
-  { pattern: [], scope: "page", hide: ["bottom-nav-pc"], fill: true },
+  { pattern: ["(auth)","demo-login"], scope: "page", hide: ["header-sp","header-pc","footer-sp","footer-pc","bottom-nav-sp","bottom-nav-pc"], fill: false },
+  { pattern: ["(auth)","signup"], scope: "layout", hide: ["header-sp","header-pc","footer-sp","bottom-nav-sp","bottom-nav-pc"], fill: false },
+  { pattern: ["draft"], scope: "page", hide: ["header-sp","header-pc","bottom-nav-sp","bottom-nav-pc"], fill: false },
+  { pattern: [], scope: "layout", hide: ["header-sp","header-pc","bottom-nav-pc"], fill: false },
+  { pattern: ["maintenance"], scope: "page", hide: ["header-sp","header-pc","header-nav-sp","header-nav-pc","footer-sp","footer-pc","bottom-nav-sp","bottom-nav-pc"], fill: false },
+  { pattern: [], scope: "page", hide: ["header-sp","header-pc","bottom-nav-pc"], fill: true },
 ] as const satisfies FrameTable;
