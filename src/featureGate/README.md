@@ -10,14 +10,15 @@ src 直下の専用の基盤に置く(lib にも core のドメインにも置�
 |---|---|---|
 | `rules/<名前>.ts` | 上流・fork(受け口) | 機能を閉じる規則(1 機能 1 ファイル、`export const rule`)。名前 = ファイル名 = `FeatureName` |
 | `alwaysOnExceptions/<名前>.ts` | fork(受け口、上流の項目は 0) | 常時実行の入口の例外(`export const exception` か `export const registry`) |
-| `required/<機能名>.ts` | fork(受け口、器) | この fork が必ず使う機能(`export const required: RequiredFeature`)。働き(依存の検査)は次の区切り |
-| `extensionPoints.ts` | 上流 | 受け口の宣言(`rules`・`alwaysOnExceptions`・`alwaysOnRegistries`・`required`) |
+| `dependencyExceptions/<名前>.ts` | fork(受け口、上流の項目は 0) | 依存の検査の例外(`export const exception: DependencyException`) |
+| `required/<機能名>.ts` | fork(受け口) | この fork が必ず使う機能(`export const required: RequiredFeature`)。依存の検査はこの機能のフォルダを外から読むことを通す。features:set / list での働きは次の区切り |
+| `extensionPoints.ts` | 上流 | 受け口の宣言(`rules`・`alwaysOnExceptions`・`alwaysOnRegistries`・`dependencyExceptions`・`required`) |
 | `extensions/` | 生成物 | `pnpm extensions:generate` が書く一覧(手で編集しない)。`rules.ts` は名前の union `FeatureName` も出す |
-| `index.ts` | 上流 | 入口(server・proxy): `gate` と型 |
-| `client.ts` | 上流 | 入口(client、器。Provider と `useGate` は次の区切り) |
+| `index.ts` | 上流 | 入口(server・proxy): `gate`・配線用の `clientGateState` と型 |
+| `client.ts` | 上流 | 入口(client): `useGate`・`GatedLink`・配線用の `GateProvider` と型 |
 | `node.ts` | 上流 | 入口(道具: scripts とテストだけ): `rules`・`gatedSchema`・`closedTables`・例外の一覧 |
-| `types.ts`・`evaluate.ts`・`tools/server/`・`tools/client/`・`node/` | 上流 | 型・判定の中身(外に出さない)・1 道具 1 ファイルと束・道具の中身 |
-| `checks/` | 上流 | 検査(`pnpm test:feature-gate`・`:reach`・`:tools`) |
+| `types.ts`・`evaluate.ts`・`hiddenHref.ts`・`area.ts`・`clientState.ts`・`tools/server/`・`tools/client/`・`node/` | 上流 | 型・判定の中身(外に出さない。`hiddenHref.ts` = 隠す判定・`area.ts` = 枠の判定の純関数で server と client が共有、`clientState.ts` = client に渡す値の計算)・1 道具 1 ファイルと束・道具の中身 |
+| `checks/` | 上流 | 検査(`pnpm test:feature-gate`・`:reach`・`:tools`・`:client`) |
 
 ## 入口と gate の口
 
@@ -27,11 +28,47 @@ src 直下の専用の基盤に置く(lib にも core のドメインにも置�
 import { gate, type FeatureName } from "@/featureGate";
 
 gate.enabled("wallet");        // 規則 rules/wallet.ts の enabled() の答え。未知の名前は型で落ち、実行時は throw
+gate.assert("wallet");         // 閉じていれば DomainError(404、決まった文言)を投げる。開いていれば何もしない
 gate.path("/wallet/history");  // { open: true } | { open: false; rule: FeatureName; redirectTo?: string }
+gate.filter(menuItems);        // 閉じた機能の住所を指す項目を除く(既定は item.href、順は保つ)
+gate.filter(rows, (row) => row.link); // href を持たない型は住所の取り出し方を渡す(型で必須)
 ```
 
+- `gate.assert`: service・API が自分で止まるときに使う。文言は「お探しのページは見つかりませんでした」で固定、機能の名前・`code`・`details` は出さない(閉じた機能の存在を利用者に知らせない)。未知の名前は `gate.enabled` と同じく throw
 - `gate.path`: 一覧の順(ファイル名の順)で最初の閉じた規則に当たれば `{ open: false, rule, redirectTo }`。読み手は proxy の項目 `src/proxies/featureGate.ts`(応答を作る)と demo の loader(閉じたデモを一覧から外す)
-- 中の名前(`isFeatureEnabled`・`resolvePath`)は外に出さない。道具を足すときは `tools/server/<名前>.ts` に 1 ファイル、束 `tools/server/index.ts` に 1 行
+- `gate.filter`: メニュー・一覧から閉じた住所の行を隠すだけ(応答は proxy が作る)。除くのは「`/` で始まる内部の住所(`//` は別オリジンで対象外)で、閉じた住所の並びの順で最初に当たった規則に `redirectTo` が無い」項目だけ。`?` と `#` の後ろは照合から外す。外部 URL・`redirectTo` 付きの閉(行き先の画面がある。例: サインアップ → `/signup-closed`)・住所の無い項目(`getHref` が `undefined`)は残す。判定は `hiddenHref.ts` の純関数で、リンクの自動で隠す判定(client)も同じ関数を使う
+- 既存の読み手(demo の loader・service の自己停止・管理メニュー)は `gate.assert` / `gate.filter` へ移す途中(まだ直読み・`gate.path` の箇所がある)
+- 中の名前(`isFeatureEnabled`・`resolvePath`)は外に出さない。道具を足すときは `tools/server/<名前>.ts` に 1 ファイル、束 `tools/server/index.ts` に 1 行(client でも使う道具は `tools/client/` にも同じ名前で。束の名前の一致は `checks/gateTools.test.ts`: client の名前 ⊆ server、server だけの名前は `assert` だけ)
+
+## client の口(useGate)
+
+client は規則を評価しない。server が計算した値(`clientGateState(area)` = `{ 規則名: 開閉 }` と枠で絞った閉じた住所の並び)を `GateProvider` で受け取り、`useGate()` が読む。
+
+```tsx
+"use client";
+import { useGate } from "@/featureGate/client";
+
+const gate = useGate();
+gate.enabled("referral");        // server の gate.enabled と同じ答え。未知の名前は throw
+gate.path("/mypage/invite");     // { open: true } | { open: false; rule; redirectTo? }(範囲の中は server と同じ)
+gate.filter(menuItems);          // server の gate.filter と同じ判定(hiddenHref.ts)
+```
+
+- 枠(範囲): 利用者の枠(`user`)= `/admin` と `/api` の下を除く住所。管理の枠(`admin`)= 利用者の枠 + `/admin` の下。`/api` の下はどの枠にも入らない
+- 配線: root の `src/app/layout.tsx` が `clientGateState("user")` を `src/wiring/AppProviders.tsx` に渡し、AppProviders が一番外で `GateProvider` で包む。admin の守りの layout(`src/app/admin/(protected)/layout.tsx`・`src/app/admin/insane/layout.tsx`)が guard の後に `clientGateState("admin")` で包み直す。管理の住所は守りの後にだけ渡すので、公開ページの HTML に出ない(`/admin/login`・`/admin/setup` は利用者の枠)。root layout はクライアント遷移で描き直されないので、枠の切替は入れ子の Provider で行う
+- `clientGateState`・`GateProvider` は配線用。使えるのは上の 4 ファイルだけ(lint `feature-gate-entries`)。画面・部品は `useGate()` を使う
+- 範囲の外の住所・Provider の外で聞くと、dev(`NODE_ENV !== "production"`)は throw(書き間違いに気づかせる)、本番は閉とみなす: `enabled` は false、`path` は `{ open: false, rule: null }`、`filter` は内部の住所の項目を除く(外部 URL・住所の無い項目は残す)
+- 値は deploy で決まる config から作るので、ページを開いた時点の値のまま(クライアント遷移では計算し直さない)
+
+## リンク(棚の Link・GatedLink)
+
+閉じた機能へのリンクは自動で消える。新しい機能(規則)を足しても、既存のリンク箇所は書き換えない。
+
+- 棚の Link(`@/components/Navigation` の `Link`、next/link の包み)と `LinkButton`: 棚の口 `LinkVisibilityProvider` に `GateProvider` が判定を差し込む。`gate` prop: `auto`(既定、判定に従う)・`always`(閉じていても描く逃げ道)・`hide`(描かない)。棚の README: `src/components/Navigation/Link/README.md`
+- `GatedLink`(`@/featureGate/client`): 同じ判定で描かない。棚の口の差し込みに依らない(口を別の判定で包み直した場所の中でも門番の判定で隠す)
+- 隠すのは「`/` で始まる内部の住所で、今の枠の中の、`redirectTo` の無い閉じた機能の住所」だけ(判定 `tools/client/linkHidden.ts` → `hiddenHref.ts`、`gate.filter` と同じ)。外部 URL・`redirectTo` 付きの閉・枠の外(利用者の枠で `/admin`)・Provider の外は描く(`useGate` と違い throw しない)
+- server component の中から使ってよい(client 部品として Provider の中で SSR され、判定が効く)。server 版の GatedLink は作らない
+- `next/link` の直 import は lint `import-boundaries/link-via-shelf` が知らせる(上流 error、fork は規則の住所の字面に当たるファイルだけ warn。字面に出ない住所は見えない限界: 棚の Link の README)
 
 ## 機能を閉じる規則
 
@@ -42,6 +79,7 @@ gate.path("/wallet/history");  // { open: true } | { open: false; rule: FeatureN
 | 規則 | `rules/<名前>.ts` の `export const rule` | — | 1 機能 1 ファイル、名前 = ファイル名 = `FeatureName`。`pathPatterns` / `features` / `enabled()` / `redirectTo` |
 | 一覧 | `extensions/rules.ts`（生成物） | — | 規則 + 名前 + `features` から導いた表名。読み手は入口(`gate`・`node.ts` の `rules`)を通してこれだけを読む |
 | ルートゲート | `src/proxies/featureGate.ts`(`gate.path` を呼ぶ) | リクエストごと | `pathPatterns` に一致するページを `/404`、API を 404 にする |
+| API の部品工場 | `src/wiring/apiRoute.ts` が `gate.path` を Factory の口 `gate` に結ぶ | API のリクエストごと | 閉じた住所の API は Factory も 404(proxy の安全網。`src/lib/routeFactory/README.md`) |
 | スキーマゲート | `node/gatedSchema.ts`（`@/featureGate/node` の `gatedSchema`、`pnpm db:push` / `db:push:check`） | push のとき | 導いた表を push 対象から外す |
 | 検査 | `pnpm test:feature-gate`・`pnpm extensions:check` | CI / 手元 | 書き漏れ・書き間違い・常時実行の入口の閉じ漏れ |
 
@@ -128,12 +166,36 @@ export const rule: FeatureGateRule = {
 - fork 自身の機能を閉じたい: `rules/<名前>.ts`(上流の規則と違う名前)に規則を 1 つ置き、`pnpm extensions:generate`。upstream の機能と一緒に開閉させるなら同じフラグを `enabled` に書く（例: `enabled: () => APP_FEATURES.payment.enabled`）
 - 機能を切ったら `pnpm test:feature-gate` が列挙するルート・表・入口を、規則に入れるか、呼び出し側でフラグを見る
 
+### 依存の検査
+
+閉じられるフォルダ(規則の `features`)を、そのフォルダの外から値で import するファイルは、次のどれかでなければ `pnpm test:feature-gate` が落ちる(判定: `checks/dependencies.mjs`):
+
+1. 自分のドメインの `services/server/domainEntry.ts` の `requires` に相手のドメインがある(`requires: ["wallet"]`、文字列リテラルの配列で書く。字面で読む)
+2. ファイルが規則の名前で確かめる: `gate.enabled("wallet")`・`gate.assert("wallet")`・`useGate().enabled("wallet")`
+3. ファイルが src/app の下で、その規則の `pathPatterns` が覆う住所にある(page・loader・route・`_screen`・`_components` など。閉じれば一緒に閉じる)
+4. 同じ規則のフォルダどうし
+5. fork の `required/<規則名>.ts` がある(この fork はその機能を必ず使う = 依存を書いたとみなす)
+6. 例外: fork は `dependencyExceptions/<名前>.ts` に理由つきで(字面で判定できない物: 動的 import の結線・wiring の遅延 import など)。上流の例外はテストの中の表
+
+- 数えない: 生成の一覧(`src/registry`)・`src/featureGate`・テスト・型だけの import。動的 import と副作用 import は数える
+- 今の上流の違反はテストの中の縮む表 `UPSTREAM_DEPENDENCY_DEBT`(直った行が表に残ると落ちる)
+- 強さ: Tier1(`src/lib/CATALOG.md` の先頭の節が自分。lint の Tier の切り替えと同じ判定)は落とす。Tier1 でない repo は区切り gate-s2 の間は表示だけ(違反を一覧に出して通す)で、次の区切り gate-s3 で落とす側に切り替わる。それまでに上の 1〜6 のどれかで通しておく
+- 限界: 字面だけを見る。別のモジュールを経由した到達、2 の呼び出しが import の使い所を本当に守っているか、機能どうしの前提(payment が閉じれば wallet の画面も閉じる等)はたどらない
+
+### 門番の範囲外
+
+門番が閉じるのは、規則の住所(ページ・API)・表・常時実行の入口・リンクとメニュー・依存の検査が見る import まで。次は門番では止まらないので、その機能の側で閉じる:
+
+- 他のドメインの画面の中の細かい出し分け(欄・ボタン・文言の一部): その画面が `useGate().enabled` / `gate.enabled` で確かめる
+- API を通らない書き込み・読み出し: client から直に Firestore に書く処理、外部サービスの webhook を自前で受ける処理など(住所で閉じないので、規則の住所の外で動く)
+- 規則の `enabled` の式が本当にその機能の入切かは見ない
+
 ## 守り
 
-- lint `import-boundaries/feature-gate-entries`: 外からは入口 3 つだけ・lib は読まない・`node.ts` は scripts とテストだけ(`eslint-rules/import-boundaries.mjs`)
-- 到達の検査 `pnpm test:feature-gate:reach`: `index.ts`・`client.ts` から値の import をたどり、features の services・`src/lib/drizzle`・DB のパッケージ・`server-only`・`node:` に届いたら鎖を示して落とす(門番は proxy と client の束に載る。規則は config だけを読む)
+- lint `import-boundaries/feature-gate-entries`: 外からは入口 3 つだけ・lib は読まない・`node.ts` は scripts とテストだけ・配線用の `clientGateState`・`GateProvider` は配線の 4 ファイルだけ(`eslint-rules/import-boundaries.mjs`)
+- 到達の検査 `pnpm test:feature-gate:reach`: `index.ts`・`client.ts` から値の import をたどり、features の services・`src/lib/drizzle`・DB のパッケージ・`server-only`・`node:` に届いたら鎖を示して落とす(門番は proxy と client の束に載る。規則は config だけを読む)。`client.ts` からは規則・規則の一覧・評価(`evaluate.ts`・`clientState.ts`)・config にも届かない(client は規則を評価しない)
 - lint `page-authz/session-api-callsite` は `src/featureGate/**` にも掛かる(規則と判定はセッションを解かない)
-- 所有の検査(`pnpm ownership:check`): fork が受け口の外(`rules/`・`alwaysOnExceptions/`・`required/` の外)へ足したファイルは `gate-add` で違反(`src/lib/forkOwnership/README.md`)
+- 所有の検査(`pnpm ownership:check`): fork が受け口の外(`rules/`・`alwaysOnExceptions/`・`dependencyExceptions/`・`required/` の外)へ足したファイルは `gate-add` で違反(`src/lib/forkOwnership/README.md`)
 
 ## 旧い置き場からの移行(fork)
 

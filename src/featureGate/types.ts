@@ -50,8 +50,20 @@ export type AlwaysOnException = {
 };
 
 /**
+ * 依存の検査の例外(1 項目 1 ファイル: src/featureGate/dependencyExceptions/<名前>.ts の `export const exception`)。
+ * 閉じられる機能のフォルダを外から import してよいファイル(字面で判定できない物: 動的 import・wiring の遅延 import など)。
+ * reason は必須(空は失敗)。当たらない行は失敗(縮む表)。検査: checks/dependencies.test.mjs
+ */
+export type DependencyException = {
+  /** リポジトリ直下からの相対パス */
+  file: string;
+  /** 閉じられる機能を確かめずに読んでよい理由 */
+  reason: string;
+};
+
+/**
  * この fork が必ず使う機能(1 機能 1 ファイル: src/featureGate/required/<機能名>.ts の `export const required`)。
- * S1 は受け口(器)だけ。働き(依存の検査)は次の計画書
+ * 依存の検査は「この機能のフォルダを外から読むこと」を依存を書いたとみなして通す(features:set / list での働きは次の計画書)
  */
 export type RequiredFeature = {
   /** 必ず使う理由 */
@@ -62,3 +74,24 @@ export type RequiredFeature = {
 export type GatePathResult =
   | { open: true }
   | { open: false; rule: FeatureName; redirectTo?: string };
+
+/** 閉じた住所の 1 項目(閉じた規則の pathPatterns の 1 つと、その規則の名前・行き先)。並びの順 = 一覧の順 → 規則の中の pathPatterns の順 */
+export type ClosedPathEntry = { pattern: string; rule: FeatureName; redirectTo?: string };
+
+/**
+ * client に渡す範囲(枠)。user = 利用者の枠(/admin と /api の下を除く住所)、admin = 管理の枠(user + /admin の下)。
+ * /api の下はどちらの範囲にも入らない(リンクの先にならない)
+ */
+export type ClientGateArea = "user" | "admin";
+
+/** server が計算して client に渡す値(clientGateState)。client は規則を評価せずこれだけを読む */
+export type ClientGateState = {
+  area: ClientGateArea;
+  /** { 規則名: 開閉 }(全規則) */
+  enabled: Record<FeatureName, boolean>;
+  /** 範囲の中の閉じた住所の並び */
+  closed: ClosedPathEntry[];
+};
+
+/** client の useGate().path の答え。rule: null = 範囲の外・Provider の外(本番だけ。dev は throw)で閉とみなした */
+export type ClientGatePathResult = GatePathResult | { open: false; rule: null };

@@ -37,10 +37,23 @@
 // - lib(src/lib/**)は門番を読まない(入口も。値も型も)。lib の関数は規則や判定を引数で受ける(例 routeMap の gateRules)
 // - node.ts(規則の一覧・gatedSchema・closedTables)は scripts/** とテストだけ。アプリ・proxy は index.ts / client.ts
 // - テスト(*.test.*)はこの規則の対象外(中の部品を確かめるのが役。lib-no-features がテストを外すのと同じ)
+// - 配線用の 2 名(L1.7: index.ts の clientGateState・client.ts の GateProvider)は root layout・AppProviders・admin の守りの layout 2 つだけ
+//   (名前で読む import / re-export を見る。namespace import・dynamic import は名前が分からないので見ない)
 // 門番の中どうし(生成一覧 → 規則、道具 → evaluate、規則 → @/featureGate の型)は自由。到達の検査は src/featureGate/checks/reachability.test.mjs
 
 // 限界: 直接の import だけを見る(値を変数に入れて別ファイルへ渡す形は追わない)。
 
+// ── link-via-shelf(D14、L1.9) ──
+// next/link を直接 import しない。リンクは棚の Link(src/components/Navigation/Link、閉じた機能の住所を自動で隠す)を使う。
+// - 既定(上流 = Tier1): 棚の Link の外の next/link の値の import を全部報告する
+// - option closableOnly(fork): 門番の規則の住所(src/featureGate/rules/*.ts の pathPatterns の文字列リテラル)に当たる
+//   住所の字面('/' で始まる文字列・テンプレートの頭)を持つファイルの import だけを報告する
+// 限界(closableOnly): 字面だけを見る。式で作る href・計算で作る規則の住所(payment の通貨 slug など)・別ファイルから渡る住所は見えない
+
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { matchesPath } from "../src/lib/pathPattern/index.mjs";
 import { isUnder, moduleVisitors, repoRelative, resolveImport } from "./resolve-import.mjs";
 
 const ROUTE_FACTORY = "src/lib/routeFactory";
@@ -52,6 +65,14 @@ const REGISTRY = "src/registry";
 const FEATURES = "src/features";
 const FEATURE_GATE = "src/featureGate";
 const FEATURE_GATE_ENTRIES = ["src/featureGate", "src/featureGate/index", "src/featureGate/client", "src/featureGate/node"];
+/** 配線用の名前(L1.7)と、それを読んでよいファイル */
+const FEATURE_GATE_WIRING_NAMES = ["clientGateState", "GateProvider"];
+const FEATURE_GATE_WIRING_FILES = [
+  "src/app/layout.tsx",
+  "src/wiring/AppProviders.tsx",
+  "src/app/admin/(protected)/layout.tsx",
+  "src/app/admin/insane/layout.tsx",
+];
 
 /** 違反の判定(テストから直接呼ぶ)。違反なら messageId、無ければ null */
 export function classifyRouteFactoryImport(importerRel, resolved, typeOnly) {
@@ -90,6 +111,53 @@ export function classifyFeatureGateImport(importerRel, resolved) {
   if (bare === "src/featureGate/node" && !isUnder(importerRel, "scripts")) return "gateNode";
   return null;
 }
+/** 配線用の名前を配線の 4 ファイルの外で読むか。読むならその名前、無ければ null(テストは対象外) */
+export function featureGateWiringNameOutside(importerRel, resolved, specifiers) {
+  if (!resolved || !Array.isArray(specifiers) || TEST_FILE.test(importerRel)) return null;
+  if (!isUnder(resolved, FEATURE_GATE) || isUnder(importerRel, FEATURE_GATE)) return null;
+  if (FEATURE_GATE_WIRING_FILES.includes(importerRel)) return null;
+  const hit = specifiers.find((s) => !s.typeOnly && FEATURE_GATE_WIRING_NAMES.includes(s.name));
+  return hit ? hit.name : null;
+}
+const SHELF_LINK = "src/components/Navigation/Link/index.tsx";
+const GATE_RULES_DIR = "src/featureGate/rules";
+
+const closablePatternCache = new Map();
+
+/** 門番の規則の住所のパターン(pathPatterns の中の文字列リテラル、/api の下は除く)。字面で読む */
+export function readClosablePatterns(repoRoot) {
+  if (closablePatternCache.has(repoRoot)) return closablePatternCache.get(repoRoot);
+  const patterns = [];
+  let files = [];
+  try {
+    files = readdirSync(join(repoRoot, GATE_RULES_DIR)).filter((f) => /\.(ts|tsx)$/.test(f));
+  } catch {
+    files = [];
+  }
+  for (const file of files) {
+    const text = readFileSync(join(repoRoot, GATE_RULES_DIR, file), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+    const block = /pathPatterns\s*:\s*\[([\s\S]*?)\]/.exec(text);
+    if (!block) continue;
+    for (const m of block[1].matchAll(/"([^"]*)"|'([^']*)'/g)) {
+      const pattern = m[1] ?? m[2];
+      if (pattern.startsWith("/") || pattern.startsWith("=/")) {
+        if (!matchesPath(pattern.replace(/^=/, ""), "/api")) patterns.push(pattern);
+      }
+    }
+  }
+  closablePatternCache.set(repoRoot, patterns);
+  return patterns;
+}
+
+/** 住所の字面が閉じられる住所に当たるか。当たればそのパターン、無ければ null */
+export function closablePatternOf(text, patterns) {
+  if (!text.startsWith("/") || text.startsWith("//")) return null;
+  const end = text.search(/[?#]/);
+  const pathname = end === -1 ? text : text.slice(0, end);
+  if (pathname === "") return null;
+  return patterns.find((pattern) => matchesPath(pathname, pattern)) ?? null;
+}
+
 const COMMENTS_AT_TOP = /^(?:\s+|\/\/[^\n]*|\/\*[\s\S]*?\*\/)*/;
 
 /** ファイルの先頭(コメントの後)に "use client" があるか */
@@ -232,16 +300,78 @@ const featureGateEntries = {
       gateFromLib: '"{{source}}": lib は門番(src/featureGate)を読みません(値も型も)。規則や判定は引数で受けます(例 routeMap の gateRules)',
       gateInternal: '"{{source}}": 門番の中(rules・evaluate・tools・extensions など)は外から読みません。入口 @/featureGate・@/featureGate/client・@/featureGate/node を使います(src/featureGate/README.md)',
       gateNode: '"{{source}}": @/featureGate/node は道具の入口(scripts とテストだけ)。アプリ・proxy は @/featureGate(gate.enabled / gate.path)を使います',
+      gateWiringOnly:
+        '"{{name}}" は門番の client への受け渡しの配線用です(root の layout.tsx・src/wiring/AppProviders.tsx・admin の守りの layout 2 つだけ)。画面・部品は useGate()(@/featureGate/client)か gate(@/featureGate)を使います',
     },
     schema: [],
   },
   create(context) {
     const repoRoot = repoRootOf(context);
     const importerRel = repoRelative(context.filename, repoRoot);
-    return moduleVisitors(({ node, source }) => {
-      const messageId = classifyFeatureGateImport(importerRel, resolveImport(source, context.filename, repoRoot));
-      if (messageId) context.report({ node, messageId, data: { source } });
+    return moduleVisitors(({ node, source, specifiers }) => {
+      const resolved = resolveImport(source, context.filename, repoRoot);
+      const messageId = classifyFeatureGateImport(importerRel, resolved);
+      if (messageId) {
+        context.report({ node, messageId, data: { source } });
+        return;
+      }
+      const name = featureGateWiringNameOutside(importerRel, resolved, specifiers);
+      if (name) context.report({ node, messageId: "gateWiringOnly", data: { name } });
     });
+  },
+};
+
+const linkViaShelf = {
+  meta: {
+    type: "problem",
+    docs: { description: "next/link を直接 import しない(棚の Link を使う)。fork は閉じられる住所の字面を持つファイルだけ" },
+    messages: {
+      rawNextLink:
+        '"next/link" を直接 import しません。棚の Link(import { Link } from "@/components/Navigation")を使うと閉じた機能の住所へのリンクが自動で消えます(閉じていても出すなら gate="always"。src/components/Navigation/Link/README.md)',
+      rawNextLinkClosable:
+        '"next/link" のリンクが閉じられる住所 "{{text}}"(門番の規則 {{pattern}})を指しています。棚の Link(import { Link } from "@/components/Navigation")を使うと機能を閉じたとき自動で消えます(src/components/Navigation/Link/README.md)',
+    },
+    schema: [
+      {
+        type: "object",
+        properties: { closableOnly: { type: "boolean" } },
+        additionalProperties: false,
+      },
+    ],
+  },
+  create(context) {
+    const repoRoot = repoRootOf(context);
+    const importerRel = repoRelative(context.filename, repoRoot);
+    if (importerRel === SHELF_LINK) return {};
+    const closableOnly = context.options[0]?.closableOnly === true;
+    const imports = [];
+    const texts = [];
+    const visitors = moduleVisitors(({ node, source, typeOnly }) => {
+      if (source === "next/link" && !typeOnly) imports.push(node);
+    });
+    return {
+      ...visitors,
+      Literal(node) {
+        if (closableOnly && typeof node.value === "string") texts.push(node.value);
+      },
+      TemplateLiteral(node) {
+        if (closableOnly) texts.push(node.quasis[0]?.value.cooked ?? "");
+      },
+      "Program:exit"() {
+        if (imports.length === 0) return;
+        if (!closableOnly) {
+          for (const node of imports) context.report({ node, messageId: "rawNextLink" });
+          return;
+        }
+        const patterns = readClosablePatterns(repoRoot);
+        for (const text of texts) {
+          const pattern = closablePatternOf(text, patterns);
+          if (!pattern) continue;
+          for (const node of imports) context.report({ node, messageId: "rawNextLinkClosable", data: { text, pattern } });
+          return;
+        }
+      },
+    };
   },
 };
 
@@ -276,6 +406,7 @@ const plugin = {
     "lib-no-features": libNoFeatures,
     "client-no-domain-json": clientNoDomainJson,
     "feature-gate-entries": featureGateEntries,
+    "link-via-shelf": linkViaShelf,
   },
 };
 
