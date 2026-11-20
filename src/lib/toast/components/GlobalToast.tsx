@@ -2,9 +2,10 @@
 
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { useFrameDimsStyle } from "@/hooks/useFrameDimsStyle";
 import { useIsClient } from "@/hooks/useIsClient";
 import { cn } from "@/lib/cn";
 import { useToastStore } from "../stores";
@@ -17,9 +18,9 @@ const POSITION_CLASSES: Record<ToastPosition, string> = {
   "top-left": "top-4 left-4",
   "top-center": "top-4 left-1/2 -translate-x-1/2",
   "top-right": "top-4 right-4",
-  "bottom-left": "bottom-4 left-4",
-  "bottom-center": "bottom-4 left-1/2 -translate-x-1/2",
-  "bottom-right": "bottom-4 right-4",
+  "bottom-left": "bottom-[calc(var(--app-bottom-nav-height,0px)+1rem)] left-4",
+  "bottom-center": "bottom-[calc(var(--app-bottom-nav-height,0px)+1rem)] left-1/2 -translate-x-1/2",
+  "bottom-right": "bottom-[calc(var(--app-bottom-nav-height,0px)+1rem)] right-4",
 };
 
 const ENTER_ANIMATION_CLASSES: Record<ToastPosition, string> = {
@@ -149,23 +150,35 @@ export function GlobalToast() {
       </div>
     </div>
   ) : (
-    <div
+    <FramedToastRegion
       className={cn(
         "fixed pointer-events-none",
         layerClass,
         POSITION_CLASSES[displayedToast.position],
         animationClass,
       )}
-      role="region"
-      aria-label="通知"
     >
       <ToastItem
         key={displayedToast.id}
         toast={displayedToast}
         onClose={handleClose}
       />
-    </div>
+    </FramedToastRegion>
   );
 
   return createPortal(content, document.body);
+}
+
+/**
+ * 隅に出すトーストの外側。body 直下へ portal するので外枠の寸法変数を継げず、useFrameDimsStyle で外枠の値を写す
+ * (下寄せをボトムナビの上に出す。ナビを隠している間・出さないデバイスでは 0)。表示中の切り替えにも追随する。
+ * トーストを出している間だけ描くので、外枠の監視もその間だけ。
+ */
+function FramedToastRegion({ className, children }: { className: string; children: ReactNode }) {
+  const frameDims = useFrameDimsStyle();
+  return (
+    <div className={className} style={frameDims} role="region" aria-label="通知">
+      {children}
+    </div>
+  );
 }
