@@ -53,7 +53,7 @@
     "test:user-layout": "npx tsx --import ./scripts/test/serverOnlyStub.mjs --experimental-test-module-mocks --test \"src/app/(user)/_layout/UserLayout.test.tsx\" \"src/app/(user)/_layout/UserParts.test.tsx\" \"src/app/(user)/_layout/UserPageDefault.test.tsx\" \"src/app/(user)/_layout/UserLayoutBottomNavVisibility.test.tsx\"",
     "test:lib-catalog": "node --test src/lib/folderCatalog/catalog.test.mjs",
     "test:fork-regions": "node --test src/lib/forkOwnership/regions.test.mjs",
-    "test:fork-ownership": "node --test src/lib/forkOwnership/judge.test.mjs src/lib/forkOwnership/check.test.mjs",
+    "test:fork-ownership": "node --test src/lib/forkOwnership/judge.test.mjs src/lib/forkOwnership/check.test.mjs src/lib/forkOwnership/unitNames.test.mjs",
     "test:core-rules": "node --test scripts/claude-rules/coreRules.test.mjs",
     "test:notices": "node --test scripts/notices/notices.test.mjs scripts/notices/hotfixCheck.test.mjs scripts/notices/pickCheck.test.mjs scripts/notices/shippedIndex.test.mjs .claude/skills/flux/incoming.test.mjs",
     "notices:hotfix-check": "node scripts/notices/hotfixCheck.mjs",
@@ -114,7 +114,7 @@
     "test:user-password-change": "npx tsx --import ./scripts/test/serverOnlyStub.mjs --test src/features/core/user/services/server/helpers/passwordChange.test.ts",
     "test:paired-device": "npx tsx --import ./scripts/test/serverOnlyStub.mjs --test src/features/core/pairedDevice/pairedDevice.test.ts",
     "test:collection-entries-route": "npx tsx --import ./scripts/test/serverOnlyStub.mjs --experimental-test-module-mocks --test src/lib/routeFactory/collectionEntriesRoute.test.mts",
-    "test:fork-ids": "node --test src/lib/forkOwnership/forkIds.test.mjs",
+    "test:fork-ids": "node --test src/lib/forkOwnership/forkIds.test.mjs src/lib/forkOwnership/dottedNames.test.mjs",
     "test:import-boundaries": "node --test eslint-rules/import-boundaries.test.mjs",
     "test:route-http-export": "node --test eslint-rules/route-http-export.test.mjs",
     "test:page-guard": "npx tsx --import ./scripts/test/serverOnlyStub.mjs --test src/lib/pageGuard/createPageGuard.test.mts",
@@ -192,7 +192,7 @@
     "test:script-entries": "node --test scripts/script-entries/check.test.mjs",
     "test:no-server-action": "node --test eslint-rules/no-server-action.test.mjs",
     "test:domain-display": "node --test scripts/registry/alpha/domainDisplay.test.mjs",
-    "test:codemods": "node --test scripts/codemods/domain-display-buttons.test.mjs scripts/codemods/wiring-domains-split.test.mjs scripts/codemods/crud-entry-split.test.mjs scripts/codemods/domain-json-client-display.test.mjs",
+    "test:codemods": "node --test scripts/codemods/domain-display-buttons.test.mjs scripts/codemods/wiring-domains-split.test.mjs scripts/codemods/crud-entry-split.test.mjs scripts/codemods/domain-json-client-display.test.mjs scripts/codemods/fork-name-markers.test.mjs",
     "test:client-chunks": "node --test scripts/bundle/clientChunks.test.mjs && node scripts/bundle/clientChunks.mjs"
   },
   "engines": {

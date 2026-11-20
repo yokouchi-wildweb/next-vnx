@@ -6,7 +6,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
-import { runCheck } from "./check.mjs";
+import { planExtensions } from "../../../scripts/extensions/extensions.mjs";
+import { forkAddedFiles, runCheck } from "./check.mjs";
 
 const CLI = resolve(import.meta.dirname, "cli.mjs");
 const PARENT_ID = "parent";
@@ -150,6 +151,20 @@ describe("ownership:check", () => {
     assert.equal(cli(parent).status, 0);
   });
 
+  test("forkAddedFiles: fork が足したファイルを git の分岐点で返す。Tier1 は git に触れず空、親の remote が無ければ未検証", () => {
+    const parent = makeParent();
+    assert.deepEqual(forkAddedFiles(parent), { status: "tier1", added: new Set() });
+    const fork = makeFork(parent);
+    write(fork, "src/features/core/user/user.ts", "export const user = 2;\n");
+    commitAll(fork, "edit upstream file");
+    const result = forkAddedFiles(fork, { fetch: false });
+    assert.equal(result.status, "ok");
+    assert.equal(result.base, git(fork, "rev-parse", "upstream/main").trim());
+    assert.deepEqual([...result.added].sort(), [`.notices/applied/${FORK_ID}.md`, "src/features/game/game.ts"]);
+    git(fork, "remote", "remove", "upstream");
+    assert.equal(forkAddedFiles(fork, { fetch: false }).status, "unverified");
+  });
+
   test("名前の宣言が無い・- ・形違い → 未検証(2)。Tier1 は origin でなく fork_id: と CATALOG の先頭の節で決まる", () => {
     const fork = makeFork(makeParent());
     write(fork, ".claude/rules/project.md", "## TIER\nfork_id: -\n");
@@ -164,6 +179,96 @@ describe("ownership:check", () => {
     write(parent, ".claude/rules/project.md", "## TIER\nfork_id: someone-else\n");
     commitAll(parent, "rename");
     assert.notEqual(runCheck(parent).status, "tier1");
+  });
+
+  describe("単位名の同名(unit-clash)と自分の項目への override(override-own)", () => {
+    /** 受け口・wiring・route の隣・scripts の項目を持つ親 */
+    function parentWithPlaces() {
+      const parent = makeParent();
+      write(parent, "src/lib/forkOwnership/intake.txt", `${readFileSync(join(parent, "src/lib/forkOwnership/intake.txt"), "utf8")}edit src/features/core/setting/fields/**  # 受け口\n`);
+      write(parent, "src/features/core/setting/extensionPoints.ts", 'export const extensionPoints = { fields: { dir: "fields", export: "field", type: { from: "@/t", name: "T" }, side: "server" } };\n');
+      write(parent, "src/features/core/setting/fields/a.ts", "export const field = 1;\n");
+      write(parent, "src/wiring/apiRoute.ts", "export const x = 1;\n");
+      write(parent, "src/wiring/dbAgent/index.ts", "export const x = 1;\n");
+      write(parent, "src/app/(user)/_layout/Header/index.tsx", "export const Header = 1;\n");
+      write(parent, "scripts/tasks/a-b.ts", "export const task = 1;\n");
+      commitAll(parent, "places");
+      return parent;
+    }
+
+    test("同じ単位の追加(.ts と .tsx・ファイルとフォルダ、受け口・wiring・route の隣・scripts/tasks)と自分の項目への override は違反(1)", () => {
+      const fork = makeFork(parentWithPlaces());
+      write(fork, "src/features/core/setting/fields/a.tsx", "export const field = 2;\n");
+      write(fork, "src/wiring/apiRoute.tsx", "export const x = 2;\n");
+      write(fork, "src/wiring/dbAgent.ts", "export const x = 2;\n");
+      write(fork, "src/app/(user)/_layout/Header.tsx", "export const Header = 2;\n");
+      write(fork, "scripts/tasks/a-b/index.ts", "export const task = 2;\n");
+      write(fork, "src/features/core/setting/fields/mine.ts", "export const field = 3;\n");
+      write(fork, "src/features/core/setting/fields/mine.override.ts", "export const override = {};\n");
+      commitAll(fork, "clash");
+      const result = runCheck(fork);
+      assert.equal(result.status, "fail");
+      const reasonOf = (path) => result.entries.find((entry) => entry.path === path)?.reason;
+      for (const path of ["src/features/core/setting/fields/a.tsx", "src/wiring/apiRoute.tsx", "src/wiring/dbAgent.ts", "src/app/(user)/_layout/Header.tsx", "scripts/tasks/a-b/index.ts"]) {
+        assert.equal(reasonOf(path), "unit-clash", path);
+      }
+      assert.equal(result.entries.find((entry) => entry.path === "src/wiring/dbAgent.ts").clash, "src/wiring/dbAgent/index.ts");
+      assert.equal(reasonOf("src/features/core/setting/fields/mine.override.ts"), "override-own");
+      assert.equal(reasonOf("src/features/core/setting/fields/mine.ts"), "added");
+      assert.deepEqual(result.middleTier, []);
+      const out = cli(fork);
+      assert.equal(out.status, 1);
+      assert.match(out.stdout, /\[unit-clash\] src\/wiring\/dbAgent\.ts\(基準の src\/wiring\/dbAgent\/index\.ts と同じ単位\)/);
+    });
+
+    test("正しい形(印なしの新しい名前・.replace・上流の項目への override)は合格(0)", () => {
+      const fork = makeFork(parentWithPlaces());
+      write(fork, "src/features/core/setting/fields/mine.ts", "export const field = 3;\n");
+      write(fork, "src/features/core/setting/fields/a.override.ts", "export const override = {};\n");
+      write(fork, "src/wiring/mine.ts", "export const x = 2;\n");
+      write(fork, "src/app/(user)/_layout/Header.replace.tsx", "export const Header = 2;\n");
+      write(fork, "scripts/tasks/mine.ts", "export const task = 2;\n");
+      commitAll(fork, "plain");
+      const result = runCheck(fork);
+      assert.equal(result.status, "pass", JSON.stringify(result.entries.filter((e) => e.verdict === "violation")));
+    });
+  });
+
+  test("受け口の行は生成区画(宣言から): core の受け口の印なしの項目と core の 1 行スイッチの .replace は合格、受け口の外の core への追加は core-add", () => {
+    const parent = makeParent();
+    const intakePath = "src/lib/forkOwnership/intake.txt";
+    write(parent, intakePath, `${readFileSync(join(parent, intakePath), "utf8")}# === AUTO-GENERATED intake START ===\n# === AUTO-GENERATED intake END ===\n`);
+    write(parent, "src/features/core/user/extensionPoints.ts", 'export const extensionPoints = { cleanupHandlers: { dir: "cleanupHandlers", export: "handler", type: { from: "@/t", name: "T" }, side: "server" } };\n');
+    write(parent, "src/features/core/user/cleanupHandlers/base.ts", "export const handler = 1;\n");
+    write(parent, "src/features/core/payment/enricher.default.ts", "export function enrich() {}\n");
+    write(parent, "src/features/core/payment/enricher.ts", 'export { enrich } from "./enricher.default";\n');
+    // 生成区画は実物の生成器(pnpm extensions:generate の中身)で書く
+    const plan = planExtensions(parent);
+    assert.deepEqual(plan.problems, []);
+    write(parent, intakePath, plan.intake.content);
+    assert.match(plan.intake.content, /^add src\/features\/core\/user\/cleanupHandlers\/\*\.\{ts,tsx\}/m);
+    assert.match(plan.intake.content, /^add src\/features\/core\/payment\/enricher\.replace\.\{ts,tsx\}/m);
+    commitAll(parent, "receptacles");
+
+    const fork = makeFork(parent);
+    write(fork, "src/features/core/user/cleanupHandlers/mine.ts", "export const handler = 2;\n");
+    write(fork, "src/features/core/user/cleanupHandlers/folder/index.ts", "export const handler = 3;\n");
+    write(fork, "src/features/core/payment/enricher.replace.ts", "export function enrich() {}\n");
+    write(fork, "src/features/core/payment/enricher.ts", 'export { enrich } from "./enricher.replace";\n');
+    commitAll(fork, "plain items");
+    let result = runCheck(fork);
+    const reasonOf = (path) => result.entries.find((entry) => entry.path === path)?.reason;
+    assert.equal(reasonOf("src/features/core/user/cleanupHandlers/mine.ts"), "added");
+    assert.equal(reasonOf("src/features/core/user/cleanupHandlers/folder/index.ts"), "added");
+    assert.equal(reasonOf("src/features/core/payment/enricher.replace.ts"), "added");
+    assert.equal(reasonOf("src/features/core/payment/enricher.ts"), "outside-intake", "スイッチの書き換えは手書きの edit の行(この fixture には無い)");
+
+    write(fork, "src/features/core/payment/enricher.ts", 'export { enrich } from "./enricher.default";\n');
+    write(fork, "src/features/core/user/helper.ts", "export const x = 1;\n");
+    commitAll(fork, "outside");
+    result = runCheck(fork);
+    assert.equal(reasonOf("src/features/core/user/helper.ts"), "core-add");
+    assert.equal(reasonOf("src/features/core/user/cleanupHandlers/mine.ts"), "added");
   });
 
   test("fork の追加と受け口の中の書き換えだけなら合格(0)", () => {

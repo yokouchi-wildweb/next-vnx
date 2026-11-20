@@ -10,6 +10,7 @@ import { join, resolve } from "node:path";
 
 import { matchIntake, parseIntake } from "./intake.mjs";
 import { judge, REASONS } from "./judge.mjs";
+import { unitIndex, unitPlaces } from "./unitNames.mjs";
 import { blobId, checkPermits, fingerprint, parsePermits, permitsPath } from "./permits.mjs";
 import { FORK_REGION_END, FORK_REGION_START, parseGeneratorRegions, stripOwnedRegions } from "./regions.mjs";
 
@@ -18,7 +19,10 @@ const S = FORK_REGION_START;
 const E = FORK_REGION_END;
 
 describe("実リポジトリの intake.txt", () => {
-  const { rules, errors } = parseIntake(readFileSync(join(ROOT, "src/lib/forkOwnership/intake.txt"), "utf8"));
+  const intakeText = readFileSync(join(ROOT, "src/lib/forkOwnership/intake.txt"), "utf8");
+  const { rules, errors } = parseIntake(intakeText);
+  // 生成区画の行(pnpm extensions:generate が宣言から書く。項目 0 の受け口はフォルダが無いので鮮度の検査から外す)
+  const generatedLines = parseGeneratorRegions(intakeText);
 
   test("書式の誤りが無い", () => {
     assert.deepEqual(errors, []);
@@ -36,6 +40,7 @@ describe("実リポジトリの intake.txt", () => {
     };
     const stale = rules
       .filter((rule) => rule.kind !== "generated" && rule.kind !== "debt" && !rule.note.includes("upstream には無い"))
+      .filter((rule) => !generatedLines.some((region) => rule.line > region.start && rule.line < region.end))
       .filter((rule) => {
         const prefix = literalPrefix(rule.glob);
         return !files.some((file) => (prefix.endsWith("/") ? file.startsWith(prefix) : file === prefix));
@@ -61,7 +66,8 @@ describe("実リポジトリの intake.txt", () => {
       ["src/styles/palette.css", "edit"],
       ["src/styles/_base/global.css", null],
       ["src/app/(user)/(public)/about/page.tsx", "edit"],
-      ["src/app/(user)/_layout/UserLayout.acme.tsx", "edit"],
+      ["src/app/(user)/_layout/UserLayout.replace.tsx", "add"],
+      ["src/app/(user)/_layout/UserLayout.acme.tsx", null],
       ["src/app/(user)/_layout/UserLayout.test.tsx", null],
       ["src/app/(user)/_layout/UserLayout.tsx", null],
       ["src/registry/storagePurposeRegistry.ts", "generated"],
@@ -69,13 +75,20 @@ describe("実リポジトリの intake.txt", () => {
       [".claude/rules/shortcuts.md", "marker"],
       ["src/lib/CATALOG.md", "append"],
       ["src/features/core/user/services/server/userService.ts", null],
-      ["src/features/core/setting/fields/x.acme.ts", "edit"],
-      ["src/features/core/setting/fields/adminListPerPage.override.ts", "edit"],
-      ["src/features/core/setting/fields/adminListPerPage.ts", null],
+      ["src/features/core/setting/fields/x.ts", "add"],
+      ["src/features/core/setting/fields/adminListPerPage.override.ts", "add"],
+      ["src/features/core/setting/fields/adminListPerPage.ts", "add"],
+      ["src/features/core/userLineProfile/webhookHandlers/postback.ts", "add"],
+      ["src/features/core/purchaseRequest/services/server/payment/sessionEnricher.replace.ts", "add"],
+      ["src/features/core/purchaseRequest/services/server/payment/sessionEnricher.ts", "edit"],
+      ["src/features/core/purchaseRequest/services/server/payment/sessionEnricher.default.ts", null],
+      ["scripts/tasks/mine.ts", "add"],
+      ["scripts/proxies/alwaysOnExceptions/mine.mjs", "add"],
+      ["src/features/core/user/extensionPoints.acme.ts", null],
       ["src/features/core/user/coreRoles/user.role.override.ts", "edit"],
       ["src/features/core/user/coreRoles/user.role.json", null],
       ["src/features/core/user/roles/editor.role.override.ts", "edit"],
-      ["src/wiring/formInputs/inputs/ticketRates.acme.ts", "edit"],
+      ["src/wiring/formInputs/inputs/ticketRates.ts", "add"],
       ["src/wiring/formInputs/FormInputsRoot.tsx", null],
       ["src/features/core/userProfile/profiles/user.profile.override.ts", "edit"],
       ["src/features/core/userProfile/profiles/user.profile.json", "add"],
@@ -136,6 +149,12 @@ describe("生成器の区画", () => {
     assert.doesNotMatch(stripOwnedRegions(text), /import b|import c|^\s+b,|^\s+c,/m);
     assert.match(stripOwnedRegions(text), /import a/);
   });
+
+  test("# でコメントを書くファイルの対(intake.txt の受け口の行)", () => {
+    const text = ["edit a/**  # r", "# === AUTO-GENERATED intake START ===", "add b/*.ts  # r", "# === AUTO-GENERATED intake END ===", "edit c/**  # r"].join("\n");
+    assert.deepEqual(parseGeneratorRegions(text), [{ start: 2, end: 4 }]);
+    assert.doesNotMatch(stripOwnedRegions(text, { fork: false }), /add b/);
+  });
 });
 
 describe("judge", () => {
@@ -161,11 +180,42 @@ describe("judge", () => {
     assert.equal(entry.verdict, "violation");
   });
 
+  test("A: 検査する場所で基準と同じ単位は unit-clash(x.ts と x.tsx・ファイルとフォルダ)、場所の外と新しい名前は added", () => {
+    const baseFiles = ["src/wiring/apiRoute.ts", "src/wiring/dbAgent/index.ts", "src/app/(user)/_layout/Header/index.tsx", "src/features/sample/x.ts", "src/proxies/extensionPoints.ts", "src/proxies/maintenance.ts"];
+    const places = unitPlaces(baseFiles, (p) => (p === "src/proxies/extensionPoints.ts" ? 'export const extensionPoints = { h: { dir: ".", export: "handler", type: { from: "@/t", name: "T" }, side: "server" } };' : null));
+    const baseUnits = unitIndex(baseFiles);
+    const one = (path) => judge({ changes: [{ status: "A", path }], baseText: () => null, headText: () => "x", baseLibs: [], intake, places, baseUnits }).entries[0];
+    const clash = one("src/wiring/apiRoute.tsx");
+    assert.equal(clash.reason, "unit-clash");
+    assert.equal(clash.verdict, "violation");
+    assert.equal(clash.clash, "src/wiring/apiRoute.ts");
+    assert.equal(one("src/wiring/dbAgent.ts").reason, "unit-clash", "ファイルとフォルダ");
+    assert.equal(one("src/app/(user)/_layout/Header.tsx").reason, "unit-clash");
+    assert.equal(one("src/proxies/maintenance.tsx").reason, "unit-clash", "受け口(dir: \".\")の直下");
+    assert.equal(one("src/features/sample/x.tsx").reason, "added", "場所の外は見ない");
+    assert.equal(one("src/wiring/other.ts").reason, "added");
+    assert.equal(one("src/app/(user)/_layout/Header.replace.tsx").reason, "added", ".replace は別の単位");
+  });
+
+  test("A: <対象>.override の対象が基準に無ければ override-own、上の Tier の項目への override は added", () => {
+    const baseFiles = ["src/features/core/setting/fields/a.ts", "src/features/core/user/roles/coreRoles/user.role.json"];
+    const places = unitPlaces(baseFiles, () => null);
+    const baseUnits = unitIndex(baseFiles);
+    const one = (path) => judge({ changes: [{ status: "A", path }], baseText: () => null, headText: () => "x", baseLibs: [], intake, places, baseUnits }).entries[0];
+    assert.equal(one("src/features/core/setting/fields/a.override.ts").reason, "added");
+    assert.equal(one("src/features/core/user/roles/coreRoles/user.role.override.ts").reason, "added");
+    const own = one("src/features/core/setting/fields/mine.override.ts");
+    assert.equal(own.reason, "override-own");
+    assert.equal(own.verdict, "violation");
+    assert.equal(one("src/app/api/cron/x/override.ts").reason, "added", "cron の素の override.ts は対象を持たない");
+    assert.equal(run({ status: "A", path: "src/x/mine.override.ts" }, null, "x").reason, "added", "places を渡さなければ見ない");
+  });
+
   test("A: core の中は受け口の項目だけ。受け口の外・debt は core-add、基準に core が無ければ added", () => {
-    const { rules } = parseIntake(["edit src/features/core/user/cleanupHandlers/*.*.ts  # r", "debt src/features/core/mail/templates/**  # r"].join("\n"));
+    const { rules } = parseIntake(["add src/features/core/user/cleanupHandlers/*.ts  # r", "debt src/features/core/mail/templates/**  # r"].join("\n"));
     const add = (path, baseHasCore = true) =>
       judge({ changes: [{ status: "A", path }], baseText: () => null, headText: () => "x", baseLibs: [], baseHasCore, intake: rules }).entries[0];
-    assert.equal(add("src/features/core/user/cleanupHandlers/x.child.ts").reason, "added");
+    assert.equal(add("src/features/core/user/cleanupHandlers/x.ts").reason, "added");
     const inside = add("src/features/core/user/hooks/useMine.ts");
     assert.equal(inside.reason, "core-add");
     assert.equal(inside.verdict, "violation");
