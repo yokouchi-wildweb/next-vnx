@@ -1,5 +1,5 @@
 // scripts/structure/registry/alpha/index.mjs
-// src/registry の α 4 本(schemaRegistry・domainConfigRegistry・adminDataMenu・storagePurposeRegistry)を走査から丸ごと組み立てる(親 D67)。
+// src/registry の α 4 本(schemaRegistry・domainConfigRegistry・storagePurposeRegistry・adminDomains)を走査から丸ごと組み立てる(親 D67)。
 // 字面で読むだけ(表の定義・サービスは import しない)。core も業務ドメインも同じ走査で、手書きの区画は無い。
 // serviceRegistry は ../serviceRegistry/。コマンドの入口: ../generate.mjs・../check.mjs / 詳細: ../README.md
 
@@ -12,8 +12,10 @@ import { domainDisplayPath, renderDomainDisplay } from "./domainDisplay.mjs";
 
 export const SCHEMA_REGISTRY_FILE = "src/registry/schemaRegistry.ts";
 export const DOMAIN_CONFIG_REGISTRY_FILE = "src/registry/domainConfigRegistry.ts";
-export const ADMIN_DATA_MENU_FILE = "src/registry/adminDataMenu.ts";
 export const STORAGE_PURPOSE_REGISTRY_FILE = "src/registry/storagePurposeRegistry.ts";
+export const ADMIN_DOMAINS_FILE = "src/registry/adminDomains.ts";
+/** ドメインの管理一覧の画面が置かれる route group(一覧 = <ここ>/<kebab 複数形>/page.tsx) */
+export const ADMIN_LIST_ROUTE_DIR = "src/app/admin/(protected)";
 
 const headerOf = (source) => `// 生成物・編集不可: pnpm generate registry が ${source} から生成する`;
 const byString = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
@@ -91,20 +93,27 @@ function renderDomainConfigRegistry(domains) {
   return lines.join("\n");
 }
 
-function renderAdminDataMenu(domains) {
-  const items = domains
-    .filter((d) => d.config.addToAdminDataMenu === true)
-    .map((d) => `  { title: ${JSON.stringify(d.config.label ?? d.camel)}, href: ${JSON.stringify(`/admin/${toKebabCase(toCamelCase(d.config.plural ?? d.camel))}`)} },`);
+/** ドメインの管理一覧の住所(/admin/<kebab 複数形>。pnpm generate domain の adminRoutes と同じ字面) */
+const adminListHref = (d) => `/admin/${toKebabCase(toCamelCase(d.config.plural ?? d.camel))}`;
+
+/**
+ * 管理一覧の画面を持つ全ドメイン(generate: false も含む)のキー付き一覧。キー = ドメインのフォルダ名(camelCase)。
+ * 画面を持つ = ADMIN_LIST_ROUTE_DIR/<kebab 複数形>/page.tsx がある(domain.json に印は無い)。管理メニューの項目 domain:"<名前>" と出どころ dataMenu が読む
+ */
+function renderAdminDomains(repoRoot, domains) {
+  const listed = domains.filter((d) => existsSync(join(repoRoot, ADMIN_LIST_ROUTE_DIR, adminListHref(d).slice("/admin/".length), "page.tsx")));
   return [
-    headerOf(`${FEATURES_DIR}/**/domain.json の addToAdminDataMenu`),
-    `// ${ADMIN_DATA_MENU_FILE}`,
+    headerOf(`${FEATURES_DIR}/**/domain.json と ${ADMIN_LIST_ROUTE_DIR}/<kebab 複数形>/page.tsx`),
+    `// ${ADMIN_DOMAINS_FILE}`,
     "//",
-    "// 管理画面「データ管理」のメニュー。ドメインを載せる = domain.json の addToAdminDataMenu: true。",
-    "// それ以外の行(adminRoutes の無いドメインへの手書きのリンクなど)は src/config/ui/admin-global-menu.config.ts に書く。",
+    "// 管理一覧の画面を持つドメインの一覧(キー = フォルダ名)。管理メニューの項目 domain:\"<名前>\" が題名と住所を引き、",
+    "// 出どころ dataMenu が addToAdminDataMenu: true の行を展開する(src/features/core/admin/menu/)。",
     "",
-    "export const adminDataMenu: { title: string; href: string }[] = [",
-    ...items,
-    "];",
+    "export const adminDomains = {",
+    ...listed.map((d) => `  ${d.camel}: { label: ${JSON.stringify(d.config.label ?? d.camel)}, href: ${JSON.stringify(adminListHref(d))}, addToAdminDataMenu: ${d.config.addToAdminDataMenu === true} },`),
+    "} as const satisfies Record<string, { label: string; href: string; addToAdminDataMenu: boolean }>;",
+    "",
+    "export type AdminDomainName = keyof typeof adminDomains;",
     "",
   ].join("\n");
 }
@@ -160,9 +169,9 @@ export function buildAlphaRegistries(repoRoot) {
     outputs: {
       [SCHEMA_REGISTRY_FILE]: schema.text,
       [DOMAIN_CONFIG_REGISTRY_FILE]: renderDomainConfigRegistry(domains),
-      [ADMIN_DATA_MENU_FILE]: renderAdminDataMenu(domains),
       ...Object.fromEntries(domains.map(({ file, config }) => [domainDisplayPath(file), renderDomainDisplay(file, config, domains.map((domain) => domain.config))])),
       [STORAGE_PURPOSE_REGISTRY_FILE]: renderStoragePurposeRegistry(repoRoot),
+      [ADMIN_DOMAINS_FILE]: renderAdminDomains(repoRoot, domains),
     },
     problems: [...domainProblems, ...schema.problems],
   };

@@ -56,6 +56,10 @@ add src/featureGate/required/*.{ts,tsx}  # 受け口 required
 add src/featureGate/required/*/**  # 受け口 required(フォルダ形)
 add src/featureGate/rules/*.{ts,tsx}  # 受け口 rules
 add src/featureGate/rules/*/**  # 受け口 rules(フォルダ形)
+add src/features/core/admin/menu/categories/*.{ts,tsx}  # 受け口 menuCategories
+add src/features/core/admin/menu/categories/*/**  # 受け口 menuCategories(フォルダ形)
+add src/features/core/admin/menu/items/*.{ts,tsx}  # 受け口 menuItems
+add src/features/core/admin/menu/items/*/**  # 受け口 menuItems(フォルダ形)
 add src/features/core/adminCommand/navigationItems/*.{ts,tsx}  # 受け口 navigationItems
 add src/features/core/adminCommand/navigationItems/*/**  # 受け口 navigationItems(フォルダ形)
 add src/features/core/analytics/exclusionProviders/*.{ts,tsx}  # 受け口 exclusionProviders
@@ -165,7 +169,7 @@ generated src/registry/storagePurposeRegistry.ts  # pnpm generate registry(走�
 generated src/wiring/dbAgent.ts  # pnpm generate extensions
 generated src/registry/schemaRegistry.ts  # pnpm generate registry(走査で丸ごと)
 generated src/registry/domainConfigRegistry.ts  # pnpm generate registry(走査で丸ごと)
-generated src/registry/adminDataMenu.ts  # pnpm generate registry(走査で丸ごと)
+generated src/registry/adminDomains.ts  # pnpm generate registry(走査で丸ごと: 管理一覧の画面を持つドメイン)
 generated src/features/feature-map.txt  # pnpm generate domain -- --feature-map(forge・pnpm generate domain が書き直す)
 generated src/features/core/*/entities/display.ts  # pnpm generate registry(表示用の写し)
 generated src/app/route-map.jsonl  # pnpm generate routes
