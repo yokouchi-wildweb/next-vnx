@@ -3,4 +3,4 @@
 // 深い合成: 書かないキーは持ち主の既定が残る(viewport.viewportFit の既定は "cover")。端まで描かないなら `export default { viewport: { viewportFit: "auto" } } satisfies RootLayoutOverride;`
 import type { RootLayoutOverride } from "@/app/_layout/config";
 
-export default {} satisfies RootLayoutOverride;
+export default { viewport: { viewportFit: "auto" } } satisfies RootLayoutOverride;
