@@ -458,3 +458,4 @@
 - id:20261111-124359-lib-close-wave3-b | date:2026-11-21T08:35:23Z | commit:c0fcbc2b2 | upstream:9a0f7961c04d4d92501ee954e588aa4dda65ea99 | notes:intake merge clean; lib-package codemod dry-run 0 statements / 0 stops; waived: workflow/notices (D22)
 - id:20261111-125200-lib-close-wave3-c | date:2026-11-21T08:38:25Z | commit:270bcf037 | upstream:1a87fc55e2a7fc28b5d8ed91e0ab766f0cf3f60a | notes:lib-package codemod dry-run 0 statements / 0 stops; waived: workflow/notices (D22)
 - id:20261111-132004-lib-close-stage2-b | date:2026-11-21T08:38:27Z | commit:ebcffe997 | upstream:4db1a39ba0c7b441b6cd631db68ace5b2cd23683 | notes:-; waived: workflow/notices (D22)
+- id:20261111-132214-lib-close-stage2-a | date:2026-11-21T08:41:13Z | commit:96da363df | upstream:fcd10096af1308b4f143dda65cf98d628f5d4b55 | notes:intake merge clean; lib-package codemod dry-run 0 / 0 stops; generate extensions no diff
