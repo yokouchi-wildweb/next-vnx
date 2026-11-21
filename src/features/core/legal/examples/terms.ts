@@ -1,13 +1,12 @@
-import { businessConfig } from "@/config/business.config";
+// src/features/core/legal/examples/terms.ts — 利用規約の例文(上流の物。fork は編集しない。変えたら examples/CHANGELOG.md に 1 行)
+// legal の上書き src/config/features/legal.config.ts の documents.terms が { source: "sample" } のとき、この例文を表示する。
+// 自分の文面にする: pnpm ops legal from-example terms(この例文を上書きへ写して own にする)の後に直す。形と差し込み: src/features/core/legal/README.md
+// {{COMPANY_NAME}} などの差し込みは表示のときに @/business と legal の値で埋める。日付(enactedAt / lastUpdatedAt)は例文に持たない
+
 import type { LegalDocument } from "@/lib/structuredDocument/legal";
 
-/**
- * 利用規約
- */
-export const termsConfig: LegalDocument = {
+export const EXAMPLE_TERMS: LegalDocument = {
   title: "利用規約",
-  enactedAt: businessConfig.legal.terms?.enactedAt ?? businessConfig.launchedAt,
-  lastUpdatedAt: businessConfig.legal.terms?.lastUpdatedAt,
   sectionNumbering: "article",
   sections: [
     // 前文
