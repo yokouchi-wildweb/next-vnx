@@ -325,3 +325,4 @@
 - id:20261106-191203-switch-input-label-once | date:2026-11-21T05:31:23Z | commit:2afc62737 | upstream:bba1f07481f382f75e7d9bc2c2dd1cc38d493f6a | notes:-
 - id:20261106-191458-analytics-consent-test-tier1-defaults | date:2026-11-21T05:31:23Z | commit:965438289 | upstream:e1e28cd186bedaa8416e7baea4c3ded6adc8b2d2 | notes:-
 - id:20261106-162527-auth-provider-ports | date:2026-11-21T05:33:13Z | commit:13e3e8300 | upstream:65cc104ecceac3675dc5ce63ac2998b05d5abd70 | notes:-
+- id:20261106-192912-notices-picked-fixes-and-index | date:2026-11-21T05:33:13Z | commit:d2d3d525b | upstream:a4d4825a1fb0e5d2458a9fe15e634ef4421afd38 | notes:picked notices in the ledger now pass the fixes: check by design
