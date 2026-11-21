@@ -89,6 +89,7 @@ edit src/app/(user)/demo/seamless-video/page.tsx  # 画面の 1 行スイッチ
 edit src/app/(user)/demo/sortable-list/page.tsx  # 画面の 1 行スイッチ
 edit src/app/(user)/demo/status-badge/page.tsx  # 画面の 1 行スイッチ
 edit src/app/(user)/demo/tables/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/draft/page.tsx  # 画面の 1 行スイッチ
 edit src/app/(user)/maintenance/page.tsx  # 画面の 1 行スイッチ
 edit src/app/(user)/page.tsx  # 画面の 1 行スイッチ
 edit src/app/admin/(protected)/audit-logs/page.tsx  # 画面の 1 行スイッチ
@@ -117,6 +118,9 @@ edit src/app/admin/(protected)/samples/[[]id[]]/edit/page.tsx  # 画面の 1 行
 edit src/app/admin/(protected)/samples/new/page.tsx  # 画面の 1 行スイッチ
 edit src/app/admin/(protected)/samples/page.tsx  # 画面の 1 行スイッチ
 edit src/app/admin/(protected)/samples/sort/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/(protected)/saves/[[]id[]]/edit/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/(protected)/saves/new/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/(protected)/saves/page.tsx  # 画面の 1 行スイッチ
 edit src/app/admin/(protected)/settings/[[]section[]]/page.tsx  # 画面の 1 行スイッチ
 edit src/app/admin/(protected)/settings/page.tsx  # 画面の 1 行スイッチ
 edit src/app/admin/(protected)/user-tags/[[]id[]]/edit/page.tsx  # 画面の 1 行スイッチ
@@ -133,6 +137,11 @@ edit src/app/admin/(protected)/users/system/page.tsx  # 画面の 1 行スイッ
 edit src/app/admin/login/page.tsx  # 画面の 1 行スイッチ
 edit src/app/admin/setup/page.tsx  # 画面の 1 行スイッチ
 edit src/app/debug/page.tsx  # 画面の 1 行スイッチ
+edit src/app/lab/001-basic-scene/page.tsx  # 画面の 1 行スイッチ
+edit src/app/lab/002-ai-dialogue/page.tsx  # 画面の 1 行スイッチ
+edit src/app/lab/003-save-load/page.tsx  # 画面の 1 行スイッチ
+edit src/app/lab/004-tunnel-background/page.tsx  # 画面の 1 行スイッチ
+edit src/app/lab/page.tsx  # 画面の 1 行スイッチ
 edit src/app/(marketing)/layout.tsx  # 枠の 1 行スイッチ
 edit src/app/(user)/(protected)/mypage/layout.tsx  # 枠の 1 行スイッチ
 edit src/app/(user)/layout.tsx  # 枠の 1 行スイッチ
