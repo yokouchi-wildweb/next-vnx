@@ -2,7 +2,10 @@
 //
 // 段: checkCron(事前検査) → deployRoom(Worker) → deployApp(Vercel)。
 // どの段も失敗したら理由を出して exit 1 で止める(次の段に進まない)。
-// 本番に出す時はセーフポイントを確かめる(guardSafePoint。仕様 = .notices/README.md「区切り(checkpoint)と区間適用」のセーフポイント)。
+// 本番に出す前の確認は共通の守り(scripts/runner/guard の guardDeploy): 手で打つなら「production」と打たせ、
+// 非対話(TTY なし・CI・エージェント)は --confirm=production が無ければ何もデプロイせず拒否。プレビュー(--prod でない vercel)は確認なし。
+// env ファイルは読まない(ホスティング側の env で動く)。
+// 本番に出す時は確認の後にセーフポイントを確かめる(guardSafePoint。仕様 = .notices/README.md「区切り(checkpoint)と区間適用」のセーフポイント)。
 
 import { execSync, spawnSync } from "node:child_process";
 import path from "node:path";
@@ -60,11 +63,6 @@ export function deployApp(vercelArgs: string[]): void {
   }
 }
 
-/** pnpm live -- <引数> の先頭の "--" を落とす(pnpm が素通しする場合がある) */
-export function argsOf(argv: string[]): string[] {
-  return argv[0] === "--" ? argv.slice(1) : argv;
-}
-
 /** vercel の引数が本番に出すか(引数なし = --prod の既定・--prod・--target=production)。それ以外はプレビュー */
 export function isProductionVercel(vercelArgs: readonly string[]): boolean {
   if (vercelArgs.length === 0) return true;
@@ -76,6 +74,11 @@ export function isProductionVercel(vercelArgs: readonly string[]): boolean {
 
 /** ルームサーバーを実際にデプロイするか(realtime-room.config enabled=false なら skip。デプロイ = 本番の Worker) */
 export const roomWillDeploy = (): boolean => REALTIME_ROOM_CONFIG.enabled;
+
+/** pnpm live -- <引数> の先頭の "--" を落とす(pnpm が素通しする場合がある) */
+export function argsOf(argv: string[]): string[] {
+  return argv[0] === "--" ? argv.slice(1) : argv;
+}
 
 /** --allow-unsafe=<理由> を引数から外す。旗だけ・理由が空は error */
 export function parseAllowUnsafe(args: readonly string[]): { reason: string | null; rest: string[]; error: string | null } {
