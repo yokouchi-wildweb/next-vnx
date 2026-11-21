@@ -9,7 +9,7 @@
 "use client"
 
 import { useMemo } from "react"
-import FullScreen, { type FullScreenLayer } from "@/components/Layout/FullScreen"
+import { FullScreen, type FullScreenLayer } from "@/components/Layout/FullScreen"
 import { useViewportSize } from "@/lib/viewport"
 import {
   GameScreenContext,
