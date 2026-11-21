@@ -30,10 +30,10 @@ const READS = {
   },
   // 値の輪の走査は src 全体のソースを読む
   cycles: { entries: ["scripts/structure/cycles/cycles.test.mjs"], data: ["src/**/*.{ts,tsx,mts,mjs,js}"] },
-  // 生成の --dry-run(書く先の有無を見る)と feature-map.txt の照合
+  // 生成の --dry-run(書く先の有無を見る)
   domain: {
-    entries: ["scripts/structure/domain/check.mjs", "scripts/structure/domain/index.mjs", "scripts/structure/domain/feature-map.mjs"],
-    data: ["src/features/**/domain.json", "src/features/feature-map.txt", "src/app/admin/_template/**", "src/app/admin/(protected)/**/page.tsx", "src/registry/*.ts", "src/wiring/formInputs/inputs/*.ts", "src/features/core/user/roles/*.json"],
+    entries: ["scripts/structure/domain/check.mjs", "scripts/structure/domain/index.mjs"],
+    data: ["src/features/**/domain.json", "src/app/admin/_template/**", "src/app/admin/(protected)/**/page.tsx", "src/registry/*.ts", "src/wiring/formInputs/inputs/*.ts", "src/features/core/user/roles/*.json"],
   },
   // 規則の強さは設定とパスで決まる(代表のファイルは有無だけが効く)
   eslint: {
@@ -53,6 +53,11 @@ const READS = {
   },
   // ルート地図: src/app のページ・Screen・loader・guard と地図そのもの
   routes: { entries: ["scripts/structure/routes/check.ts", "scripts/structure/routes/map.mjs"], data: ["src/app/**", "src/app/route-map.jsonl"] },
+  // 地区の地図: 4 種の地区の木(features・lib・proxies・枠の _layout)・門の規則・上書きの有無と地図そのもの
+  "district-map": {
+    entries: ["scripts/structure/district-map/check.mjs"],
+    data: ["src/features/**", "src/lib/**", "src/proxies/**", "src/app/**/_layout/**", "src/featureGate/rules/*.ts", "src/config/**", "src/registry/district-map.jsonl"],
+  },
   "admin-menu": { entries: ["scripts/structure/admin-menu/check.ts"], data: ["src/features/core/admin/menu/**", "src/app/route-map.jsonl"] },
 };
 
@@ -110,7 +115,7 @@ for (const name of Object.keys(READS)) {
 test("関係ない変更では対象が飛び、対象の入力を変えると回る(実物の gate.json)", () => {
   const runs = (changedFiles) => shipTargets.filter((name) => changedFiles.some(covered(declOf(name).watch)));
   assert.deepEqual(runs(["docs/setup/x.md", "README.md", "servers/room/src/index.ts", "scripts/operations/db/inspect.ts"]), []);
-  assert.deepEqual(runs(["src/features/core/user/roles/editor.role.json"]).sort(), ["admin-menu", "config", "cron", "cycles", "domain", "extensions", "registry", "role", "routes"].filter((n) => shipTargets.includes(n)).sort());
+  assert.deepEqual(runs(["src/features/core/user/roles/editor.role.json"]).sort(), ["admin-menu", "config", "cron", "cycles", "district-map", "domain", "extensions", "registry", "role", "routes"].filter((n) => shipTargets.includes(n)).sort());
   assert.deepEqual(runs(["eslint-rules/page-authz.mjs"]), ["eslint"]);
   assert.deepEqual(runs(["scripts/structure/domain/render/index.mjs"]).sort(), ["domain", "eslint", "extensions", "registry", "role"].sort());
   assert.deepEqual(runs(["src/app/(user)/page.tsx"]).sort(), ["admin-menu", "config", "cron", "cycles", "extensions", "registry", "routes"].sort());
