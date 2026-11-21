@@ -353,3 +353,6 @@
 - id:20261108-190036-lib-close-drizzle | date:2026-11-21T06:11:27Z | commit:793a51b30 | upstream:3431fa1dc960224044435f3b310fdd73cac5dafd | notes:-
 - id:20261108-190010-lib-close-wave1-declare-only | date:2026-11-21T06:11:28Z | commit:27462bc1c | upstream:d81eb73717664260b1c170be83742f7d2b7ac84e | notes:-
 - id:20261108-191005-config-common-c1 | date:2026-11-21T06:11:37Z | commit:89769c2f4 | upstream:d12c882c8517e5cd826b5cf68d4cf23c62335f9b | notes:enableSampleDomain grep in src/scripts empty; pnpm generate district-map = no diff on this branch; check config-overrides 3 pairs 0 extra 0 missing; pnpm ops features list: sampleDomain 閉; no fork code imports overrides directly; job check skipped by the tool: src/registry/district-map.jsonl (generated) conflicts between track and junction cb09e9fa3, untouched by this chunk's commit -> regenerate on join (pnpm generate district-map)
+- id:20261108-191541-lib-close-errors | date:2026-11-21T06:11:38Z | commit:d7c8de050 | upstream:7c6054ccc758020c4d8a51099084e975d9eec897 | notes:-
+- id:20261108-191117-milestone-series | date:2026-11-21T06:11:38Z | commit:c2d1ea8a9 | upstream:aeeb76f8146e2c81d12aa18d5968d922ad5f14b3 | notes:-
+- id:20261108-192350-lib-close-small-deps | date:2026-11-21T06:11:38Z | commit:66748a54c | upstream:b21b43edf732110a129c6d0b75f1eae8ea67386f | notes:-
