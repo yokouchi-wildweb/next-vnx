@@ -329,3 +329,4 @@
 - id:20261107-111435-app-env-single-reader | date:2026-11-21T05:33:14Z | commit:50060f1bf | upstream:84f2e52c52d030b06619731aab07ed4e675f4e93 | notes:env files checked in this worktree (untracked copies); the human's main checkout files are assumed the same; open: hosting env vars: set APP_ENV per deployed environment (Vercel Production=production, Preview/staging=staging; missing = production) | human:notice manual_steps, Vercel settings are the human's
 - id:20261107-114509-user-acquisition-channels | date:2026-11-21T05:33:14Z | commit:6e03c4e2f | upstream:5c5aa0ab8b5bc4ca946159bab2a44c9f7ca40356 | notes:test:user-acquisition 5/5
 - id:20261107-190430-remove-e2e-fixture-route | date:2026-11-21T05:33:15Z | commit:82f4d4207 | upstream:36490aaad26a1ea0398ce1bc59f5802a1cdbaacc | notes:-
+- id:20261108-095729-feature-gate-open-switch | date:2026-11-21T05:33:16Z | commit:ce7a41683 | upstream:9a8a310f1d7024bb8db125fba8826b5adc79849c | notes:-
