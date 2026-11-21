@@ -40,21 +40,22 @@ src/features/core/messaging/
 │   ├── adminMessagingClient.ts  # 管理の一括送信・回の読む口・続きを送る（一覧と配達はカーソル）
 │   ├── overrideClient.ts        # 管理画面の文言の上書き
 │   ├── templateClient.ts        # 保存されたテンプレート（一覧はカーソル・選択肢・版）
-│   └── sendClient.ts            # 管理の送る画面（送る・プレビュー・見込み・テスト送信・選択肢）
+│   └── sendClient.ts            # 管理の送るモーダル（送る・プレビュー・見込み・テスト送信・選択肢）
 ├── hooks/                       # useMessageEndpoints / useInboxItems / useInboxUnreadCount / useMarkInboxItemRead / useMarkAllInboxRead
-│                                # 管理: useAdminBulkSend / useAdminBulkSendForm / useAdminDispatches / useAdminDispatch / useAdminDispatchDeliveries / useContinueDispatch
+│                                # 管理: useMessageSendModal / useAdminSendOptions / useAdminBulkSend / useAdminDispatches / useAdminDispatchFilters / useAdminDispatch / useAdminDispatchDetail / useAdminDispatchDeliveries / useContinueDispatch
+│                                #       useAdminMessageTemplateList / useMessageTemplateModal / useMessageTemplateForm / useMessageTemplateVersion(s) / useAdminMessageOverrideList / useMessageOverrideEditor / useModalSession
 ├── components/
 │   ├── InboxList/               # 入れ物: 受け取り箱の一覧（詳細・既読・すべて既読）
-│   ├── InboxUnreadModal/        # 入れ物: 未読を 1 件ずつ見せるモーダル（config で出す。枠には置いていない）
-│   ├── AdminBulkSend/           # 管理一覧の一括操作の作成関数 bulkMessageAction と部品 AdminBulkSendButton
+│   ├── InboxUnreadModal/        # 入れ物: 未読を 1 件ずつ見せるモーダル（config で出す。置く場所は利用者の枠が決める）
+│   ├── AdminBulkSend/           # 管理一覧の一括操作の作成関数 bulkMessageAction(送るモーダルの bulk)
+│   ├── MessageSendModal/        # 入れ物: 送るモーダル(new / sameAs / bulk、テンプレートの呼び出し・宛先・予約・プレビュー・テスト送信・確認)
 │   ├── AdminDispatchList/       # 入れ物: 送った回の一覧（絞り込み + カーソル）
 │   ├── AdminDispatchDetail/     # 入れ物: 回 1 件・配達（カーソル）・続きを送る
-│   ├── AdminMessageOverrideList/   # 入れ物: 文言を直せる連絡の一覧
-│   ├── AdminMessageOverrideEditor/ # 入れ物: 1 連絡の文言の上書き（欄ごとの保存・既定に戻す）
-│   ├── AdminMessageTemplateList/   # 入れ物: 保存されたテンプレートの一覧（カーソル）
-│   ├── AdminMessageTemplateEditor/ # 入れ物: テンプレートを作る・直す・公開・取り下げ・版の履歴
-│   ├── AdminMessageComposer/       # 入れ物: 連絡を送る（テンプレート / ここで書く・宛先・予約・プレビュー・テスト送信）
-│   └── common/                  # 部品（props だけ）: InboxItemRow / InboxItemDetail / InboxUnreadMark / DispatchRow / DispatchStatusBadge / DispatchOperations / DeliveryRow / DeliveryStatusBadge / OverrideFieldEditor / OverrideFieldMarks / AllowedKeysHint / TemplateChannelFields / TemplateVariablesEditor / TemplateVersionList / TemplateStatusBadge / MessagePreview
+│   ├── AdminMessageOverrideList/   # 入れ物: 文言を直せる連絡の一覧（行で直すモーダルを開く）
+│   ├── AdminMessageOverrideModal/  # 入れ物: 1 連絡の文言の上書きのモーダル（欄ごとの保存・既定に戻す）
+│   ├── AdminMessageTemplateList/   # 入れ物: 保存されたテンプレートの一覧（カーソル。「新しく作る」・行で作る / 直すモーダルを開く）
+│   ├── AdminMessageTemplateModal/  # 入れ物: テンプレートを作る・直すモーダル（TabbedModal: 文言・変数・版の履歴。公開・取り下げ）
+│   └── common/                  # 部品（props だけ）: InboxItemRow / InboxItemDetail / InboxUnreadMark / DispatchRow / DispatchStatusBadge / DispatchOperations / DeliveryRow / DeliveryStatusBadge / OverrideFieldEditor / OverrideFieldMarks / AllowedKeysHint / TemplateChannelFields / TemplateVariablesEditor / TemplateVersionList / TemplateStatusBadge / MessagePreview / SendTemplatePicker / SendContentFields / SendAudiencePicker / SendCategoryChannels / SendSchedule / SendConfirmView
 └── services/server/
     ├── messagingService.ts      # 公開 API（sendMessage / sendMessageToMany・existingIdempotencyKeys・端末・受け取り箱・管理）
     ├── sendMessage/             # 新しい送る口（定義 → 回 → 展開 → 配達 → 経路の send → 記録）
@@ -222,10 +223,10 @@ D21・D24・D28。定義が `adminEditable` で宣言した欄だけを、管理
 
 ### 文言の上書きの管理画面（`/admin/messaging/overrides`、門 `messagingOverrides`）
 
-- `/admin/messaging/overrides`: 入れ物 `AdminMessageOverrideList`（`basePath?`）= 直せる連絡の行（鍵・種別 / 種類・直せる欄の数・直した / 孤立 / コードが変わったの数）→ 1 件へ
-- `/admin/messaging/overrides/[key]`: 入れ物 `AdminMessageOverrideEditor`（`messageKey`）= 使える `{{鍵}}` の案内 + 欄ごとの編集。文字の欄 = Textarea 1 つ、段落（配列）= 段落ごとの Textarea（数はコードのまま）。保存・既定に戻すは欄 1 つずつ（API が欄 1 つずつ）。直した欄にはコードの値も出す。直せなくなった欄は既定に戻すだけ
+- `/admin/messaging/overrides`: 入れ物 `AdminMessageOverrideList`（props なし）= 直せる連絡の行（鍵・種別 / 種類・直せる欄の数・直した / 孤立 / コードが変わったの数）。行を押すと直すモーダル。1 件のページ（`/overrides/[key]`）は無い（D87）
+- モーダル: 入れ物 `AdminMessageOverrideModal`（`open`・`onOpenChange`・`messageKey | null`。開閉は置き場が持つ。fork は自分の画面にも置ける）= 使える `{{鍵}}` の案内 + 欄ごとの編集。保存していない欄があるまま閉じる = `confirmOnClose`、ページの移動 = `@/lib/unsavedGuard`、開き直すたびに下書きを捨てる。文字の欄 = Textarea 1 つ、段落（配列）= 段落ごとの Textarea（数はコードのまま）。保存・既定に戻すは欄 1 つずつ（API が欄 1 つずつ）。直した欄にはコードの値も出す。直せなくなった欄は既定に戻すだけ
 - 部品（props だけ、`components/common/`）: `OverrideFieldEditor`（欄 1 つ。`overrideFieldLabel(path)` = 経路 / 欄の表示名）・`OverrideFieldMarks`（直した・コードが変わった・孤立・直せなくなった・未保存）・`AllowedKeysHint`（使える鍵と、文の中の使えない鍵）
-- hook: `useMessageOverrides`（一覧、SWR）・`useMessageOverride(key)`（1 件、SWR）・`useMessageOverrideEditor(key)`（欄ごとの下書き・`unknownKeys`・`save` / `reset` / `discard`。保存と戻すは 1 件と一覧を取り直す。下書きがある間は `@/lib/unsavedGuard` で離れる前に確かめる）・純粋な関数 `unknownKeysOf` / `toEditable`。client は `services/client/overrideClient.ts`
+- hook: `useMessageOverrides`（一覧、SWR）・`useAdminMessageOverrideList()`（一覧 + モーダルの開き先 `modal.openMessage(key)`）・`useMessageOverride(key)`（1 件、SWR）・`useMessageOverrideEditor(key)`（欄ごとの下書き・`unknownKeys`・`save` / `reset` / `discard`・`closeConfirm`。保存と戻すは 1 件と一覧を取り直す。下書きがある間は `@/lib/unsavedGuard` で離れる前に確かめる）・純粋な関数 `unknownKeysOf` / `toEditable`。client は `services/client/overrideClient.ts`
 - loader は認可（`roleCategories: ["admin"]`）と門（閉なら notFound）だけ。管理メニュー: `src/features/core/admin/menu/items/messagingOverrides.ts`（マーケティング > 文言の上書き、門が閉なら隠れる）
 
 ## 保存されたテンプレート（/api/admin/messaging/templates）
@@ -243,10 +244,10 @@ D40・D41。管理者が画面で書く連絡の中身と、その版の履歴�
 
 ### 保存されたテンプレートの管理画面（`/admin/messaging/templates`、門 `messagingTemplates`）
 
-- `/admin/messaging/templates`: 入れ物 `AdminMessageTemplateList`（`basePath?`）= 状態で絞る + 行（状態と版・名前・鍵・種類・経路・更新）の無限スクロール（カーソル）。ヘッダーに「新しく作る」
-- `/admin/messaging/templates/new` と `/[id]`: 入れ物 `AdminMessageTemplateEditor`（`templateId?`・`basePath?`。無ければ作る）= 鍵（作る時だけ）・名前・説明・種類・経路（`GET /options` の有効な経路）・経路ごとの中身・変数の宣言・使える `{{鍵}}` の案内（`AllowedKeysHint`）・保存 / 公開 / 取り下げ（確認つき。公開は保存済みで公開していない変更がある時だけ）・版の履歴。作った後はその 1 件へ移る。取り下げたテンプレートは読むだけ
+- `/admin/messaging/templates`: 入れ物 `AdminMessageTemplateList`（props なし）= 状態で絞る + 「新しく作る」+ 行（状態と版・名前・鍵・種類・更新）の無限スクロール（カーソル）。行を押すと直すモーダル。作る・1 件のページ（`/templates/new`・`/[id]`）は無い（D87）
+- モーダル: 入れ物 `AdminMessageTemplateModal`（`open`・`onOpenChange`・`templateId?`（null = 作る）。開閉は置き場が持つ。部品は公開の部品だけなので fork は自分の画面にも置ける）= `TabbedModal` のタブ 文言（鍵は作る時だけ・名前・説明・種類（`GET /options` = announcement・direct・marketing の種類）・使える `{{鍵}}` の案内（`AllowedKeysHint`）・経路ごとの文言）/ 変数 / 版の履歴（直す時だけ、下の帯なし）。下の帯 = 取り下げ・公開（`ConfirmPopover`。公開は保存済みで公開していない変更がある時だけ）・保存。作った後は同じモーダルでその 1 件を直す形に変わる（ページは移らない）。取り下げたテンプレートは読むだけ。書きかけのまま閉じる = `confirmOnClose`、ページの移動 = `@/lib/unsavedGuard`
 - 部品（props だけ、`components/common/`）: `TemplateChannelFields`（email = 件名・プレヘッダー・見出し・段落（空行で区切る 1 つの欄）・ボタン・フッター / inApp = 題・本文・画像（`ManualMediaUploader`、用途 `notification.image`。保存の時にサーバーがテンプレートに結ぶ）・行き先 / line = 本文 / それ以外の経路 = 欄の JSON）・`TemplateVariablesEditor`（鍵・表示名・型 string / number / date / url・由来・既定値・必須）・`TemplateVersionList`（版の一覧と 1 版の中身、読むだけ）・`TemplateStatusBadge`（下書き・公開中 v<n>・取り下げ・未公開の変更）
-- hook: `useMessageTemplates`（カーソル）・`useMessageTemplate(id)` / `useMessageTemplateOptions()`（SWR）・`useMessageTemplateVersions(id)`・`useMessageTemplateForm({ template, options })`（書く欄・`dirty`（離れる前の確認 `@/lib/unsavedGuard`）・`allowedKeys` = `baseAllowedKeys` ∪ 変数・`unknownKeys`・`save` / `publish` / `archive`・`canPublish`・`createdId`）・純粋な関数 `contentForInput` / `emptyChannelContent`。client は `services/client/templateClient.ts`
+- hook: `useMessageTemplates`（カーソル）・`useAdminMessageTemplateList({ observerOptions? })`（状態の絞り + 一覧 + モーダルの開き先 `modal.openNew()` / `modal.openTemplate(id)`）・`useMessageTemplate(id)` / `useMessageTemplateOptions(enabled?)`（SWR）・`useMessageTemplateVersions(id)`・`useMessageTemplateVersion(id, version)`（1 版、SWR。画面には置いていない）・`useMessageTemplateModal({ open, templateId? })`（開いている間だけ選択肢・1 件・版を取る・`state`・タブ・`onCreated`・書く欄の key `formKey`）・`useMessageTemplateForm({ template, options, onCreated? })`（書く欄・`dirty`（離れる前の確認 `@/lib/unsavedGuard`）・`closeConfirm`・`allowedKeys` = `baseAllowedKeys` ∪ 変数・`unknownKeys`・`save` / `publish` / `archive`・`canPublish`・`createdId`）・`useModalSession(open)`（閉 → 開 の度に増える番号。開き直しで書く欄を作り直す key）・純粋な関数 `contentForInput` / `emptyChannelContent`。client は `services/client/templateClient.ts`
 - loader は認可（`roleCategories: ["admin"]`）と門（閉なら notFound）だけ。管理メニュー: `src/features/core/admin/menu/items/messagingTemplates.ts`（マーケティング > テンプレート、門が閉なら隠れる）
 
 ## 好みの読み書き（利用者の API /api/me/messaging/preferences）
@@ -347,7 +348,7 @@ D18・D32。`createMeRoute`（本人に束ねる。機能の門は持たない =
 - 部品（core_ui、入口だけを import）:
   - `components/common/InboxItemRow`（1 行。押すと `onOpen(item)`）・`InboxItemDetail`（1 件の中身。題は包む Modal が持つ）・`InboxUnreadMark`（未読の点）
   - 入れ物 `components/InboxList`（`unreadOnly?`・`limit?`・`emptyText?`）と `components/InboxUnreadModal`
-- 未読のモーダル: 旧 `UnreadNotificationModal` と同じふるまい（指定の住所へ来たら未読を古い順に 1 件ずつ、見せた行は既読、次へ / スキップ = 全部既読 / 確認完了、確かめた id は sessionStorage）。値は `config.ts` の `inbox.showUnreadModal`（既定 false）・`inbox.unreadModalPaths`（既定 `["/"]`、末尾 `*` で前方一致）、上書きは `src/config/features/messaging.config.ts`。利用者の枠（UserLayout）には置いていない（旧部品の削除の指令で付け替える）
+- 未読のモーダル: 旧 `UnreadNotificationModal` と同じふるまい（指定の住所へ来たら未読を古い順に 1 件ずつ、見せた行は既読、次へ / スキップ = 全部既読 / 確認完了、確かめた id は sessionStorage）。値は `config.ts` の `inbox.showUnreadModal`（既定 false）・`inbox.unreadModalPaths`（既定 `["/"]`、末尾 `*` で前方一致）、上書きは `src/config/features/messaging.config.ts`。置く場所は利用者の枠（`src/app/(user)/_layout`）が決める
 - ページ `/messages`（`src/app/(user)/(protected)/messages/`）: `page.tsx` の 1 行スイッチ → `_screen/MessagesScreen.tsx`（題「お知らせ」+ `InboxList`）+ `_screen/loader.ts`（access authenticated、閉なら notFound）。初めの一覧もサーバーでは取らない（入れ物が hook で取る）
 - 門: 規則 `messagingInbox`（`src/featureGate/rules/messagingInbox.ts`、住所 `/messages`、既定 閉）。API と表は常に開（domains は持たない）。開ける fork は `src/config/featureGate/switches.config.ts`
 
@@ -381,7 +382,7 @@ D39・D42。service: `services/server/admin/operations.ts`（`messagingService.a
 
 ### 管理の送信 `/api/admin/messaging/send/**`（門 `messagingBroadcast`）
 
-- 門: 規則 `messagingBroadcast`（`src/featureGate/rules/messagingBroadcast.ts`、`dependsOn: ["messagingDispatches"]`、既定 閉、住所は管理の画面 `/admin/messaging/send` と API `/api/admin/messaging/send`）。閉の間 画面と API は 404。送る口と cron の予約の拾いは門に関わらず動く
+- 門: 規則 `messagingBroadcast`（`src/featureGate/rules/messagingBroadcast.ts`、`dependsOn: ["messagingDispatches"]`、既定 閉、住所は API `/api/admin/messaging/send`、送るモーダルの口（回の一覧「新しく送る」・回の詳細「同じ内容で送る」）は部品が `useGate` で出し分ける）。閉の間 API は 404、口は出ない。一括送信（`/bulk-send/**`）はこの門の外。送る口と cron の予約の拾いは門に関わらず動く
 - service: `services/server/admin/send.ts`（`messagingService.adminSend` / `adminSendPreview` / `adminSendEstimate` / `adminSendTest` / `adminSendOptions`）
 - `POST /send`（`AdminSendInputSchema`）: `message` = `{ type: "template", templateId, version, content, vars }`（読み込んだ今の公開版と、その文言を直した文面。中身はその場で書く連絡と同じに組み、版と違えば `template_edited`、`sendTemplate`）か `{ type: "adhoc", email?, inApp? }`（その場で書く管理者の連絡、経路は email・inApp）・`category`（必須、種別 announcement・direct・marketing のカテゴリーの鍵）・`channels?`（カテゴリーの経路の中の絞り、省略 = 全部。その中に文言の無い経路があれば 400）・`audience` = `{ type: "all" }` / `{ type: "role", roles }` / `{ type: "audience", key, args? }`（audiences の受け口の項目）/ `{ type: "users", userIds }`（10,000 人まで）・`scheduledAt?`（ISO 8601、予約）・`idempotencyKey?`・`reason?` → `{ dispatchId, status, queuedCount, channelCounts }`。送り元 `messaging.adminSend`
   - **カテゴリーの種別と宛先の組は種別の性質 `adminFreeText`**（例: 運営からのご連絡 `operatorDirect` = direct は選んだ利用者宛てだけ）。誤りは service で 400（`admin/freeText.ts`、D80）。プレビューは宛先を見ない、テスト送信は選んだ利用者と同じ扱い
@@ -392,20 +393,25 @@ D39・D42。service: `services/server/admin/operations.ts`（`messagingService.a
 - `GET /send/options`: 有効な経路（`adhoc` = その場で書ける経路）・ロール・audiences の項目・公開したテンプレート（今の版の番号・種類・文言・変数）・`categories`（送れるカテゴリー `{ key, label, kind, channels, audiences, adhoc }`、`adhoc` = その場で書く連絡に使える）・`maxScheduleDays`
 - 監査: `messaging.dispatch.sent`（今送る）/ `messaging.dispatch.scheduled`（予約）/ `messaging.dispatch.test_sent`（対象 `message_dispatch`、本文の値は残さない）
 
-### 送る画面（`/admin/messaging/send`、門 `messagingBroadcast`）
+### 送るモーダル（`components/MessageSendModal`、D85・D87）
 
-- 入れ物 `AdminMessageComposer`（`dispatchBasePath?`）: 中身（公開中のテンプレート + 回の変数の値 / ここで書く email・inApp）・経路（テンプレートは版の経路が初め）・宛先（全員・ロール・宛先の集め方・選んだ利用者 = `UserAsyncMultiSelect`）・カテゴリー（宛先の種類と中身で選べる物に絞る。選んだ物が外れたら最初の物）・送る時刻（今 / 予約。注記「予約の粒度は cron の周期（Vercel Hobby では 1 日 1 回で遅れる）」と予約できる日数）・プレビュー・自分にテスト送信・送る（確認に宛先数の見込み（送る時に確定し直す）・予約の時刻・固定する版）。結果から送った回の画面へ
-- 部品 `common/MessagePreview`（props だけ）: 経路ごとのプレビュー。email は描いた HTML を `sandbox=""` の iframe（`srcDoc`。スクリプト・同じ origin を止める。棚に iframe の包みが無いので部品の中に置く）、HTML が無ければ欄から組む / inApp はカード / それ以外は text か欄。テンプレートの版の表示（`TemplateVersionList`）も欄からこれで描く（前の版の HTML は描かない: プレビューの API は今の公開版だけを描く）
-- hook: `useAdminSendOptions()`（SWR）・`useAdminSendComposer(options)`（書く欄・`buildInput`・`contentError` / `audienceError` / `scheduleError`・`canSend`・`allowedCategories`・`runPreview` / `runEstimate` / `sendTest` / `send`（送った後に二重送信を防ぐ鍵を作り直す）・`reset`。書きかけの間は `@/lib/unsavedGuard`）・純粋な関数 `templateVarsForInput` / `scheduleErrorOf`。client は `services/client/sendClient.ts`
-- loader は認可（`roleCategories: ["admin"]`）と門（閉なら notFound）だけ。管理メニュー: `src/features/core/admin/menu/items/messagingSend.ts`（マーケティング > 連絡を送る、送信の履歴の前。門が閉なら隠れる）
+送る画面のページは無い（`/admin/messaging/send` はモーダルにたたんだ）。1 つの入れ物が 3 つの開き方で同じ hook を通る。fork は自分の画面（例 発送リクエストの一覧）にもそのまま置ける（公開の入れ物・部品・hook）。
+
+- 入れ物 `MessageSendModal`（`mode`・`label?`・`triggerVariant?`・`disabled?`・`icon?`・`onSent?(result)`・`dispatchBasePath?`）: 開くボタンとモーダル（`Modal` の `confirmOnClose` = 書きかけのまま閉じる前に確かめる）。hook を呼んで部品を並べるだけ
+  - `mode`: `{ type: "new" }`（回の一覧の「新しく送る」）/ `{ type: "sameAs", dispatch }`（回の詳細の「同じ内容で送る」。文面・カテゴリー・宛先の形を写す。本文を残さない回は件名・題だけで本文は空、テンプレートの回はそのテンプレートを今の公開版で呼び出す）/ `{ type: "bulk", target, recordIds, recordNoun, defaults?, defaultCategory?, source? }`（管理一覧の一括操作、`bulkMessageAction` が描く）
+  - new・sameAs の口は門 `messagingBroadcast` が開の時だけ（置き場の入れ物 `AdminDispatchList` / `AdminDispatchDetail` が出し分ける）。bulk は門の外
+- 流れ: テンプレートを呼び出す（門 `messagingTemplates` が開で公開中の物がある時だけ）→ 今の公開版の文言が書く欄に写る → 直す → 宛先（全員・ロール・宛先の集め方・選んだ利用者 / bulk は選んだ記録）→ カテゴリー（宛先の種類で選べる物、D80）→ 経路の絞り（カテゴリーの経路の中、既定は全部オン）→ 文言の無い経路は空欄で見せて送る前に止める（サーバーの 400 と同じ線）→ 送る時刻（今 / 予約。予約の粒度の注記。bulk は予約なし）→ プレビュー・自分にテスト送信 → 確認へ（見込み = 宛先数、送る時に数え直す。bulk は選んだ記録の数）→ 送る → 結果（状態・回へのリンク・bulk は afterSend の成否）
+- 部品（props だけ、`components/common/`）: `SendTemplatePicker`（選んで呼び出す・呼び出し中の名前と版）・`SendContentFields`（その場で書く件名 / 題と本文、テンプレートは経路の欄 `TemplateChannelFields`、文言なしの印、変数の値）・`SendAudiencePicker`（`kind: "select"` の宛先の選び / `kind: "bulk"` の選んだ記録の数）・`SendCategoryChannels`（カテゴリーと経路の切り替え）・`SendSchedule`（今 / 予約・注記・誤り）・`SendConfirmView` / `SendResultView`（確認と結果）・`MessagePreview`
+- hook `useMessageSendModal({ mode, onSent? })`: 開閉・段（edit → confirm → done）・中身（`draft`: その場で書く / 呼び出したテンプレートの欄の写し）・宛先・カテゴリー・経路・予約・プレビュー・テスト送信・見込み → 確認・送る（new / sameAs = `POST /send`、bulk = `POST /bulk-send`、プレビューとテストも bulk は `/bulk-send/preview`・`/bulk-send/test`）・二重送信を防ぐ鍵（開くたびに 1 つ、送った後に作り直す）・`dirty`（`@/lib/unsavedGuard` でページの移動を確かめ、`closeConfirm` を Modal へ）。まだ触っていない欄の初めの値（sameAs の写し・bulk の既定）は state に入れず mode と選択肢から導く。選択肢は開いている間だけ取る（new / sameAs = `useAdminSendOptions`、bulk = `useAdminBulkSendOptions`）。純粋な関数 `scheduleErrorOf` / `templateVarsForInput` / `isBlankChannel` / `draftFromTemplate` / `initialDraftOf` / `initialAudienceOf`
 
 ### `/api/admin/messaging/bulk-send`（一括送信）
 
-- `GET`: 選択肢 `{ categories }`（一覧の一括 bulk で送れて、その場で書ける email・inApp のカテゴリー。上流は operatorDirect・marketing。`messagingService.adminBulkSendOptions`）
+- `GET`: 選択肢 `{ categories, templates }`（categories = 一覧の一括 bulk で送れる種別のカテゴリー、`adhoc` = その場で書く連絡に使える / templates = 門 `messagingTemplates` が開の時だけ公開中のテンプレート、閉なら空）
 
-- 入力（`AdminBulkSendInputSchema`）: 宛先は `{ userIds }` か `{ target, recordIds }` のどちらか 1 つ（1 回 10,000 人まで）・`category`（必須、種別の性質 `adminFreeText` に bulk がある種別のカテゴリー）・`channels`（`email` / `inApp` の 1 つ以上）・`email?: { subject, body }`（email を送るなら必須）・`inApp?: { title, body }`（inApp を送るなら必須）・`idempotencyKey?`（8〜128 文字）・`source?`（既定 `<target>.bulk`、userIds なら `messaging.adminBulk`）・`reason?`・`isTest?`（知らない鍵は 400）
+- `POST`: 宛先は `{ userIds }` か `{ target, recordIds }`（1 回 10,000 人まで）、中身は送る画面と同じ `message`（テンプレート `{ type: "template", templateId, version, content, vars }` か その場で書く `{ type: "adhoc", email?, inApp? }`）・`category`（必須、bulk で送れる種別）・`channels?`（カテゴリーの経路の中の絞り、文言の無い経路は 400）・`idempotencyKey?`（8〜128 文字）・`source?`（既定 `<target>.bulk`、userIds なら `messaging.adminBulk`）・`reason?`・`isTest?`。予約は無い（`scheduledAt` は 400）。知らない鍵は 400。検査は送る画面と同じ部品（`admin/send.ts`）
+- `POST /preview`・`POST /test`: 送る画面のプレビュー・自分へのテスト送信と同じ（カテゴリーは bulk で送れる物、テストの送り元 `messaging.adminBulk.test`）。門 `messagingBroadcast` には入れない（一括送信と同じく管理一覧の一括操作から使う）
 - 結果: `{ dispatchId, status, counts: { recipientCount, channelCounts, queuedCount }, afterSend: { ok: true } | { ok: false, error } | null }`。大きな送信の続きは cron が送る
-- 受け口 `bulkSendTargets/<名前>.ts`（`export const bulkSendTarget: MessageBulkSendTarget`、型 `services/server/admin/types.ts`）: `key`・`label`・`enabled?`・`resolveUserIds(recordIds)`（選んだ記録 → 利用者 id）・`afterSend?({ recordIds, dispatchId, counts, content })`（送信の受け付けの直後に 1 回。投げても送信は戻らず結果と監査に失敗を残す）。上流の項目 `bankTransferReview`（振込審査 → 申告した利用者、メールを送ったら管理メモに「YYYY/MM/DD「件名」メール送付」）
+- 受け口 `bulkSendTargets/<名前>.ts`（`export const bulkSendTarget: MessageBulkSendTarget`、型 `services/server/admin/types.ts`）: `key`・`label`・`enabled?`・`resolveUserIds(recordIds)`（選んだ記録 → 利用者 id）・`afterSend?({ recordIds, dispatchId, counts, content, template })`（送信の受け付けの直後に 1 回。その場で書く連絡は書いた中身、テンプレートは送った文言の件名・題（差し込む前、本文は空）と `template { id, version, edited }`（その場で書く連絡は null）。投げても送信は戻らず結果と監査に失敗を残す）。上流の項目 `bankTransferReview`（振込審査 → 申告した利用者、メールを送ったら管理メモに「YYYY/MM/DD「件名」メール送付」）
 - 監査: `messaging.dispatch.bulk_sent`（対象 = 回、metadata = 送り元・種別・経路・数・状態・対象の鍵・afterSend）
 
 ### 回の読む口（D37。汎用 CRUD の search に乗せない）
@@ -421,7 +427,7 @@ D39・D42。service: `services/server/admin/operations.ts`（`messagingService.a
 
 ### 管理一覧の一括送信の作成関数（`components/AdminBulkSend`）
 
-管理一覧の一括操作の受け口 `adminBulkActions` の項目を数行で作る（`@/lib/crud/components` の `bulk*Action` と同じ形。lib は features を読めないので messaging に置く）。対にサーバーの受け口 `bulkSendTargets/<名前>.ts` が要る（記録 → 利用者 id と afterSend はサーバーの項目だけが持つ。画面は鍵 `target` と選んだ id を送るだけ）。
+管理一覧の一括操作の受け口 `adminBulkActions` の項目を数行で作る（`@/lib/crud/components` の `bulk*Action` と同じ形。lib は features を読めないので messaging に置く）。項目の部品は送るモーダル `MessageSendModal` の bulk（門 `messagingBroadcast` の外）。対にサーバーの受け口 `bulkSendTargets/<名前>.ts` が要る（記録 → 利用者 id と afterSend はサーバーの項目だけが持つ。画面は鍵 `target` と選んだ id を送るだけ）。
 
 ```tsx
 // src/features/<domain>/adminBulkActions/notify.tsx
@@ -433,10 +439,8 @@ export const bulkAction = bulkMessageAction(
 );
 ```
 
-- options（`BulkMessageActionOptions`）: `target`・`recordNoun`（文に入る名詞）・`defaults?`（`emailSubject`・`emailBody`・`inAppTitle`・`inAppBody` の初期値）・`defaultCategory?`（既定 `operatorDirect` = 運営からのご連絡、一覧の一括操作の既定は direct、D81。選択肢に無ければ最初の物）・`categorySelectable?`（既定 true）・`defaultEmail?` / `defaultInApp?`（最初に送る側にする経路、既定どちらも true）・`subjectPlaceholder?`・`label?`（既定「一括送信」）・`source?`・`disabled?`・`onSent?(result)`（送った結果。サーバーの afterSend とは別の画面の側の後処理）
-- 流れ: ボタン → 書く（Modal。カテゴリー（開いている間に選択肢を取る `useAdminBulkSendOptions`）・経路・件名 / 本文・題 / 本文）→ 確かめる（Dialog、送る間 loading）→ 結果（数・経路ごとの数・afterSend の成否・回の詳細へのリンク）。成功で `onDone`（選択を外し一覧を取り直す）
-- 二重送信: フォームを開くたびに `idempotencyKey` を 1 つ発行し、同じフォームの再試行は同じ鍵を送る
-- 書く欄の状態と送信は hook `useAdminBulkSendForm`（部品は描くだけ、CLAUDE.md core_ui_guards）。見た目を替える fork は部品を写して hook を呼ぶ
+- options（`BulkMessageActionOptions`）: `target`・`recordNoun`（文に入る名詞）・`label?`（既定「一括送信」）・`defaults?`（`emailSubject`・`emailBody`・`inAppTitle`・`inAppBody` の初期値）・`defaultCategory?`（既定 `operatorDirect` = 運営からのご連絡、D81。選べなければ最初の物）・`source?`・`disabled?`・`onSent?(result)`（一括の結果。サーバーの afterSend とは別の画面の側の後処理）
+- 流れは送るモーダルと同じ（テンプレートの呼び出し・プレビュー・自分へのテスト送信が使える、予約は無い）。送った後に `onSent` → `onDone`（選択を外し一覧を取り直す）
 - 上流の使い手: `bankTransferReview/adminBulkActions/sendEmail.tsx`（target `bankTransferReview`、既定のカテゴリー operatorDirect）
 
 ### 利用者ごとの履歴（`messagingService.listUserMessageHistory`）
@@ -448,10 +452,12 @@ export const bulkAction = bulkMessageAction(
 
 ### 送った回の管理画面（`/admin/messaging`、門 `messagingDispatches`、既定 開）
 
-- `/admin/messaging`: 入れ物 `AdminDispatchList`（`initialFilters?`・`limit?`）= 絞り込み（期間・定義の鍵・種別・経路・状態）+ 回の行（`common/DispatchRow`）の無限スクロール（カーソル）
-- `/admin/messaging/[id]`: 入れ物 `AdminDispatchDetail`（`dispatchId`）= 回の中身（状態・件名 / 題・経路ごとの数・送った人・時刻・本文は記録の段しだい）+ 「続きを送る」（状態 processing の回だけ、ConfirmPopover）+ 配達（状態・経路で絞る、カーソル、`common/DeliveryRow`）
-- loader は認可だけ（`roleCategories: ["admin"]`）。データは hook（`useAdminDispatches`・`useAdminDispatch`・`useAdminDispatchDeliveries`・`useContinueDispatch`）
+- `/admin/messaging`: 入れ物 `AdminDispatchList`（`initialFilters?`・`limit?`）= 絞り込み（期間・定義の鍵・種別・経路・状態。入力と「絞り込む」での確定は hook `useAdminDispatchFilters(initialFilters)`）+ 回の行（`common/DispatchRow`）の無限スクロール（カーソル）
+- `/admin/messaging/[id]`: 入れ物 `AdminDispatchDetail`（`dispatchId`）= 回の中身（状態・件名 / 題・経路ごとの数・送った人・時刻・本文は記録の段しだい）+ 「続きを送る」（状態 processing の回だけ、ConfirmPopover）+ 配達（状態・経路で絞る、カーソル、`common/DeliveryRow`）。流れ（配達の絞り・`includeUnknown`・取り消す / 取り下げる / 再送 / 続きを送る と知らせ）は hook `useAdminDispatchDetail(dispatchId, { limit?, observerOptions? })`
+- loader は認可だけ（`roleCategories: ["admin"]`）。データは hook（`useAdminDispatches`・`useAdminDispatchFilters`・`useAdminDispatchDetail`（中で `useAdminDispatch`・`useAdminDispatchDeliveries`・`useContinueDispatch` と操作の hook））
+- 管理画面のページは 4 つ: 回の一覧 `/admin/messaging`・回の詳細 `/[id]`・テンプレートの一覧 `/templates`・文言の上書きの一覧 `/overrides`（作る・直す・送るはモーダル、D87）
 - 管理メニュー: `src/features/core/admin/menu/items/messagingDispatches.ts`（マーケティング > 送信の履歴）
+- 送るモーダルの口: 一覧の上に「新しく送る」、1 件に「同じ内容で送る」（`MessageSendModal`、門 `messagingBroadcast` が開の時だけ）
 - 回の操作（部品 `common/DispatchOperations`、props だけ）: 予約を取り消す・取り下げる・失敗分を再送 のボタン。できない操作は押せず `operations` の理由を出す。押すと確認の Dialog（取り下げは戻せない・送ったメールは取り戻せない、再送は 同じ回で / 新しい回として と失敗・不明の数、不明がある時だけ「不明も含める」= 二重に届くおそれ）。入れ物 `AdminDispatchDetail` が hook `useCancelDispatch` / `useRetractDispatch` / `useResendDispatch`（成功で回と一覧を取り直し、配達の一覧も取り直す）をつなぐ
 
 ## 購読（subscribers・cron messaging-subscribers）
