@@ -6,8 +6,7 @@ import { getFormRelations } from "../../../../../src/lib/domain/relations/relati
 import { collectMediaFields, isCollectionFieldType, isMediaFieldType } from "../../spec/fieldTypes.mjs";
 import { toCamelCase } from "../../../../../src/lib/stringCase/index.mjs";
 
-const RELATION_IMPORTS = `import { useRelationOptions } from "@/lib/domain/hooks";
-import { FormSkeleton } from "@/components/Skeleton/FormSkeleton";
+const RELATION_IMPORTS = `import { FormSkeleton } from "@/components/Skeleton/FormSkeleton";
 `;
 
 const RELATION_BLOCK = `
@@ -112,14 +111,15 @@ export function generateFieldsFromConfig(config, collectionChildren = new Map())
 
 import type { ReactNode } from "react";
 import type { FieldValues, UseFormReturn } from "react-hook-form";
-import { FieldRenderer, type MediaState } from "@/components/Form/FieldRenderer";
-import type { FieldConfig } from "@/components/Form/Field";
-import type {
-  FieldGroup,
-  GroupContentMap,
-  InlineFieldGroup,
-  InsertFieldsMap,
-} from "@/components/Form/FieldRenderer/types";
+import {
+  FieldRenderer,
+  type FieldConfig,
+  type FieldGroup,
+  type GroupContentMap,
+  type InlineFieldGroup,
+  type InsertFieldsMap,
+  type MediaState,${hasRelations ? "\n  useRelationOptions," : ""}
+} from "@/lib/formSuite";
 ${hasRelations ? RELATION_IMPORTS : ""}import { domainDisplay } from "@/features/__domain__/entities/display";
 ${baseFieldsBlock(collectMediaFields(config), collectionFieldPatches(config, collectionChildren))}
 export type __Domain__FieldsProps<TFieldValues extends FieldValues> = {

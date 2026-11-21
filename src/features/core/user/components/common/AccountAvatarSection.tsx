@@ -6,14 +6,14 @@
 import { type ReactNode, useCallback, useRef, useState } from "react";
 import { CameraIcon, ImageIcon, Trash2Icon, UserIcon } from "lucide-react";
 
-import { Button } from "@/components/Form/Button";
-import { Input } from "@/components/Form/Input/Manual";
+import { Button } from "@/components/Button/Button";
+import { Input } from "@/components/Input/Input";
 import { Flex } from "@/components/Layout/Flex";
 import { InBlock } from "@/components/Layout/InBlock";
 import { Stack } from "@/components/Layout/Stack";
 import { Para } from "@/components/TextBlocks/Para";
 import { ActionPopover } from "@/components/Overlays/Popover";
-import { Spinner } from "@/components/Overlays/Loading/Spinner";
+import { Spinner } from "@/components/Overlays/Loading";
 import { AppImage } from "@/components/Media/AppImage";
 import {
   DEFAULT_AVATAR_ACCEPT_TYPES,

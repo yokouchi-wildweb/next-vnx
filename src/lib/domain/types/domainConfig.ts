@@ -2,15 +2,9 @@
 // server で読む domain.json の形（lib が読む項目）。生成物の具体の型は src/registry/domainConfigRegistry.ts
 
 import type { DomainConfigOptionals } from "./domainConfigOptionals";
+import type { DomainField } from "./domainField";
 
-export type DomainConfigField = {
-  name: string;
-  label: string;
-  fieldType: string;
-  formInput?: string;
-  options?: readonly { readonly value: unknown; readonly label?: string }[];
-};
-
+/** domain.json の関連 1 つ(キーの正は生成器の語彙 RELATION_KEYS。client の写し DomainDisplayRelation もここから作る) */
 export type DomainConfigRelation = {
   domain: string;
   label: string;
@@ -18,6 +12,8 @@ export type DomainConfigRelation = {
   fieldType?: string;
   relationType: string;
   required?: boolean;
+  /** 削除時の挙動(belongsTo のみ。RESTRICT | CASCADE | SET_NULL) */
+  onDelete?: string;
   formInput?: string;
   labelField?: string;
   includeRelationTable?: boolean;
@@ -29,6 +25,7 @@ export type DomainConfig = DomainConfigOptionals & {
   label: string;
   useCreatedAt?: boolean;
   useUpdatedAt?: boolean;
-  fields: readonly DomainConfigField[];
+  /** 項目 = domain.json の項目そのもの(DomainField) */
+  fields: readonly DomainField[];
   relations?: readonly DomainConfigRelation[];
 };

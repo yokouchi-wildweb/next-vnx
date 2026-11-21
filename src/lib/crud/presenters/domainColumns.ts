@@ -1,3 +1,4 @@
+import type { DomainDisplay, DomainDisplayRelation, DomainField } from "@/lib/domain";
 import { isArrayFieldType } from "@/lib/domain/fields/fieldTypes.mjs";
 import { presenterFor } from "@/lib/domain/fields/presenterFor.mjs";
 import type { DataTableColumn } from "@/lib/tableSuite";
@@ -6,28 +7,20 @@ import { truncateJapanese } from "@/utils/string";
 import type { FieldPresenter } from "./formatters";
 import { formatCollectionThumbnails, formatMediaThumbnail, formatMediaThumbnails } from "./media";
 
-type FieldOption = {
-  readonly value: unknown;
-  readonly label?: string;
-};
+/**
+ * 列を作るのに読む項目のキー。domain.json の項目の型(lib/domain の DomainField)から取る。
+ * name 以外は省ける(手書きの写し domainDisplay は fieldType を省け、label の無い項目は名前で出す)
+ */
+type DomainColumnField = Pick<DomainField, "name"> &
+  Partial<Pick<DomainField, "label" | "formInput" | "fieldType" | "options">>;
 
-type DomainFieldConfig = {
-  name: string;
-  label?: string;
-  formInput?: string;
-  fieldType?: string;
-  options?: readonly FieldOption[];
-};
+/** 列の見出しに読む関連のキー(写しの関連 DomainDisplayRelation から。label の無い関連は fieldName で出す) */
+type DomainColumnRelation = Pick<DomainDisplayRelation, "fieldName"> & Partial<Pick<DomainDisplayRelation, "label">>;
 
-type DomainRelationConfig = {
-  fieldName: string;
-  label?: string;
-};
-
-type DomainJsonConfig = {
-  tableFields?: unknown;
-  fields?: readonly DomainFieldConfig[];
-  relations?: readonly DomainRelationConfig[];
+/** 列を作るのに読む設定(写し DomainDisplay か domain.json の、tableFields・fields・relations) */
+type DomainJsonConfig = Partial<Pick<DomainDisplay, "tableFields">> & {
+  fields?: readonly DomainColumnField[];
+  relations?: readonly DomainColumnRelation[];
   [key: string]: unknown;
 };
 
@@ -85,7 +78,7 @@ function renderValue({
 }: {
   value: unknown;
   field: string;
-  fieldConfig?: DomainFieldConfig;
+  fieldConfig?: DomainColumnField;
   truncateLength: number;
 }) {
   if (field === "createdAt" || field === "updatedAt") return formatDate(value, "YYYY/MM/DD HH:mm");
@@ -149,7 +142,7 @@ export function buildDomainColumns<T>({
   presenters,
   sortableFields,
 }: BuildDomainColumnsParams<T>): DataTableColumn<T>[] {
-  const tableFields = Array.isArray(config.tableFields) ? (config.tableFields as string[]) : [];
+  const tableFields = config.tableFields ?? [];
   const { labelMap, inputMap } = buildLabelMap(config);
   const fieldConfigMap = new Map((config.fields ?? []).map((f) => [f.name, f]));
 
