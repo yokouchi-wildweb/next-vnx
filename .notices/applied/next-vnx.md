@@ -468,3 +468,4 @@
 - id:20261111-152809-lib-close-mjs | date:2026-11-21T09:11:03Z | commit:ca34e1fbc | upstream:52aeaf8dd3d6e68d4348cd1bd429e0b9335d5c1a | notes:-; waived: workflow/notices (D22)
 - id:20261111-153332-dev-tab-background | date:2026-11-21T09:11:04Z | commit:ef97208b5 | upstream:82c499bc9d6de5a14f75f7476ffd7fe4ad6b38bf | notes:-; waived: workflow/notices (D22)
 - id:20261111-161255-config-closing2 | date:2026-11-21T09:14:26Z | commit:2cef497a1 | upstream:35e39a6051ba68f808884f79f7213959fc628ffc | notes:verify ls prints nothing for the 3 files; git grep businessConfig in src = none; waived: workflow/notices (D22)
+- id:20261111-160028-bottom-nav-menu-slot | date:2026-11-21T09:17:39Z | commit:bf23a63b0 | upstream:fea1b63a3dfc616e73bc29b81b8b371f989d390a | notes:-
