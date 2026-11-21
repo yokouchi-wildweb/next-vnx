@@ -22,7 +22,7 @@ export function ActionPanel() {
         showStatusBar
         statusText="準備OK？?"
       >
-        <Stack space={3} className="px-4 py-4 md:px-6 md:py-5">
+        <Stack gap="sm" className="px-4 py-4 md:px-6 md:py-5">
           {/* キャッチフレーズ */}
           <p className="text-center text-lg md:text-xl">
             <TypingText text='今すぐ"VNX"を体験しよう！' variant="mono" />

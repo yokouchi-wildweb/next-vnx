@@ -45,7 +45,7 @@ function HudFrameContent() {
       />
 
       {/* コンテンツ */}
-      <Stack space={6} className="relative text-center md:gap-8">
+      <Stack gap="lg" className="relative text-center md:gap-8">
         {/* メインタイトル */}
         <h2
           className="text-2xl md:text-4xl lg:text-5xl font-bold tracking-wide"
@@ -80,7 +80,7 @@ function HudFrameContent() {
         </div>
 
         {/* 説明文 */}
-        <Stack space={3} className="md:gap-4 max-w-2xl mx-auto">
+        <Stack gap="sm" className="md:gap-4 max-w-2xl mx-auto">
           <p className="text-lg md:text-2xl font-light tracking-wide text-white/90">
             誰もが物語のクリエイターに
           </p>

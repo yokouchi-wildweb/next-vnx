@@ -482,7 +482,7 @@ export function AiDialogueView() {
       </div>
 
       {/* 履歴表示 */}
-      <Stack space={3} className="border border-gray-700 rounded p-4 h-[35vh] overflow-y-auto mb-4">
+      <Stack gap="sm" className="border border-gray-700 rounded p-4 h-[35vh] overflow-y-auto mb-4">
         {messages.length === 0 && (
           <p className="text-gray-500">メッセージを送信してください</p>
         )}
@@ -555,7 +555,7 @@ export function AiDialogueView() {
             <div className="bg-gray-800 border border-gray-600 rounded p-3 text-xs">
               <p className="text-green-400 font-bold mb-2">Last Response</p>
               {lastResponse ? (
-                <Stack space={2} className="overflow-auto max-h-[300px]">
+                <Stack gap="xs" className="overflow-auto max-h-[300px]">
                   <div>
                     <span className="text-gray-400">impression:</span>{" "}
                     <span className={lastResponse.impression.type === "positive" ? "text-green-400" : lastResponse.impression.type === "negative" ? "text-red-400" : "text-gray-300"}>
@@ -617,7 +617,7 @@ export function AiDialogueView() {
             {/* 右: ログ履歴 */}
             <div className="bg-gray-800 border border-gray-600 rounded p-3 text-xs">
               <p className="text-green-400 font-bold mb-2">Log History ({debugLog.length})</p>
-              <Stack space={1} className="overflow-auto max-h-[300px]">
+              <Stack gap="2xs" className="overflow-auto max-h-[300px]">
                 {debugLog.length === 0 ? (
                   <p className="text-gray-500">No logs yet</p>
                 ) : (
