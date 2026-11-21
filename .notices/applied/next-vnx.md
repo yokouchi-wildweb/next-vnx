@@ -286,3 +286,4 @@
 - id:20261105-121318-form-input-a11y-contract | date:2026-11-21T05:16:01Z | commit:f03771516 | upstream:dadca4fd3110f23b5591f6d4d89ab5f8abf8eae6 | notes:-
 - id:20261105-121534-wallet-balance-series | date:2026-11-21T05:16:02Z | commit:ab40c0a7d | upstream:44dfc680f6d5d7dfc6b3c7ada345d6822d5d42be | notes:-
 - id:20261105-122620-media-upload-failure-blocks-submit | date:2026-11-21T05:16:02Z | commit:6fc12b3ad | upstream:b27ffd6d429ed2aafb97d6cdaf7bd15097f06753 | notes:-
+- id:20261105-123320-coin-issuance-ledger-source | date:2026-11-21T05:16:03Z | commit:6cc55a8e9 | upstream:1324eedb33db4d01e2577470a3a5840028ee8db8 | notes:no DB change
