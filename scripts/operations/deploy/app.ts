@@ -8,10 +8,13 @@
 //   pnpm live                          # vercel --prod
 //   pnpm live -- --target=preview      # プレビュー(vercel CLI に --preview は無い)
 // ※ ルームサーバーのプロトコルを変えた変更は pnpm live:all で出す(Worker → アプリの順で揃える)
+// 本番ならセーフポイントの上でだけ出す(違えば止める。--allow-unsafe=<理由> で通す。lib.ts guardSafePoint)
 
-import { argsOf, checkCron, deployApp } from "./lib";
+import { argsOf, checkCron, deployApp, guardSafePoint, isProductionVercel, takeAllowUnsafe } from "./lib";
 
 console.log("=== live:app (app) ===\n");
+const allowUnsafe = takeAllowUnsafe();
+guardSafePoint(isProductionVercel(argsOf(process.argv.slice(2))), allowUnsafe);
 checkCron();
 deployApp(argsOf(process.argv.slice(2)));
 console.log("\n✓ デプロイ完了 (app)");

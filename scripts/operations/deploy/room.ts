@@ -7,9 +7,12 @@
 // 引数は pnpm ops room deploy へ渡す。
 //   pnpm live:room
 //   pnpm live:room -- --allow-default-name
+// 本番ならセーフポイントの上でだけ出す(違えば止める。--allow-unsafe=<理由> で通す。lib.ts guardSafePoint)
 
-import { argsOf, checkCron, deployRoom } from "./lib";
+import { allowUnsafeArgs, argsOf, checkCron, deployRoom, guardSafePoint, roomWillDeploy, takeAllowUnsafe } from "./lib";
 
 console.log("=== live:room (room) ===\n");
+const allowUnsafe = takeAllowUnsafe();
+guardSafePoint(roomWillDeploy(), allowUnsafe);
 checkCron();
-deployRoom(argsOf(process.argv.slice(2)));
+deployRoom([...argsOf(process.argv.slice(2)), ...(roomWillDeploy() ? allowUnsafeArgs(allowUnsafe) : [])]);

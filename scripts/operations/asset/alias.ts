@@ -13,7 +13,7 @@ import * as fs from 'fs'
 import * as path from 'path'
 import { input, select } from '@inquirer/prompts'
 
-const MANIFEST_PATH = path.resolve(__dirname, '../public/game/assets/manifest.json')
+const MANIFEST_PATH = path.resolve(__dirname, '../../../public/game/assets/manifest.json')
 const BACK_TO_SEARCH = '__BACK_TO_SEARCH__'
 
 interface AssetEntry {

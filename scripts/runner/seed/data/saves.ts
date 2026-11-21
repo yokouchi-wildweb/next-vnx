@@ -1,4 +1,4 @@
-// scripts/db/seed/data/saves.ts
+// scripts/runner/seed/data/saves.ts
 
 import { db } from "@/lib/drizzle";
 import { SaveTable } from "@/features/save/entities/drizzle";

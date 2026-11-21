@@ -18,7 +18,7 @@ import * as path from 'path'
 import * as readline from 'readline'
 
 // 設定
-const SCENARIOS_DIR = path.resolve(__dirname, '../public/game/scenarios')
+const SCENARIOS_DIR = path.resolve(__dirname, '../../../public/game/scenarios')
 
 // 除外カテゴリ（将来的に別管理予定）
 const EXCLUDED_CATEGORIES = ['characters', 'backgrounds']

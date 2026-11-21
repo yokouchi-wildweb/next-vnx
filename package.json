@@ -22,8 +22,8 @@
     "live:app": "npx tsx scripts/operations/deploy/app.ts",
     "live:room": "npx tsx scripts/operations/deploy/room.ts",
     "live:all": "npx tsx scripts/operations/deploy/all.ts",
-    "asset:scan": "npx tsx scripts/generate-asset-manifest.ts",
-    "asset:alias": "npx tsx scripts/add-asset-alias.ts"
+    "asset:scan": "npx tsx scripts/operations/asset/scan.ts",
+    "asset:alias": "npx tsx scripts/operations/asset/alias.ts"
   },
   "engines": {
     "node": "24"

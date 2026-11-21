@@ -7,6 +7,7 @@ import type { SeedSampleCategories } from "./sampleCategories";
 import type { SeedSampleTags } from "./sampleTags";
 
 // --- fork entries start (upstream never edits inside) ---
+import type { SeedSavesResult } from "./saves";
 // --- fork entries end ---
 
 /**
@@ -19,6 +20,7 @@ export type SeedResultMap = {
   sampleCategories: SeedSampleCategories;
   samples: void;
   // --- fork entries start (upstream never edits inside) ---
+  saves: SeedSavesResult;
   // --- fork entries end ---
 };
 
@@ -99,6 +101,15 @@ export const seedRegistry: SeedConfig[] = [
     },
   },
   // --- fork entries start (upstream never edits inside) ---
+  {
+    name: "セーブデータ",
+    key: "saves",
+    deps: ["demoUser"],
+    fn: async (deps) => {
+      const { seedSaves } = await import("./saves");
+      return seedSaves(deps.demoUser);
+    },
+  },
   // --- fork entries end ---
 ];
 

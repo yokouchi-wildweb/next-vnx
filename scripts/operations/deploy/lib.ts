@@ -2,9 +2,13 @@
 //
 // 段: checkCron(事前検査) → deployRoom(Worker) → deployApp(Vercel)。
 // どの段も失敗したら理由を出して exit 1 で止める(次の段に進まない)。
+// 本番に出す時はセーフポイントを確かめる(guardSafePoint。仕様 = .notices/README.md「区切り(checkpoint)と区間適用」のセーフポイント)。
 
 import { execSync, spawnSync } from "node:child_process";
 import path from "node:path";
+
+import { REALTIME_ROOM_CONFIG } from "../../../src/config/app/realtime-room.config";
+import { deployVerdict } from "../../workflow/notices/safePoint.mjs";
 
 export const repoRoot = path.resolve(import.meta.dirname, "../../..");
 
@@ -60,3 +64,76 @@ export function deployApp(vercelArgs: string[]): void {
 export function argsOf(argv: string[]): string[] {
   return argv[0] === "--" ? argv.slice(1) : argv;
 }
+
+/** vercel の引数が本番に出すか(引数なし = --prod の既定・--prod・--target=production)。それ以外はプレビュー */
+export function isProductionVercel(vercelArgs: readonly string[]): boolean {
+  if (vercelArgs.length === 0) return true;
+  if (vercelArgs.includes("--prod")) return true;
+  const i = vercelArgs.indexOf("--target");
+  const target = vercelArgs.find((a) => a.startsWith("--target="))?.slice("--target=".length) ?? (i >= 0 ? vercelArgs[i + 1] : undefined);
+  return target === "production";
+}
+
+/** ルームサーバーを実際にデプロイするか(realtime-room.config enabled=false なら skip。デプロイ = 本番の Worker) */
+export const roomWillDeploy = (): boolean => REALTIME_ROOM_CONFIG.enabled;
+
+/** --allow-unsafe=<理由> を引数から外す。旗だけ・理由が空は error */
+export function parseAllowUnsafe(args: readonly string[]): { reason: string | null; rest: string[]; error: string | null } {
+  let reason: string | null = null;
+  let error: string | null = null;
+  const rest: string[] = [];
+  for (const arg of args) {
+    if (arg !== "--allow-unsafe" && !arg.startsWith("--allow-unsafe=")) {
+      rest.push(arg);
+      continue;
+    }
+    const value = arg.startsWith("--allow-unsafe=") ? arg.slice("--allow-unsafe=".length).trim() : "";
+    if (value === "") error = "--allow-unsafe=<理由> の理由が空です(何もしていません)";
+    else reason = value;
+  }
+  return { reason: error ? null : reason, rest, error };
+}
+
+/** process.argv から --allow-unsafe=<理由> を外して理由を返す(vercel・wrangler には渡さない)。理由が空なら exit 1 */
+export function takeAllowUnsafe(): string | null {
+  const { reason, rest, error } = parseAllowUnsafe(process.argv.slice(2));
+  if (error) {
+    console.error("✗ " + error);
+    process.exit(1);
+  }
+  process.argv.splice(2, process.argv.length - 2, ...rest);
+  return reason;
+}
+
+type SafePointVerdict = { ok: boolean; line: string; message: string };
+
+/**
+ * 本番に出す時だけ、セーフポイントの上かを確かめる(fork = 台帳の最後の upstream:<sha> が直接の親の safe tag ちょうど、
+ * Tier1 = HEAD が自分の safe tag ちょうど)。違えば止める(exit 1)。allowUnsafe(理由)があれば警告と理由を出して通す。プレビューは見ない
+ */
+export function guardSafePoint(
+  production: boolean,
+  allowUnsafe: string | null,
+  deps: { verdict?: () => SafePointVerdict; log?: (s: string) => void; error?: (s: string) => void; exit?: (code: number) => never } = {},
+): void {
+  if (!production) return;
+  const verdict = deps.verdict ?? (() => deployVerdict(repoRoot) as SafePointVerdict);
+  const log = deps.log ?? ((s: string) => console.log(s));
+  const error = deps.error ?? ((s: string) => console.error(s));
+  const exit = deps.exit ?? ((code: number): never => process.exit(code));
+  const { ok, message } = verdict();
+  if (ok) {
+    log(`✓ ${message}`);
+    return;
+  }
+  if (allowUnsafe) {
+    error(`⚠ セーフポイントの外で本番に出します(--allow-unsafe): ${allowUnsafe}`);
+    error(`  ${message}`);
+    return;
+  }
+  error(`✗ ${message}`);
+  exit(1);
+}
+
+/** 子の pnpm ops room deploy に同じ理由を渡す引数 */
+export const allowUnsafeArgs = (reason: string | null): string[] => (reason ? [`--allow-unsafe=${reason}`] : []);

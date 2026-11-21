@@ -19,11 +19,17 @@
 //   pnpm live:all -- --target=preview    # プレビューデプロイ等、任意の vercel 引数
 // ※ vercel CLI に --preview フラグは存在しない。素のデプロイ (=プレビュー) は本コマンドでは
 //    --prod フォールバックに塞がれているため、プレビューは --target=preview を明示すること
+// 本番ならセーフポイントの上でだけ出す(違えば止める。--allow-unsafe=<理由> で通す。lib.ts guardSafePoint)
 
-import { argsOf, checkCron, deployApp, deployRoom } from "./lib";
+import { allowUnsafeArgs, argsOf, checkCron, deployApp, deployRoom, guardSafePoint, isProductionVercel, roomWillDeploy, takeAllowUnsafe } from "./lib";
 
 console.log("=== live:all (room → app) ===\n");
+const allowUnsafe = takeAllowUnsafe();
+// 本番に出すなら(アプリが --prod か、ルームの Worker を出すなら)セーフポイントを確かめる。何かを打つ前に止める
+const production = roomWillDeploy() || isProductionVercel(argsOf(process.argv.slice(2)));
+guardSafePoint(production, allowUnsafe);
 checkCron();
-deployRoom();
+// 確かめは済んだので、子の pnpm ops room deploy には同じ --allow-unsafe=<理由> を渡す
+deployRoom(roomWillDeploy() ? allowUnsafeArgs(allowUnsafe) : []);
 deployApp(argsOf(process.argv.slice(2)));
 console.log("\n✓ デプロイ完了 (room + app)");

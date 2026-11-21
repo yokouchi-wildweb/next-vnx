@@ -5,6 +5,7 @@ export { seedSampleTags } from "./sampleTags";
 export { seedSampleCategories } from "./sampleCategories";
 export { seedSamples } from "./samples";
 // --- fork entries start (upstream never edits inside) ---
+export { seedSaves } from "./saves";
 // --- fork entries end ---
 
 // registry
