@@ -341,3 +341,5 @@
 - id:20261108-152849-config-district-map | date:2026-11-21T06:00:21Z | commit:a3cdabc98 | upstream:25df9b389ce25020b5f17ea9ba6fa1715b135c0e | notes:a full pnpm generate on this parallel branch (base = track intake, before J112/J138/J149) would regenerate the save domain again — not taken, the junction already holds those; FEATURE_GATE_CHECK=all pnpm test src/featureGate scripts/structure/proxies 85/85
 - id:20261108-153142-domain-ops-commands-data | date:2026-11-21T06:00:22Z | commit:94293507f | upstream:5f15971680f69490257994d607b695c814b62b69 | notes:-
 - id:20261108-160045-enabled-rollup-tabs | date:2026-11-21T06:00:22Z | commit:a3af71328 | upstream:c4cf22b1f9c5a08f95a6d586c52f6bf8b0fbaf05 | notes:-
+- id:20261108-155553-image-shrink | date:2026-11-21T06:00:23Z | commit:ec20acd53 | upstream:54707609ec31817a436deddc20363e27bc061654 | notes:fork storage.config.ts edit sits apart from the upstream hunk (merged clean)
+- id:20261108-164255-skill-format-rule | date:2026-11-21T06:00:23Z | commit:b827aa097 | upstream:4ae7302c29d8a68f390e884ce5e8e6ccab22aa60 | notes:-
