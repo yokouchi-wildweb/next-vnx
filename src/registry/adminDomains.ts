@@ -12,6 +12,7 @@ export const adminDomains = {
   sample: { label: "サンプル", href: "/admin/samples", addToAdminDataMenu: true },
   sampleCategory: { label: "サンプルカテゴリ", href: "/admin/sample-categories", addToAdminDataMenu: true },
   sampleTag: { label: "サンプルタグ", href: "/admin/sample-tags", addToAdminDataMenu: true },
+  save: { label: "セーブデータ", href: "/admin/saves", addToAdminDataMenu: true },
 } as const satisfies Record<string, { label: string; href: string; addToAdminDataMenu: boolean }>;
 
 export type AdminDomainName = keyof typeof adminDomains;
