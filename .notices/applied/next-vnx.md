@@ -335,3 +335,4 @@
 - id:20261108-132256-flux-segment-gate-migration-order | date:2026-11-21T05:48:27Z | commit:5766a4354 | upstream:792bd4512df329a55cfa636ac725cda4cfe7ffeb | notes:-
 - id:20261108-132903-flux-segment-check-entry | date:2026-11-21T05:51:32Z | commit:783219314 | upstream:61d04cdfb5bdc576265c3a15c55f824422b7181e | notes:-
 - id:20261108-133453-flux-gate-before-commit | date:2026-11-21T05:51:33Z | commit:53bcbdb79 | upstream:962d11bea4747d96a4de0a51482a5f0218cb719f | notes:-
+- id:20261108-132759-screen-flow-hooks | date:2026-11-21T05:51:34Z | commit:7fa78ca65 | upstream:eda0a96c21bcf7c13b59049d5c9be75601d75e6f | notes:-
