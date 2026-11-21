@@ -491,3 +491,4 @@
 - id:20261112-224615-messaging-analytics | date:2026-11-21T10:00:33Z | commit:a548734ad | upstream:a29a9fcc4e4a26203cadd919cde804a80545d38d | notes:-
 - id:20261112-233616-messaging-scaffold | date:2026-11-21T10:00:36Z | commit:940a6d3d8 | upstream:8e0209561e7d6a045d353b941e61d8ddd402c204 | notes:-
 - id:20261113-005401-messaging-screens | date:2026-11-21T10:00:36Z | commit:91a9ca39e | upstream:e301e774d4ab63a9795166a8c303c7f6ed7ddbdf | notes:-
+- id:20261113-141350-messaging-kinds | date:2026-11-21T10:00:38Z | commit:a2efcf324 | upstream:3f044ef83df3a474e74e8f4de6cd74d470831def | notes:generate extensions / registry produce no change beyond the 9 known fork route rows in intake.txt (already on the junction since J258, reverted); pnpm check extensions OK with no messages / categories line; behaviour change upstream: wallet.expiringNotice becomes user-stoppable (activity)
