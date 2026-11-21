@@ -317,3 +317,5 @@
 - id:20261106-122708-tmux-launch-team-keys | date:2026-11-21T05:27:52Z | commit:8e654536e | upstream:dd68adf18b48747842ef8e56fe78794daa082b2c | notes:manual step is per machine, not per repo; later segments may change the block again → run once after the line; open: re-run pnpm setup:tmux-launch on each machine that ran it before (shell function v2 + ~/.tmux.conf block); check with pnpm setup:tmux-launch --check | human:per-machine setup outside the repo (touches ~/.bashrc / ~/.tmux.conf)
 - id:20261106-125717-running-app-terminal-line | date:2026-11-21T05:27:53Z | commit:81a4b4339 | upstream:4046d99b929dc957a505b6caa36edc9b271630d4 | notes:-
 - id:20261106-085035-line-oauth-state | date:2026-11-21T05:27:53Z | commit:8a7bf20c0 | upstream:daba500089e5a124ce34f99c87105704f6d2a5b1 | notes:-
+- id:20261106-133656-local-login-without-firebase | date:2026-11-21T05:27:53Z | commit:fd4792c9e | upstream:75e56104befe0fd698a6110f781cc4950a833652 | notes:-
+- id:20261106-142215-tablesuite-commit-once-reorder-guard | date:2026-11-21T05:27:53Z | commit:d3e05d57b | upstream:233dcb06204b89b584b2106d25d47908cc252e51 | notes:-
