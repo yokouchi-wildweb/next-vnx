@@ -1,6 +1,8 @@
 /* src/styles/global.css — スタイルの入口(fork 所有、@import だけ・順序 = 優先順位)。書き方: src/styles/README.md の早見表と「ファイルと所有権」 */
 
 @import "./core/index.css";
+/* 自分の重なりの層(src/config/lib/zLayer.config.ts → pnpm generate styles。今は空) */
+@import "./z-layer.css";
 
 @import "./palette.css";
 @import "./typography.css";

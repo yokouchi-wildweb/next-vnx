@@ -52,7 +52,7 @@ type Props = {
 export default function GameScreen({
   children,
   displayConfig: displayConfigProp,
-  layer = "base",
+  layer = "content",
   className,
 }: Props) {
   const { width: viewportWidth, height: viewportHeight } = useViewportSizeStore()
