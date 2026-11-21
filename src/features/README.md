@@ -1,14 +1,78 @@
 # features/
 
-ドメイン別の機能を格納するディレクトリ。各ドメインは `domain.json` を持ち、コード生成の設定を定義する。
+## Overview
 
-ドメイン = `src/features/` と `src/features/core/` の直下の `_` で始まらないフォルダで、地区(district)の 1 種(ほかは lib・枠・proxies)。名前はフォルダ名、core と業務で同名は失敗。一覧(domain.json の有無・generate を含む)は地区の地図 `src/registry/district-map.jsonl`(`pnpm generate district-map`、地区の定義と欄: [src/lib/districtMap/README.md](../lib/districtMap/README.md))。
+- ドメイン別の機能を格納するディレクトリ。各ドメインは `domain.json` を持ち、コード生成の設定を定義する。
+- ドメイン = `src/features/` と `src/features/core/` の直下の `_` で始まらないフォルダで、地区(district)の 1 種(ほかは lib・枠・proxies)。名前はフォルダ名、core と業務で同名は失敗。一覧(domain.json の有無・generate を含む)は地区の地図 `src/registry/district-map.jsonl`(`pnpm generate district-map`、地区の定義と欄: [src/lib/districtMap/README.md](../lib/districtMap/README.md))。
+- domain.json の書き方(スキーマ)は 下の API、メディア・インデックス・汎用 API の権限のキーは 下の Extension
 
----
+## Usage
 
-## domain.json スキーマ定義
+### 関連コマンド
 
-この決まりは `pnpm generate domain` の生成前の検査（`scripts/structure/domain/checks/`）が確かめる。反すると全件を並べて何も書かずに止まり、止めない食い違い（名前の形・表に無い型と入力欄の組・Firestore の文字列でない列の検索など）は `[domain.json]` の警告として出る。
+domain.json を手で書いて `pnpm forge`（検査 → 生成 → 事後検査）。個別には `pnpm generate domain -- <Domain> [--only <categories>]` / `pnpm generate domain` / `pnpm generate domain -- --delete <Domain> --confirm <snake_name>`（既定は対話なし、`-i` で対話）。generate の旗・生成物と上書きの扱い・典型的な流れは [`scripts/structure/domain/README.md`](../../scripts/structure/domain/README.md)。
+
+### サンプル
+
+最小構成:
+
+```json
+{
+  "domainConfigVersion": "1.3",
+  "singular": "category",
+  "plural": "categories",
+  "label": "カテゴリ",
+  "dbEngine": "Neon",
+  "idType": "uuid",
+  "relations": [],
+  "useCreatedAt": true,
+  "useUpdatedAt": true,
+  "fields": [
+    {
+      "name": "name",
+      "label": "名前",
+      "fieldType": "string",
+      "formInput": "textInput",
+      "required": true
+    }
+  ],
+  "apiAccess": {
+    "read": { "roleCategories": ["admin"] },
+    "write": { "roleCategories": ["admin"] }
+  }
+}
+```
+
+全機能の実装例は `src/features/sample/domain.json` を参照。
+
+### ドメインの運用コマンド・移行・シード
+
+ドメインはデータと画面だけでなく、そのドメインを動かす道具も持つ。scripts/ には置かない(scripts/ は全ドメイン共通の道具だけ。`scripts/README.md`)。ランナーがドメインを走査して見つけるので、一覧に足す必要は無い。
+
+| 置き場 | 何か | 呼び方 |
+|---|---|---|
+| `<domain>/scripts/tasks/<名前>.ts` | 運用コマンド(繰り返しの運用・機能を有効にするたびの導入) | `pnpm task <domain>:<名前>` |
+| `<domain>/scripts/migrations/<名前>.ts` | notice が名指す 1 回きりの移行(notice と同じ commit で出し、済んだら消してよい) | `pnpm task <domain>:<名前>`(notice の `uses:`) |
+| `<domain>/scripts/migrations/<名前>.local.ts` | git に入れない緊急のデータ修正(下流に流さない。同じ中身の dry-run の後に本実行) | `pnpm task <domain>:<名前>` |
+| `<domain>/seed.ts` | シード(`defineSeed`、データだけ。そのドメインのサービスで入れる) | `pnpm ops db seed [--all]` |
+
+- 書き方: タスク・移行 = `src/lib/task/README.md`、シード = `src/lib/seed/README.md`。名前は `<domain>:<ファイル名>`(kebab-case)
+- 中身はそのドメインのサービスを呼ぶだけ(DB を直接書く部品は読まない、lint `tools-no-db-write`。直接の SQL が要る物は移行)。実行は毎回 `task_runs` に記録され、二度流すと困る物は止める鍵を宣言する
+- core の運用コマンドの例: `pnpm task wallet:reverse-history`(取引の取り消し)・`pnpm task wallet:bulk-grant`(一括付与と補填)・`pnpm task user:bulk-change-status`(ステータスの一括変更)。詳細は各ドメインの README
+- どのドメインにも同じ形で使う操作(書き出し・取り込み・一括更新・一括削除)はドメインに置かず `pnpm ops data <command> <domain>`(`scripts/operations/data/README.md`)。許可は domain.json の `apiAccess`(と `commands`。下の Extension)
+- fork が core のドメインにタスク・シードを足す受け口は無い。fork の物は fork 自身のドメインに置く
+- 新しいドメインには `pnpm generate domain` が `seed.ts` の雛形を一度だけ書く(write-once)
+
+### エンティティとフォームスキーマ
+
+- `entities/schema.ts`: サーバー処理の正規形（`XxxBaseSchema` / `XxxCreateSchema` / `XxxUpdateSchema`）。フォーム固有の都合を持ち込まない
+- `entities/form.ts`: `schema.ts` を `z.infer` した型だけを公開する。追加のスキーマは書かない。フォーム側で足したい項目は、空の型との交差で広げる（`XxxCreateFields = z.infer<typeof XxxCreateSchema> & XxxCreateAdditional`）
+- フォーム固有の入力（確認用パスワード、一時的に分けた入力欄など）は、そのフォームの隣の `formEntities.ts` に置く。使う範囲が限られるので短い名前でよい: `FormSchema`（resolver に渡す Zod スキーマ。`schema.ts` を拡張して作るのが基本）/ `FormValues`（`useForm` の型）/ `DefaultValues`
+- 同じ構造のフォームが複数要るときは、スキーマではなくフォームコンポーネントを再利用する
+
+business ドメインの `entities/` は `pnpm generate domain` が生成するので手で編集しない。上の規約は主に core ドメインと `formEntities.ts` を書くときに使う。
+
+## API
 
 ### トップレベルプロパティ
 
@@ -41,9 +105,9 @@
 | systemColumns | string[] | ⚪ No | `systemUpdate` / `systemBulkUpdateByQuery`（特権書き込み）で書き込みを許可するカラムの allowlist（Neon のみ）。Zod スキーマ外のシステム管理カラム（`ended_at` 等）をサービス層から正規経路で書き込むための宣言。**未宣言時は system 系メソッドは常に throw（fail-closed）**。詳細: `src/lib/crud/README.md` |
 | hiddenColumns | string[] | ⚪ No | 秘匿カラム（APIキー・トークン等「DB には保持するがレスポンスに決して含めない」カラム、Neon のみ）。プロパティ名（camelCase）で指定すると `pnpm generate domain` が `entities/drizzle.ts` に `defineHiddenColumns()` を出力し、サービスの**全戻り値**・他ドメインの **withRelations 展開**から該当カラムが null 置換される。秘匿値をサーバー内部で読む場合は `services/server/` に直接 drizzle の専用ファインダーを作ること（例: user の `findByIdWithSecrets`）。詳細: `src/lib/crud/README.md` の hiddenColumns 節 |
 | audit | object | ⚪ No | 監査ログ（`createCrudService` の `audit` のうち JSON で書ける部分。`targetType`・`actionPrefix` は `enabled: false` 以外で必須、`trackedFields` は camelCase の列名、recorder は生成器が渡す、Neon のみ）。`generate: false` のドメインでは効かないので `drizzleBase.ts` に手で書く |
-| ~~closable~~ | — | — | なくした(D26)。書くと生成器が止める。機能として閉じるには `src/featureGate/rules/<名前>.ts` に規則を書き `features` にこのドメインを入れる |
-| apiAccess | ApiAccess | ⚪ No | 汎用 API（`/api/[domain]/**`）のアクセス制御（後述）。**未宣言時は admin カテゴリのみ許可（fail-closed）** |
-| generate | boolean | ⚪ No | 生成するか（既定 true）。true = `pnpm forge` / `pnpm generate domain` がそのドメインの生成物を全部作り直す（手の実装は wrappers/ 等に置いて載せ替える）、false = 手で管理し、生成器は何も書かない（後述「生成カテゴリ」）。区分ごとの `generateFiles` は廃止（書いてあると生成が止まる）。fork が true / false を決めるときは `pnpm check domain -- --compare`（手の変更・新しい入口・表の書き直しを出す。`scripts/structure/domain/README.md`「generate の旗を決める」） |
+| closable | — | — | 無い。書くと生成器が止める。機能として閉じるには `src/featureGate/rules/<名前>.ts` に規則を書き `features` にこのドメインを入れる |
+| apiAccess | ApiAccess | ⚪ No | 汎用 API（`/api/[domain]/**`）のアクセス制御（Extension の「ApiAccess（汎用 API アクセス制御）」）。**未宣言時は admin カテゴリのみ許可（fail-closed）** |
+| generate | boolean | ⚪ No | 生成するか（既定 true）。true = `pnpm forge` / `pnpm generate domain` がそのドメインの生成物を全部作り直す（手の実装は wrappers/ 等に置いて載せ替える）、false = 手で管理し、生成器は何も書かない（README.md の Internals「生成カテゴリ」）。区分ごとの `generateFiles` は廃止（書いてあると生成が止まる）。fork が true / false を決めるときは `pnpm check domain -- --compare`（手の変更・新しい入口・表の書き直しを出す。`scripts/structure/domain/README.md`「generate の旗を決める」） |
 | $comment | string \| string[] | ⚪ No | 開発者のメモ（JSON にはコメントが無いため）。トップレベル・Relation・Field・collection・FieldGroup のどこにでも書ける（下の「開発者のメモ（$comment）」） |
 
 #### 開発者のメモ（$comment）
@@ -53,8 +117,6 @@
 - メモを別のキー（`description` など）に書くと、知らないキーとして警告される（同じキーはドメインごとに 1 行にまとまる）
 
 > ⚠️ **オプショナルフィールドを追加する場合**: `src/lib/domain/types/domainConfigOptionals.ts` の `DomainConfigOptionals` にも同じフィールドを追加すること。省略すると、そのフィールドを持たないドメインが存在するだけで DomainConfig の union 型が壊れてビルドエラーになる。
-
----
 
 ### Relation（リレーション定義）
 
@@ -182,8 +244,6 @@ custom リレーションの UI 実装例:
 />
 ```
 
----
-
 ### Field（フィールド定義）
 
 | プロパティ | 型 | 必須 | 説明 |
@@ -198,7 +258,7 @@ custom リレーションの UI 実装例:
 | options | Option[] | ⚪ No | 選択肢（enum では必須。select, radio, 配列の checkbox, multiSelect で使用し、無いと警告）。boolean に書くと初期値が未選択になる（radio のときは書く） |
 | displayType | `"standard"` \| `"bookmark"` | ⚪ No | radio/checkbox の表示スタイル |
 | placeholder | string | ⚪ No | プレースホルダー（textInput, numberInput, textarea, select, multiSelect, emailInput, passwordInput で使用） |
-| collection | Collection | ⚪ No | 主の集まりの宣言（fieldType `mediaCollection` の項目。下の「主の集まりの項目（mediaCollection）」） |
+| collection | Collection | ⚪ No | 主の集まりの宣言（fieldType `mediaCollection` の項目。Extension の「主の集まりの項目（mediaCollection）」） |
 
 - リレーションのラベルの既定は関連先の `name` 項目（labelField の既定）なので、選ばれる側のドメインには `{ "name": "name", "fieldType": "string", "formInput": "textInput" }` の項目を置くとよい
 - 型と入力欄の組は `src/lib/domain/fields/fieldFormInputs.mjs` の表（表に無い組は警告）
@@ -340,7 +400,66 @@ import { ControlledField } from "@/components/Form/Field";
 - value: 保存される値（string, number, boolean）
 - label: 表示テキスト
 
----
+### FieldGroup（フィールドグループ）
+
+管理画面フォームのフィールドをセクション（`<fieldset>` + legend）に分けて表示する。生成された `XxxFields` が写し（`entities/display.ts`）の `fieldGroups` を自動で読み込む（props の `fieldGroups` 指定で上書きも可能）。
+
+| プロパティ | 型 | 必須 | 説明 |
+|-----------|-----|------|------|
+| key | string | 🟢 Yes | グループキー（一意識別子。`beforeGroup` / `afterGroup` のキーにもなる） |
+| label | string | 🟢 Yes | セクションの表示ラベル |
+| fields | string[] | 🟢 Yes | グループに含むフィールド名 |
+| collapsible | boolean | ⚪ No | 折りたたみ可能か（デフォルト: false） |
+| defaultCollapsed | boolean | ⚪ No | 初期状態で折りたたむか（デフォルト: false） |
+| bgColor | string | ⚪ No | 背景色（CSSカラーコード、例: `"#f0f7ff"`） |
+
+```json
+{
+  "fieldGroups": [
+    {
+      "key": "basic",
+      "label": "基本情報",
+      "fields": ["name", "description"],
+      "bgColor": "#f0f7ff"
+    },
+    {
+      "key": "datetime",
+      "label": "日時設定",
+      "collapsible": true,
+      "defaultCollapsed": true,
+      "fields": ["sale_start_at", "date"]
+    }
+  ]
+}
+```
+
+- どのグループにも属さないフィールドは、全グループの後ろに「グループ外枠」としてまとめて描画される
+- セクションへのUI差し込み（オーバーライド警告等）は `beforeGroup` / `afterGroup` props で行う
+- 描画仕様・カスタマイズの詳細: `src/components/Form/FieldRenderer/README.md`
+
+### compositeUniques（複合ユニーク制約）
+
+**Neon (PostgreSQL/Drizzle) 専用機能**。Firestore では利用不可。
+
+複数フィールドの組み合わせでユニーク制約を設定する場合に使用。
+
+```json
+{
+  "compositeUniques": [
+    ["name", "type", "category_id"],
+    ["email", "organization_id"]
+  ]
+}
+```
+
+- 各配列は1つの複合ユニーク制約を表す
+- フィールド名または belongsTo リレーションの fieldName を指定可能
+- `useSoftDelete: true` の場合、`WHERE deleted_at IS NULL` の部分インデックスとして生成
+- CRUD 操作時に制約違反があると 409 エラーを返す
+
+生成されるインデックス名: `{テーブル名}_composite_unique_{連番}`
+
+## Extension
 
 ### 主の集まりの項目（mediaCollection）
 
@@ -432,71 +551,6 @@ pnpm generate domain は、メディア項目ごとにファイル用途（`<dom
 - 項目を消して再生成すると、そのファイルから消える（メディア項目が 1 つも無くなるとファイルは書かれず、前の版が残るので手で消す）。pnpm generate domain -- --delete はフォルダごと消す
 - core ドメインの domain.json（notification / coupon など）は、手で管理（`generate: false`）の間は `src/features/core/storageObject/purposes/` に手で書く。`generate: true` にすると同じ ID は重複の例外になるので、そちらからは消す。`pnpm test scripts/structure/registry/check-storage-purposes.test.mjs` が、全 domain.json のメディア項目に用途があるかと、手書き（CORE / FORK）の用途の metadata の規則（上の生成エラーと同じ規則、`user.avatar` を keep にしない）を確かめる
 
----
-
-### FieldGroup（フィールドグループ）
-
-管理画面フォームのフィールドをセクション（`<fieldset>` + legend）に分けて表示する。生成された `XxxFields` が写し（`entities/display.ts`）の `fieldGroups` を自動で読み込む（props の `fieldGroups` 指定で上書きも可能）。
-
-| プロパティ | 型 | 必須 | 説明 |
-|-----------|-----|------|------|
-| key | string | 🟢 Yes | グループキー（一意識別子。`beforeGroup` / `afterGroup` のキーにもなる） |
-| label | string | 🟢 Yes | セクションの表示ラベル |
-| fields | string[] | 🟢 Yes | グループに含むフィールド名 |
-| collapsible | boolean | ⚪ No | 折りたたみ可能か（デフォルト: false） |
-| defaultCollapsed | boolean | ⚪ No | 初期状態で折りたたむか（デフォルト: false） |
-| bgColor | string | ⚪ No | 背景色（CSSカラーコード、例: `"#f0f7ff"`） |
-
-```json
-{
-  "fieldGroups": [
-    {
-      "key": "basic",
-      "label": "基本情報",
-      "fields": ["name", "description"],
-      "bgColor": "#f0f7ff"
-    },
-    {
-      "key": "datetime",
-      "label": "日時設定",
-      "collapsible": true,
-      "defaultCollapsed": true,
-      "fields": ["sale_start_at", "date"]
-    }
-  ]
-}
-```
-
-- どのグループにも属さないフィールドは、全グループの後ろに「グループ外枠」としてまとめて描画される
-- セクションへのUI差し込み（オーバーライド警告等）は `beforeGroup` / `afterGroup` props で行う
-- 描画仕様・カスタマイズの詳細: `src/components/Form/FieldRenderer/README.md`
-
----
-
-### compositeUniques（複合ユニーク制約）
-
-**Neon (PostgreSQL/Drizzle) 専用機能**。Firestore では利用不可。
-
-複数フィールドの組み合わせでユニーク制約を設定する場合に使用。
-
-```json
-{
-  "compositeUniques": [
-    ["name", "type", "category_id"],
-    ["email", "organization_id"]
-  ]
-}
-```
-
-- 各配列は1つの複合ユニーク制約を表す
-- フィールド名または belongsTo リレーションの fieldName を指定可能
-- `useSoftDelete: true` の場合、`WHERE deleted_at IS NULL` の部分インデックスとして生成
-- CRUD 操作時に制約違反があると 409 エラーを返す
-
-生成されるインデックス名: `{テーブル名}_composite_unique_{連番}`
-
----
-
 ### indexes（非ユニーク検索/集計用インデックス）
 
 **Neon (PostgreSQL/Drizzle) 専用機能**。Firestore では利用不可。
@@ -566,8 +620,6 @@ drizzle-kit は特定の書き方の index を DB から正しく読み戻せず
 
 手書き drizzle.ts での禁止事項: `sql\`${table.col} DESC\``（`.desc()` を使う）、通常列と SQL 式の混在（全列を `sql\`${table.col}\`` にする）。詳細なルールと理由: [scripts/structure/registry/README.md](../../scripts/structure/registry/README.md)
 
----
-
 ### core ドメインへの indexes 反映について
 
 core ドメイン (`src/features/core/<domain>/domain.json`) も pnpm generate domain が business と同じに扱う（違いはフォルダだけ。`scripts/structure/domain/README.md`）。今ある core の domain.json は `generate: false`（手で管理）なので、`indexes` を追加・変更する場合は以下のいずれかで反映する:
@@ -577,26 +629,6 @@ core ドメイン (`src/features/core/<domain>/domain.json`) も pnpm generate d
    - 手書きの形式は generator 出力と完全一致させる
 2. **一時的に `generate` を true にして `pnpm generate domain -- <domain> --only entities` で entities だけ書き、false に戻す**（false のままでは名指ししても書かない）
    - 手で直していた entities/ の差分を git diff で確かめ、要る手書きを戻してからコミットする。true の間は生成前の検査が掛かる（落ちれば直してから）
-
----
-
-### 生成カテゴリ（generate: true のとき作るもの）
-
-`generate`（既定 true）のドメインは、下の全カテゴリを毎回作り直す（集まりの従属は entities / serverServices / registry / fieldConstants / presenters だけ）。`generate: false` は何も書かない（domainEntry.ts の書き直しも無い。serviceRegistry.ts は domainEntry.ts から作るので載り続ける）。`generate: false` のドメインはどんな実行でも生成器を通さない（`--only`・`-i` でも書かず、生成前の検査もしない）。今回だけ一部のカテゴリに絞るときは `--only`（`scripts/structure/domain/README.md`）。
-
-| カテゴリ | - | 説明 |
-|-----------|-----|------|
-| entities | - | エンティティ（schema, form, model, drizzle/firestore） |
-| components | - | 管理画面コンポーネント |
-| hooks | - | CRUD フック |
-| clientServices | - | axios クライアント |
-| serverServices | - | サーバーサービス（`drizzleBase.ts` / `firestoreBase.ts` は毎回生成、`<domain>Service.ts` とシードの雛形 `seed.ts`（Drizzle のドメインだけ。書き方 `src/lib/seed/README.md`）は無いときだけ生成） |
-| adminRoutes | - | 管理画面ルート（page.tsx 1 行スイッチ + `_screen/`（Screen と loader.ts）の構造で生成。page.tsx は初回のみ生成、`_screen/` は毎回再生成。詳細: `src/lib/screens/README.md` §12） |
-| registry | - | レジストリへの登録（`services/server/domainEntry.ts` の生成を含む。`apiAccess` / `useImportExport` を access に展開し、最後に `pnpm generate registry` が serviceRegistry.ts を作り直す） |
-| fieldConstants | - | options を持つフィールドの定数/型 |
-| presenters | - | テーブル表示用フォーマッタ |
-
----
 
 ### ApiAccess（汎用 API アクセス制御）
 
@@ -660,74 +692,20 @@ core ドメイン (`src/features/core/<domain>/domain.json`) も pnpm generate d
 `createMeRoute`（`/api/me/**`）で所有者スコープを強制すること。`"read": "authenticated"` を
 設定すると汎用 API では**他ユーザーのレコードも読める**点に注意。
 
----
+## Internals
 
-## ドメインの運用コマンド・移行・シード
+### 生成カテゴリ（generate: true のとき作るもの）
 
-ドメインはデータと画面だけでなく、そのドメインを動かす道具も持つ(フレームワークの定義、D17)。scripts/ には置かない(scripts/ は全ドメイン共通の道具だけ。`scripts/README.md`)。ランナーがドメインを走査して見つけるので、一覧に足す必要は無い。
+`generate`（既定 true）のドメインは、下の全カテゴリを毎回作り直す（集まりの従属は entities / serverServices / registry / fieldConstants / presenters だけ）。`generate: false` は何も書かない（domainEntry.ts の書き直しも無い。serviceRegistry.ts は domainEntry.ts から作るので載り続ける）。`generate: false` のドメインはどんな実行でも生成器を通さない（`--only`・`-i` でも書かず、生成前の検査もしない）。今回だけ一部のカテゴリに絞るときは `--only`（`scripts/structure/domain/README.md`）。
 
-| 置き場 | 何か | 呼び方 |
-|---|---|---|
-| `<domain>/scripts/tasks/<名前>.ts` | 運用コマンド(繰り返しの運用・機能を有効にするたびの導入) | `pnpm task <domain>:<名前>` |
-| `<domain>/scripts/migrations/<名前>.ts` | notice が名指す 1 回きりの移行(notice と同じ commit で出し、済んだら消してよい) | `pnpm task <domain>:<名前>`(notice の `uses:`) |
-| `<domain>/scripts/migrations/<名前>.local.ts` | git に入れない緊急のデータ修正(下流に流さない。同じ中身の dry-run の後に本実行) | `pnpm task <domain>:<名前>` |
-| `<domain>/seed.ts` | シード(`defineSeed`、データだけ。そのドメインのサービスで入れる) | `pnpm ops db seed [--all]` |
-
-- 書き方: タスク・移行 = `src/lib/task/README.md`、シード = `src/lib/seed/README.md`。名前は `<domain>:<ファイル名>`(kebab-case)
-- 中身はそのドメインのサービスを呼ぶだけ(DB を直接書く部品は読まない、lint `tools-no-db-write`。直接の SQL が要る物は移行)。実行は毎回 `task_runs` に記録され、二度流すと困る物は止める鍵を宣言する
-- core の運用コマンドの例: `pnpm task wallet:reverse-history`(取引の取り消し)・`pnpm task wallet:bulk-grant`(一括付与と補填)・`pnpm task user:bulk-change-status`(ステータスの一括変更)。詳細は各ドメインの README
-- どのドメインにも同じ形で使う操作(書き出し・取り込み・一括更新・一括削除)はドメインに置かず `pnpm ops data <command> <domain>`(`scripts/operations/data/README.md`)。許可は上の `apiAccess`(と `commands`)
-- fork が core のドメインにタスク・シードを足す受け口は無い。fork の物は fork 自身のドメインに置く
-- 新しいドメインには `pnpm generate domain` が `seed.ts` の雛形を一度だけ書く(write-once)
-
----
-
-## サンプル
-
-最小構成:
-
-```json
-{
-  "domainConfigVersion": "1.3",
-  "singular": "category",
-  "plural": "categories",
-  "label": "カテゴリ",
-  "dbEngine": "Neon",
-  "idType": "uuid",
-  "relations": [],
-  "useCreatedAt": true,
-  "useUpdatedAt": true,
-  "fields": [
-    {
-      "name": "name",
-      "label": "名前",
-      "fieldType": "string",
-      "formInput": "textInput",
-      "required": true
-    }
-  ],
-  "apiAccess": {
-    "read": { "roleCategories": ["admin"] },
-    "write": { "roleCategories": ["admin"] }
-  }
-}
-```
-
-全機能の実装例は `src/features/sample/domain.json` を参照。
-
----
-
-## エンティティとフォームスキーマ
-
-- `entities/schema.ts`: サーバー処理の正規形（`XxxBaseSchema` / `XxxCreateSchema` / `XxxUpdateSchema`）。フォーム固有の都合を持ち込まない
-- `entities/form.ts`: `schema.ts` を `z.infer` した型だけを公開する。追加のスキーマは書かない。フォーム側で足したい項目は、空の型との交差で広げる（`XxxCreateFields = z.infer<typeof XxxCreateSchema> & XxxCreateAdditional`）
-- フォーム固有の入力（確認用パスワード、一時的に分けた入力欄など）は、そのフォームの隣の `formEntities.ts` に置く。使う範囲が限られるので短い名前でよい: `FormSchema`（resolver に渡す Zod スキーマ。`schema.ts` を拡張して作るのが基本）/ `FormValues`（`useForm` の型）/ `DefaultValues`
-- 同じ構造のフォームが複数要るときは、スキーマではなくフォームコンポーネントを再利用する
-
-business ドメインの `entities/` は `pnpm generate domain` が生成するので手で編集しない。上の規約は主に core ドメインと `formEntities.ts` を書くときに使う。
-
----
-
-## 関連コマンド
-
-domain.json を手で書いて `pnpm forge`（検査 → 生成 → 事後検査）。個別には `pnpm generate domain -- <Domain> [--only <categories>]` / `pnpm generate domain` / `pnpm generate domain -- --delete <Domain> --confirm <snake_name>`（既定は対話なし、`-i` で対話）。generate の旗・生成物と上書きの扱い・典型的な流れは [`scripts/structure/domain/README.md`](../../scripts/structure/domain/README.md)。
+| カテゴリ | - | 説明 |
+|-----------|-----|------|
+| entities | - | エンティティ（schema, form, model, drizzle/firestore） |
+| components | - | 管理画面コンポーネント |
+| hooks | - | CRUD フック |
+| clientServices | - | axios クライアント |
+| serverServices | - | サーバーサービス（`drizzleBase.ts` / `firestoreBase.ts` は毎回生成、`<domain>Service.ts` とシードの雛形 `seed.ts`（Drizzle のドメインだけ。書き方 `src/lib/seed/README.md`）は無いときだけ生成） |
+| adminRoutes | - | 管理画面ルート（page.tsx 1 行スイッチ + `_screen/`（Screen と loader.ts）の構造で生成。page.tsx は初回のみ生成、`_screen/` は毎回再生成。詳細: `src/lib/screens/README.md` の Internals「生成される管理画面」） |
+| registry | - | レジストリへの登録（`services/server/domainEntry.ts` の生成を含む。`apiAccess` / `useImportExport` を access に展開し、最後に `pnpm generate registry` が serviceRegistry.ts を作り直す） |
+| fieldConstants | - | options を持つフィールドの定数/型 |
+| presenters | - | テーブル表示用フォーマッタ |
