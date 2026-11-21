@@ -412,3 +412,5 @@
 - id:20261110-101206-gate-check-all-required | date:2026-11-21T08:05:45Z | commit:8f5baa9c2 | upstream:5ba5d2834fd6b493cb6f2892c4132a7b931837d9 | notes:-
 - id:20261110-100112-tier1-only-test-assertions | date:2026-11-21T08:05:46Z | commit:d89dca9f0 | upstream:4afe7f24cdf77fadbfc8b7e30fbf526f87f1725a | notes:a later fix (fork-failing-upstream-tests-2) is on the line
 - id:20261110-101020-gate-client-test-fork-menu | date:2026-11-21T08:05:46Z | commit:31532b6b0 | upstream:84525a2f321c426752efc4c6c81852794f7fdf5b | notes:-
+- id:20261110-101356-analytics-exclusion-test-fork-items | date:2026-11-21T08:05:48Z | commit:7c4f844cb | upstream:b6009f0b4e731d7669e660435ccd43ffe5bcdffe | notes:-
+- id:20261110-121312-viewport-fit-caveat | date:2026-11-21T08:05:48Z | commit:abf2e50d0 | upstream:a6a0f7ea7987042b256b1442625d7dc7dec2c651 | notes:job check typecheck/eslint ok, workflow/notices waived W1 D22; waived: workflow/notices (D22)
