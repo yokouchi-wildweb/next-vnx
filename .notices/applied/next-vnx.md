@@ -408,3 +408,5 @@
 - id:20261109-230221-phone-number-input | date:2026-11-21T08:02:21Z | commit:ee5ff9879 | upstream:6b615a42544952791455696b41dc4ffe50dc7beb | notes:-; waived: workflow/notices (D22)
 - id:20261110-094112-rule-default-explicit | date:2026-11-21T08:05:44Z | commit:2dbbe5f32 | upstream:887cae8c5acc52810394585602ec18e0aafd5138 | notes:job check passed; check --gate=ship workflow/notices failure covered by the line waiver W1 D22
 - id:20261110-100118-lib-config-tests-fork-values | date:2026-11-21T08:05:44Z | commit:c844114dc | upstream:7e8a429aa6674cf3c46b25945fa9017acb47af73 | notes:-; waived: workflow/notices (D22);waived: workflow/notices (D22)
+- id:20261110-101132-use-in-view-reset | date:2026-11-21T08:05:45Z | commit:e21e23dce | upstream:99ff9ba5d803a7530193923774025cd701a0a7b3 | notes:-
+- id:20261110-101206-gate-check-all-required | date:2026-11-21T08:05:45Z | commit:8f5baa9c2 | upstream:5ba5d2834fd6b493cb6f2892c4132a7b931837d9 | notes:-
