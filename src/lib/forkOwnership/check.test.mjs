@@ -39,22 +39,29 @@ const commitAll = (root, message) => {
 let tmp;
 let counter = 0;
 
-/** 親(Tier1 役)を作る。withIntake: false = この検査を含まない版 */
-function makeParent({ withIntake = true } = {}) {
+const LINEAGE_PREAMBLE = "# lineage\n> **ROLE**: 中間層の規則\n<!-- end preamble -->\n";
+
+/** 親(Tier1 役)を作る。withIntake: false = この検査を含まない版、withLineage = 前置きだけの lineage.md と append の受け口 */
+function makeParent({ withIntake = true, withLineage = false } = {}) {
   const root = join(tmp, `parent-${(counter += 1)}`);
   mkdirSync(root);
   git(root, "init", "-q", "-b", "main");
   git(root, "remote", "add", "origin", `git@github.com:acme/parent.git`);
   write(root, "src/lib/CATALOG.md", `# 目録\n\n## ${PARENT_ID}\n- src/lib/crud — CRUD\n`);
-  write(root, ".claude/rules/project.md", `## TIER\nfork_id: ${PARENT_ID}\n`);
+  write(root, ".claude/rules/project.md", `## TIER\nfork_id: ${PARENT_ID}\ndownstream: yes\n`);
   write(root, "src/lib/crud/index.ts", "export const crud = 1;\n");
   write(root, "src/config/app.config.ts", "export const app = { name: 'base' };\n");
   write(root, "src/features/core/user/user.ts", "export const user = 1;\n");
   write(root, ".notices/README.md", "# notices\n");
   write(root, ".notices/20260101-000000-inherited.md", "# DOWNSTREAM NOTICE id:20260101-000000-inherited\n");
   if (withIntake) {
-    write(root, "src/lib/forkOwnership/intake.txt", "edit src/config/**  # 値\nappend src/lib/CATALOG.md  # 目録\nedit .claude/rules/project.md  # fork の名前の宣言\n");
+    write(
+      root,
+      "src/lib/forkOwnership/intake.txt",
+      `edit src/config/**  # 値\nappend src/lib/CATALOG.md  # 目録\nedit .claude/rules/project.md  # fork の名前の宣言\n${withLineage ? "append .claude/rules/lineage.md  # 中間層の節\n" : ""}`,
+    );
   }
+  if (withLineage) write(root, ".claude/rules/lineage.md", LINEAGE_PREAMBLE);
   commitAll(root, "base");
   return root;
 }
@@ -66,7 +73,7 @@ function makeFork(parent) {
   git(root, "remote", "rename", "origin", "upstream");
   git(root, "remote", "add", "origin", `git@github.com:acme/child.git`);
   write(root, "src/features/game/game.ts", "export const game = 1;\n");
-  write(root, ".claude/rules/project.md", `## TIER\nfork_id: ${FORK_ID}\n`);
+  write(root, ".claude/rules/project.md", `## TIER\nfork_id: ${FORK_ID}\ndownstream: yes\n`);
   // 台帳の初めの行: 取り込んだ上流(Tier1)の版を upstream: に(D29)
   write(root, `.notices/applied/${FORK_ID}.md`, `# APPLIED LEDGER\n- id:fork-init | date:x | commit:- | upstream:${git(root, "rev-parse", "upstream/main").trim()} | notes:-\n`);
   commitAll(root, "fork start");
@@ -176,9 +183,22 @@ describe("ownership:check", () => {
 
     // origin が親と同じでも、名前が CATALOG の先頭の節と違えば Tier1 扱いにしない
     const parent = makeParent();
-    write(parent, ".claude/rules/project.md", "## TIER\nfork_id: someone-else\n");
+    write(parent, ".claude/rules/project.md", "## TIER\nfork_id: someone-else\ndownstream: yes\n");
     commitAll(parent, "rename");
     assert.notEqual(runCheck(parent).status, "tier1");
+  });
+
+  test("downstream: の宣言が無い・yes / none 以外 → 未検証(2)", () => {
+    const fork = makeFork(makeParent());
+    write(fork, ".claude/rules/project.md", `## TIER\nfork_id: ${FORK_ID}\n`);
+    commitAll(fork, "no downstream");
+    const missing = runCheck(fork);
+    assert.equal(missing.status, "unverified");
+    assert.match(missing.reason, /downstream: の行が無い/);
+    assert.equal(cli(fork).status, 2);
+    write(fork, ".claude/rules/project.md", `## TIER\nfork_id: ${FORK_ID}\ndownstream: maybe\n`);
+    commitAll(fork, "bad downstream");
+    assert.match(runCheck(fork).reason, /使えない値/);
   });
 
   describe("単位名の同名(unit-clash)と自分の項目への override(override-own)", () => {
@@ -469,7 +489,7 @@ describe("ownership:check", () => {
     git(tmp, "clone", "-q", upper, root);
     git(root, "remote", "rename", "origin", "upstream");
     git(root, "remote", "add", "origin", `git@github.com:acme/${name}.git`);
-    write(root, ".claude/rules/project.md", `## TIER\nfork_id: ${name}\n`);
+    write(root, ".claude/rules/project.md", `## TIER\nfork_id: ${name}\ndownstream: yes\n`);
     write(root, `.notices/applied/${name}.md`, `# APPLIED LEDGER\n- id:fork-init | date:x | commit:- | upstream:${git(root, "rev-parse", "upstream/main").trim()} | notes:-\n`);
     commitAll(root, `${name} start`);
     return root;
@@ -498,6 +518,57 @@ describe("ownership:check", () => {
     const ng = runCheck(tier3);
     assert.equal(ng.status, "fail");
     assert.equal(ng.entries.find((e) => e.path === "src/features/core/user/user.ts").reason, "outside-intake");
+  });
+
+  test("多段: lineage.md の節(中間層の節・(default) の打ち消しは合格、並び違い・(default) でない打ち消し・none で自分の節は違反、同名の鍵は警告)", () => {
+    const tier1 = makeParent({ withLineage: true });
+    const tier2 = makeFork(tier1);
+    const lineage = ".claude/rules/lineage.md";
+    write(tier2, lineage, `${LINEAGE_PREAMBLE}## ${FORK_ID}\n- relay: always\n- tone (default): polite\n<!-- end ${FORK_ID} -->\n`);
+    commitAll(tier2, "tier2 section");
+    const tier2Result = runCheck(tier2);
+    assert.equal(tier2Result.status, "pass", JSON.stringify(tier2Result.lineage));
+    assert.equal(tier2Result.lineage.checked, true);
+
+    const tier3 = makeTier(tier2, "grandchild");
+    const project = `## TIER\nfork_id: grandchild\ndownstream: yes\n`;
+    write(tier3, ".claude/rules/project.md", `${project}overrides: ${FORK_ID}.tone = casual | why: 若年層向け\n`);
+    commitAll(tier3, "override default");
+    const ok = runCheck(tier3);
+    assert.equal(ok.status, "pass", JSON.stringify(ok.lineage));
+    assert.deepEqual(ok.lineage.warnings, []);
+
+    write(tier3, ".claude/rules/project.md", `${project}overrides: ${FORK_ID}.relay = never | why: r\n- tone: casual\n`);
+    commitAll(tier3, "override non-default");
+    const ng = runCheck(tier3);
+    assert.equal(ng.status, "fail");
+    assert.match(ng.lineage.failures.join(), /\(default\) でない/);
+    assert.match(ng.lineage.warnings.join(), /鍵 tone は祖先/);
+    assert.equal(ng.counts.lineage, 1);
+    const printed = cli(tier3);
+    assert.equal(printed.status, 1);
+    assert.match(printed.stdout, /中間層の規則の誤り/);
+
+    // 自分の節の後ろに祖先の節をもう一度(追記なので append は通るが、並びが違う)
+    write(tier3, ".claude/rules/project.md", project);
+    write(tier3, lineage, `${readFileSync(join(tier3, lineage), "utf8")}## grandchild\n- own: 1\n<!-- end grandchild -->\n## ${FORK_ID}\n<!-- end ${FORK_ID} -->\n`);
+    commitAll(tier3, "bad order");
+    assert.match(runCheck(tier3).lineage.failures.join(), /並びが違う/);
+
+    // 末端(downstream: none)なのに自分の節
+    write(tier3, lineage, `${LINEAGE_PREAMBLE}## ${FORK_ID}\n- relay: always\n- tone (default): polite\n<!-- end ${FORK_ID} -->\n## grandchild\n- own: 1\n<!-- end grandchild -->\n`);
+    write(tier3, ".claude/rules/project.md", `## TIER\nfork_id: grandchild\ndownstream: none\n`);
+    commitAll(tier3, "leaf with section");
+    const leaf = runCheck(tier3);
+    assert.equal(leaf.status, "fail");
+    assert.match(leaf.lineage.failures.join(), /downstream: none/);
+  });
+
+  test("lineage.md の無い fork(取り込む前)は lineage を検査しない", () => {
+    const fork = makeFork(makeParent());
+    const result = runCheck(fork);
+    assert.equal(result.status, "pass");
+    assert.equal(result.lineage.checked, false);
   });
 
   test("多段: 4 段目も Tier1 の版を取り違えない(Tier2・Tier3 の物は合格、Tier1 の物は違反)", () => {
