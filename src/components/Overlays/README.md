@@ -13,6 +13,8 @@ DialogPrimitives (低レベル部品、@/components/Primitives/Dialog)
          ├── TabbedModal (タブ付き)
          ├── DetailModal (詳細表示)
          └── AsyncPickerModal (大量マスタからの選択)
+Sheet (辺から出る板: 下のシート・横の引き出し。Radix Dialog の土台)
+useConfirm (関数の中で答えを待つ確認。Dialog を描く)
 ```
 
 ---
@@ -64,6 +66,17 @@ import { Dialog } from "@/components/Overlays/Dialog";
   confirmVariant="default"
   footerAlign="center"
 />
+
+// 3 つ目の行動（取り消しと確定の間に並ぶ。閉じるかは呼び手が決める）
+<Dialog
+  open={isOpen}
+  onOpenChange={setIsOpen}
+  title="保存されていない変更があります"
+  cancelLabel="留まる"
+  extraAction={{ label: "保存せずに離れる", variant: "destructive", onClick: leave }}
+  confirmLabel="保存して離れる"
+  onConfirm={saveAndLeave}
+/>
 ```
 
 **Props:**
@@ -93,6 +106,11 @@ import { Dialog } from "@/components/Overlays/Dialog";
 | `cancelVariant` | `ButtonStyleProps["variant"]` | `"outline"` | キャンセルボタンのスタイル |
 | `onOpenAutoFocus` | `(event: Event) => void` | - | 開いた直後の自動フォーカス制御（使い方は Modal の「onOpenAutoFocus の使用例」と同じ） |
 | `onCloseAutoFocus` | `(event: Event) => void` | - | 閉じた後のフォーカス制御 |
+| `className` | `string` | - | 本体（箱）に足すクラス |
+| `overlayClassName` | `string` | - | 背景（覆い）に足すクラス（色・ぼかし等） |
+| `fullscreen` | `boolean` | `false` | 全画面（Modal の `fullscreen` と同じ: 角丸・枠・最大幅・内側の余白なし、上下は safe-area の分だけ、閉じるボタンは内側） |
+| `container` | `HTMLElement \| null` | - | portal の先の要素（省略 = body）。渡すと背景と本体はその要素の中で `absolute` に重なる |
+| `extraAction` | `DialogExtraAction` | - | 取り消しと確定の間に置く 3 つ目のボタン `{ label, onClick, variant?（既定 "outline"）, disabled? }`。押すと `onClick` だけを呼ぶ（`onOpenChange` は呼ばない）。Promise を返す間は全部のボタンが止まり、押したボタンだけ「処理中...」 |
 
 **型定義:**
 
@@ -143,6 +161,11 @@ import Modal from "@/components/Overlays/Modal";
 | `bodyRef` | `Ref<HTMLDivElement>` | - | 本体ラッパー（スクロール領域）の DOM 参照。スクロール位置を操作したい場合に使う（TabbedModal はタブ切替時の先頭戻しに使用） |
 | `onOpenAutoFocus` | `(event: Event) => void` | - | 開いた直後の自動フォーカス制御。未指定時は Radix 既定（最初のフォーカス可能要素へフォーカス） |
 | `onCloseAutoFocus` | `(event: Event) => void` | - | 閉じた後のフォーカス制御 |
+| `overlayClassName` | `string` | - | 背景（覆い）に足すクラス（色・ぼかし等）。省略時は今の `bg-overlay/50` |
+| `layer` | `DialogContentLayer` | `"modal"` | 本体の層（`@/lib/zLayer` の名）。他のモーダルや固定の UI より上に出したい時に上げる（例: 管理者コマンドは `"super"`） |
+| `overlayLayer` | `DialogOverlayLayer` | `"modal"` | 背景の層 |
+| `fullscreen` | `boolean` | `false` | 全画面: 角丸・枠・最大幅・中央寄せを外し、高さ `100dvh`。余白は上下の safe-area の分だけで、中身の余白は `className` / 中身で決める。閉じるボタンは画面の内側の右上、本体は箱の残りいっぱいでスクロールする（`maxHeight` 既定のとき） |
+| `container` | `HTMLElement \| null` | - | portal の先の要素（省略 = body）。渡すと背景と本体はその要素の中で `absolute` に重なる（要素に `relative` 等の position が要る）。`fullscreen` と併せると容器いっぱい（`h-full`） |
 
 デフォルトで `maxHeight` が設定されているため、長いコンテンツは常にビューポート内に収まり内部スクロールされる。タイトル部 (DialogHeader) は固定で、本体だけがスクロールする。デフォルトを無効化したい場合は `maxHeight={null}` を渡す。
 
@@ -331,6 +354,7 @@ import TabbedModal from "@/components/Overlays/TabbedModal";
 | `tabListClassName` | `string` | - | TabsList に付与するクラス |
 | `tabTriggerClassName` | `string` | - | 各 TabsTrigger に共通で付与するクラス |
 | `tabContentClassName` | `string` | - | TabsContent に共通で付与するクラス |
+| `headerContent` | `ReactNode` | - | 題の下・タブの列の上に描く中身（利用者の名前・残高・操作のボタン等）。本文のスクロールの外に置かれ、タブを替えても残る |
 | `minHeight` | `number \| string` | `360` | コンテンツ部の最小高さ（Modal 経由で適用）。タブ切替で高さが揺れないための床で、箱の上限に当たる低いビューポートでは床より優先して本体が縮む。不要なら `minHeight={0}` |
 
 各タブの `forceMount` を `true` にすると非表示時も DOM を保持し、内部状態がリセットされない（モーダルが開いている間。閉じるとポータルごと unmount される）。
@@ -543,6 +567,64 @@ import { Command, CommandInput, CommandList, CommandEmpty, CommandGroup, Command
 
 ## その他のオーバーレイ
 
+### useConfirm（`@/components/Overlays/Confirm`）
+
+関数の中で答えを待つ確認（`Promise<boolean>`）。テーブルの `onToggleRequest` のように「呼ばれた所で yes / no を返す」口や、処理の途中で確かめたい時に使う。ボタンから開く確認・画面に置く確認は `Dialog` / `ConfirmPopover` を使う。
+
+```tsx
+import { useConfirm } from "@/components/Overlays/Confirm";
+
+const { confirm, confirmDialog } = useConfirm();
+
+const onToggleRequest = ({ row }) =>
+  confirm({ title: `${row.name} をオフにしますか？`, confirmLabel: "オフにする", confirmVariant: "destructive" });
+
+return (
+  <>
+    {/* … */}
+    {confirmDialog}
+  </>
+);
+```
+
+- `confirm(options?)` = 確定で `true`、取り消し / ✕ / ESC / 背景で `false`。options は Dialog の `title` / `description` / `confirmLabel`（既定 "OK"）/ `cancelLabel`（既定 "キャンセル"）/ `confirmVariant` / `layer` / `overlayLayer`（型 `ConfirmOptions`）
+- `confirmDialog` を画面に 1 度置く（画面ごとに置く形。アプリ全体の Provider は無い）
+- 開いている間に次の `confirm` が来たら前は `false` で解けて次が出る。画面が外れたら待っている物は `false` で解ける
+- お知らせだけ（`window.alert` の代わり）はトースト（`@/lib/toast` の `useToast`）
+
+
+### Sheet
+
+画面の辺から出る板（下のシート・横の引き出し）。Radix Dialog の上に作っているので、フォーカスは板の中に留まり、ESC・背景を押す・閉じるボタンで閉じ、開いている間は裏のスクロールが止まる。閉じている間は描かない。
+
+```tsx
+import { Sheet } from "@/components/Overlays/Sheet";
+
+<Sheet open={open} onOpenChange={setOpen} side="bottom" title="絞り込み">
+  <FilterForm />
+</Sheet>
+```
+
+**Props:**
+| Prop | 型 | デフォルト | 説明 |
+|------|-----|-----------|------|
+| `open` / `onOpenChange` | `boolean` / `(open: boolean) => void` | - | 表示状態と状態変更 |
+| `side` | `"bottom" \| "top" \| "left" \| "right"` | `"bottom"` | 出る辺 |
+| `title` / `titleSrOnly` | `ReactNode` / `boolean` | - | 題。省略時は sr-only の既定の題（「ダイアログ」） |
+| `size` | `number \| string` | bottom / top `"85dvh"`、left / right `"20rem"` | bottom / top = 最大の高さ（中身は板の中でスクロール）、left / right = 幅（画面の幅 - 2rem まで） |
+| `className` / `overlayClassName` | `string` | - | 板 / 背景に足すクラス（色・ぼかし・角丸・余白） |
+| `layer` | `SheetLayer` | `"modal"` | 板の層（`navigation` / `modal` / `alert` / `super` / `ultimate` / `apex`）。ナビゲーションの引き出しは `"navigation"` |
+| `overlayLayer` | `DialogOverlayLayer` | `"modal"` | 背景の層 |
+| `container` | `HTMLElement \| null` | - | portal の先の要素（省略 = body）。渡すと背景と板はその要素の中で `absolute` に重なる（スマホ幅の容器の中に出す等） |
+| `scrollable` | `boolean` | `true` | 本体をスクロールの箱にするか。`false` = 高さだけ渡し、スクロールと板の外へはみ出す物（横に開く子メニュー等）は中身が持つ |
+| `showCloseButton` | `boolean` | `true` | 板の内側の右上の閉じるボタン |
+| `handle` | `boolean` | `true` | side bottom のつまみ。つまみを下へ引いて `dismissDistance` を超えて離すと閉じ、超えなければ戻る（つまみだけが引けるので中身のスクロールとは競わない）。bottom 以外では出ない |
+| `dismissDistance` | `number` | `120` | 引いて閉じる距離（px） |
+| `onOpenAutoFocus` / `onCloseAutoFocus` | `(event: Event) => void` | - | フォーカスの制御（Modal と同じ） |
+
+**印（data-slot）:** 板 `sheet`・背景 `sheet-overlay`・つまみ `sheet-handle`・閉じるボタン `sheet-close`。板と背景の印は上流の包む部品が型つきの値 `slot` / `overlaySlot` で変える（管理の SP のサイドバーは `admin-sidebar`）。
+
+
 ### ImageViewer
 
 画像のズーム表示機能を提供。
@@ -565,6 +647,8 @@ function Example() {
 ```
 
 `openImage(src)` と `ZoomableImage` の `src` には `storage://` の ref をそのまま渡してよい（`toStorageDisplaySrc` で表示用 URL に直す。ref 以外の値はそのまま）。
+
+**説明文（caption）:** `openImage(src, alt, { caption })` か `<ZoomableImage viewerOptions={{ caption }} />` で、拡大した画像の下に中央寄せで描く（印 `image-viewer-caption`、既定の文字は `text-sm text-background`）。`caption` は `ReactNode` で、押すとコピーするボタン等の見た目と動きは呼び手が作る。渡すと画像の既定の最大の高さが `calc(90dvh - 4rem)` に詰まる（`maxHeight` を渡せばそれ）。他の options: `width` / `height` / `maxWidth` / `maxHeight` / `showSkeleton` / `aspectRatio`（型 `ImageViewerOptions`）。
 
 ---
 
@@ -808,6 +892,8 @@ type ActionItem = {
 
 type SeparatorItem = { type: "separator" };
 ```
+
+**読み込み中:** `onClick` が Promise を返すと、終わるまでその項目だけが押せなくなり、項目のアイコンが回り（`animate-spin`）、文字が「処理中...」になる（アイコンの無い項目は文字だけ）。他の項目は押せるまま。成功すると `closeOnAction` に従って閉じ、失敗（reject）したときは開いたまま読み込み中だけが解ける。この見た目は共通の部品の既定として変えない（Button の `loading` の Spinner には揃えない）。
 
 ---
 
