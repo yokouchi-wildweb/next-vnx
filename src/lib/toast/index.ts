@@ -20,7 +20,6 @@ export type {
   ToastIconPreset,
   ToastPosition,
   ToastSize,
-  ToastLayer,
   Toast,
   ToastOptions,
 } from "./types";

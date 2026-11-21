@@ -361,7 +361,7 @@ export function BasicSceneView() {
   // データ読み込み中
   if (!scenario || !scene || !resolver) {
     return (
-      <FullScreen layer="base" className="bg-black">
+      <FullScreen layer="content" className="bg-black">
         <div className="w-full h-full flex items-center justify-center">
           <p className="text-white text-xl">データ読み込み中...</p>
         </div>
@@ -370,7 +370,7 @@ export function BasicSceneView() {
   }
 
   return (
-    <FullScreen layer="base" className="bg-black">
+    <FullScreen layer="content" className="bg-black">
       {/* 固定アスペクト比のゲームコンテナ */}
       <GameContainer
         viewportWidth={viewportWidth}

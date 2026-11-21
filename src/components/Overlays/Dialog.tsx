@@ -11,8 +11,6 @@ import {
   DialogTitle,
   DialogDescription,
   FALLBACK_DIALOG_TITLE,
-  type DialogContentLayer,
-  type DialogOverlayLayer,
 } from "@/components/Primitives/Dialog";
 import { Button } from "@/components/Form/Button/Button";
 import { type ButtonStyleProps } from "@/components/Form/Button/button-variants";
@@ -70,17 +68,6 @@ export type DialogProps = {
    * 目に見える閉じ手段を必ず残すこと。
    */
   showCloseButton?: boolean;
-  /**
-   * ダイアログのz-indexレイヤー。
-   * モーダルの上に表示する確認ダイアログなどは "alert" を指定する。
-   * @default "modal"
-   */
-  layer?: DialogContentLayer;
-  /**
-   * オーバーレイ（背景）のz-indexレイヤー。
-   * @default "modal"
-   */
-  overlayLayer?: DialogOverlayLayer;
   footerAlign?: TextAlign;
   showCancelButton?: boolean;
   showConfirmButton?: boolean;
@@ -118,8 +105,6 @@ export function Dialog({
   descriptionAlign = "left",
   children,
   showCloseButton = false,
-  layer,
-  overlayLayer,
   footerAlign = "right",
   showCancelButton = true,
   showConfirmButton = true,
@@ -180,8 +165,6 @@ export function Dialog({
       <DialogContent
         showCloseButton={showCloseButton}
         className={cn("flex flex-col", !fullscreen && "max-h-[calc(100dvh-2rem)]", className)}
-        layer={layer}
-        overlayLayer={overlayLayer}
         overlayClassName={overlayClassName}
         fullscreen={fullscreen}
         container={container}
