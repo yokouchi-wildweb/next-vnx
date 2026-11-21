@@ -4,7 +4,7 @@
 export { USER_GROUPS_KEY, USER_GROUP_CRITERIA_KEY, userGroupKey } from "./userGroupKeys";
 export { useUserGroups, type UseUserGroupsOptions } from "./useUserGroups";
 export { useUserGroup, useUserGroupCriteriaCatalog } from "./useUserGroup";
-export { useAdminUserGroupList, userGroupSummaryOf, type UserGroupAction } from "./useAdminUserGroupList";
+export { useAdminUserGroupList, userGroupSummaryOf, type UserGroupAction, type UserGroupStatusFilter } from "./useAdminUserGroupList";
 export {
   CONDITION_MAX_DEPTH,
   CONDITION_OP_LABELS,
@@ -40,3 +40,4 @@ export { useUserGroupStaticMembers } from "./useUserGroupStaticMembers";
 export { useUserGroupExceptions, type UserGroupExceptionsState } from "./useUserGroupExceptions";
 export { useUserGroupModal, type UserGroupModalState, type UserGroupModalTab } from "./useUserGroupModal";
 export { useAddToUserGroup, type AddToUserGroupResult, type AddToUserGroupState } from "./useAddToUserGroup";
+export { useUserGroupRowActions, type UseUserGroupRowActionsOptions } from "./useUserGroupRowActions";

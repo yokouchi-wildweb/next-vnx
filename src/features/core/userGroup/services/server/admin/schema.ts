@@ -14,7 +14,8 @@ const userIds = z.array(uuid).max(1_000_000);
 
 export const ListUserGroupsQuerySchema = z.object({
   kind: z.enum(USER_GROUP_KINDS).optional(),
-  status: z.enum(USER_GROUP_STATUSES).default("active"),
+  /** 無ければ使用中とアーカイブの両方(D87) */
+  status: z.enum(USER_GROUP_STATUSES).optional(),
   cursor: z.string().min(1).optional(),
   limit: z.coerce.number().int().min(1).max(50).default(20),
 });
@@ -26,6 +27,8 @@ export const CreateUserGroupInputSchema = z
     kind: z.enum(USER_GROUP_KINDS),
     definition: z.unknown().optional(),
     recomputeIntervalMinutes: interval,
+    /** 例外の人(動的・定期計算だけ。グループと同じ取引で書く) */
+    exceptions: z.object({ include: userIds.optional(), exclude: userIds.optional() }).strict().optional(),
   })
   .strict();
 
@@ -48,7 +51,8 @@ export const EstimateUserGroupInputSchema = z.union([
     .refine((value) => value.definition !== undefined, { message: "definition か groupId のどちらかが要ります" }),
 ]);
 
-const exceptionSide = z.object({ add: userIds.optional(), remove: userIds.optional() }).strict();
+/** 例外の人の片側: clear = 全員を外す(D94。足す・外すより先に)/ add / remove */
+const exceptionSide = z.object({ clear: z.literal(true).optional(), add: userIds.optional(), remove: userIds.optional() }).strict();
 export const UpdateUserGroupExceptionsInputSchema = z
   .object({ include: exceptionSide.optional(), exclude: exceptionSide.optional() })
   .strict();
@@ -68,9 +72,13 @@ export const UpdateStaticMembersInputSchema = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal("add"), userIds }).strict(),
   z.object({ mode: z.literal("replace"), from: StaticMemberSourceSchema }).strict(),
   z.object({ mode: z.literal("remove"), userIds }).strict(),
+  /** 全員を外す(D94。空の置き換えと同じ予算つきの書き込み) */
+  z.object({ mode: z.literal("clear") }).strict(),
 ]);
 
 const memberPage = {
+  /** 名前かメールアドレスの部分一致(D93。利用者の選択の既定と同じ name / email) */
+  q: z.string().trim().min(1).max(100).optional(),
   cursor: z.string().min(1).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
 };

@@ -16,6 +16,7 @@ import type {
   AdminStaticMembersRemoved,
   AdminUserGroupCount,
   AdminUserGroupCriteriaCatalog,
+  AdminUserGroupDeleted,
   AdminUserGroupDetail,
   AdminUserGroupEstimate,
   AdminUserGroupMember,
@@ -52,6 +53,7 @@ export type {
   AdminStaticMembersRemoved,
   AdminUserGroupCount,
   AdminUserGroupCriteriaCatalog,
+  AdminUserGroupDeleted,
   AdminUserGroupDetail,
   AdminUserGroupEstimate,
   AdminUserGroupMember,
@@ -123,6 +125,16 @@ export async function updateUserGroup(id: string, input: UpdateUserGroupInput): 
   }
 }
 
+/** アーカイブしたグループを使用中に戻す */
+export async function restoreUserGroup(id: string): Promise<AdminUserGroupDetail> {
+  try {
+    const res = await axios.post<AdminUserGroupDetail>(`${one(id)}/restore`);
+    return res.data;
+  } catch (error) {
+    throw normalizeHttpError(error, "使用中に戻せませんでした");
+  }
+}
+
 /** 保管(一覧の既定と選択肢に出さない) */
 export async function archiveUserGroup(id: string): Promise<AdminUserGroupDetail> {
   try {
@@ -130,6 +142,16 @@ export async function archiveUserGroup(id: string): Promise<AdminUserGroupDetail
     return res.data;
   } catch (error) {
     throw normalizeHttpError(error, "保管できませんでした");
+  }
+}
+
+/** 削除(D92)。使われている(削除していない送信の宛先・ほかのグループの条件)と 409 で理由の文 */
+export async function deleteUserGroup(id: string): Promise<AdminUserGroupDeleted> {
+  try {
+    const res = await axios.delete<AdminUserGroupDeleted>(one(id));
+    return res.data;
+  } catch (error) {
+    throw normalizeHttpError(error, "グループを削除できませんでした");
   }
 }
 
@@ -158,11 +180,11 @@ export async function updateUserGroupExceptions(id: string, input: UpdateUserGro
 /** 例外の人の一覧(側ごと、カーソル) */
 export async function listUserGroupExceptions(
   id: string,
-  params: { side: UserGroupExceptionSide; cursor?: string | null; limit?: number },
+  params: { side: UserGroupExceptionSide; cursor?: string | null; limit?: number; q?: string },
 ): Promise<AdminUserGroupMemberPage> {
   try {
     const res = await axios.get<AdminUserGroupMemberPage>(`${one(id)}/exceptions`, {
-      params: { side: params.side, cursor: params.cursor ?? undefined, limit: params.limit },
+      params: { side: params.side, cursor: params.cursor ?? undefined, limit: params.limit, q: params.q || undefined },
     });
     return res.data;
   } catch (error) {
@@ -194,10 +216,13 @@ export async function updateStaticMembers(
 }
 
 /** 静的グループの一員の一覧(表示名、カーソル) */
-export async function listStaticMembers(id: string, params: { cursor?: string | null; limit?: number } = {}): Promise<AdminUserGroupMemberPage> {
+export async function listStaticMembers(
+  id: string,
+  params: { cursor?: string | null; limit?: number; q?: string } = {},
+): Promise<AdminUserGroupMemberPage> {
   try {
     const res = await axios.get<AdminUserGroupMemberPage>(`${one(id)}/members`, {
-      params: { cursor: params.cursor ?? undefined, limit: params.limit },
+      params: { cursor: params.cursor ?? undefined, limit: params.limit, q: params.q || undefined },
     });
     return res.data;
   } catch (error) {

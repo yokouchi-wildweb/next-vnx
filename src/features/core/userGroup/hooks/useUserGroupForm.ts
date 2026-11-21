@@ -19,6 +19,7 @@ import { useUnsavedGuard } from "@/lib/unsavedGuard";
 
 import {
   archiveUserGroup,
+  restoreUserGroup,
   createUserGroup,
   updateUserGroup,
   type AdminUserGroupCriteriaCatalog,
@@ -45,15 +46,15 @@ export function intervalLabel(minutes: number): string {
 }
 
 export const HEAVY_WARNING =
-  "重い条件を含みます。動的のままでは 1 人ずつの確かめ(限定ページ・参加資格など)に使えません。定期計算にすると使えます";
+  "処理が重い条件が含まれています。「条件で自動」のままでは、1 人ずつの判定(限定ページ・参加資格など)に使えません。「定期的に更新」にすると使えます";
 
 /** 固定のグループの一員の元(作る時) */
 export type StaticSourceDraft = { type: "users" | "tag" | "group"; userIds: string[]; tagId: string; groupId: string };
 
 export const STATIC_SOURCE_LABELS: Record<StaticSourceDraft["type"], string> = {
-  users: "選んだ人",
-  tag: "タグを持つ今の人",
-  group: "固定のグループの今の一員",
+  users: "ユーザーを選ぶ",
+  tag: "タグを持つユーザー",
+  group: "別の固定グループのメンバー",
 };
 
 export function staticSourceOf(draft: StaticSourceDraft): StaticMemberSource | null {
@@ -87,6 +88,9 @@ export function useUserGroupForm({ group, catalog, onCreated, onChanged, startSt
   const [kind, setKindState] = useState<UserGroupKind>(initialKind);
   const [intervalMinutes, setIntervalMinutes] = useState<number | null>(initialInterval);
   const [source, setSource] = useState<StaticSourceDraft>({ type: "users", userIds: [], tagId: "", groupId: "" });
+  // 作る時の例外の人(動的・定期計算。作成の時にグループと同じ取引で書く。同じ人は片方だけ)
+  const [draftInclude, setDraftInclude] = useState<string[]>([]);
+  const [draftExclude, setDraftExclude] = useState<string[]>([]);
   const condition = useUserGroupConditionBuilder({ definition: group?.definition ?? null, criteria });
 
   const kindOptions = useMemo(() => {
@@ -118,6 +122,11 @@ export function useUserGroupForm({ group, catalog, onCreated, onChanged, startSt
     () => archiveUserGroup(id!),
     revalidateKeys,
   );
+  const restoreMutation = useDomainMutation<AdminUserGroupDetail, void>(
+    `${USER_GROUPS_KEY}/${id ?? "new"}/restore`,
+    () => restoreUserGroup(id!),
+    revalidateKeys,
+  );
 
   const trimmedDescription = description.trim() === "" ? null : description.trim();
   const usesCondition = kind !== "static";
@@ -145,15 +154,17 @@ export function useUserGroupForm({ group, catalog, onCreated, onChanged, startSt
       condition.touched ||
       source.userIds.length > 0 ||
       source.tagId !== "" ||
-      source.groupId !== "";
+      source.groupId !== "" ||
+      draftInclude.length > 0 ||
+      draftExclude.length > 0;
   useUnsavedGuard(dirty);
 
   const heavy = usesCondition && (condition.readOnly ? Boolean(group?.heavy) : condition.heavy);
   const problems = useMemo(() => {
     const out: string[] = [];
-    if (name.trim() === "") out.push("名前を入れてください");
+    if (name.trim() === "") out.push("グループ名を入力してください");
     if (usesCondition) out.push(...condition.problems);
-    if (!group && kind === "static" && staticSourceOf(source) === null) out.push("一員の元を選んでください");
+    if (!group && kind === "static" && staticSourceOf(source) === null) out.push("メンバーの指定方法を選んでください");
     return out;
   }, [name, usesCondition, condition.problems, group, kind, source]);
 
@@ -180,14 +191,15 @@ export function useUserGroupForm({ group, catalog, onCreated, onChanged, startSt
         kind,
         definition,
         ...(kind === "scheduled" ? { recomputeIntervalMinutes: intervalMinutes } : {}),
+        ...(draftInclude.length > 0 || draftExclude.length > 0 ? { exceptions: { include: draftInclude, exclude: draftExclude } } : {}),
       });
       onCreated?.(created.id);
       onChanged?.(created, "create");
-      showToast("グループを作りました", "success");
+      showToast("グループを作成しました", "success");
     } catch (e) {
       showToast(err(e, "保存できませんでした"), "error");
     }
-  }, [id, updateMutation, patch, onChanged, showToast, kind, source, startStatic, name, trimmedDescription, condition, createMutation, intervalMinutes, onCreated]);
+  }, [id, updateMutation, patch, onChanged, showToast, kind, source, startStatic, name, trimmedDescription, condition, createMutation, intervalMinutes, onCreated, draftInclude, draftExclude]);
 
   /** 保管(一覧の既定と選択肢に出さない) */
   const archive = useCallback(async () => {
@@ -195,11 +207,23 @@ export function useUserGroupForm({ group, catalog, onCreated, onChanged, startSt
     try {
       const done = await archiveMutation.trigger();
       onChanged?.(done, "archive");
-      showToast("保管しました", "success");
+      showToast("アーカイブしました", "success");
     } catch (e) {
-      showToast(err(e, "保管できませんでした"), "error");
+      showToast(err(e, "アーカイブできませんでした"), "error");
     }
   }, [id, archiveMutation, onChanged, showToast]);
+
+  /** アーカイブしたグループを使用中に戻す(戻した後は直せる) */
+  const restore = useCallback(async () => {
+    if (!id) return;
+    try {
+      const done = await restoreMutation.trigger();
+      onChanged?.(done, "restore");
+      showToast("使用中に戻しました", "success");
+    } catch (e) {
+      showToast(err(e, "使用中に戻せませんでした"), "error");
+    }
+  }, [id, restoreMutation, onChanged, showToast]);
 
   return {
     mode: id ? ("edit" as const) : ("create" as const),
@@ -209,11 +233,27 @@ export function useUserGroupForm({ group, catalog, onCreated, onChanged, startSt
     canSave: dirty && problems.length === 0 && !archived,
     save,
     archive,
+    restore,
     /** 重い条件の注意(出さない = null) */
     heavyWarning: kind === "dynamic" && heavy ? HEAVY_WARNING : null,
     /** モーダルを閉じる前の確かめ(Modal の confirmOnClose に渡す) */
-    closeConfirm: { enabled: dirty, message: "保存していない書きかけがあります。閉じてもよろしいですか？" },
+    closeConfirm: { enabled: dirty, message: "保存していない変更があります。閉じてもよろしいですか？" },
     condition,
+    /** 作る時の例外の人(片方に入れた人はもう片方から外す) */
+    exceptionsDraft: {
+      include: draftInclude,
+      exclude: draftExclude,
+      setInclude: (values: readonly (string | number | boolean)[]) => {
+        const next = values.map(String);
+        setDraftInclude(next);
+        setDraftExclude((prev) => prev.filter((userId) => !next.includes(userId)));
+      },
+      setExclude: (values: readonly (string | number | boolean)[]) => {
+        const next = values.map(String);
+        setDraftExclude(next);
+        setDraftInclude((prev) => prev.filter((userId) => !next.includes(userId)));
+      },
+    },
     fields: {
       name,
       setName,

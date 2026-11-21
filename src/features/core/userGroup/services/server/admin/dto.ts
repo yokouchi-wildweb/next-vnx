@@ -2,19 +2,20 @@
 // 管理の API が返す形(表示名を先に。内部の鍵は値としてだけ持つ、D94)
 
 import type { FieldConfig } from "@/components/Form/Field/types";
+import type { InlineFieldGroup } from "@/components/Form/FieldRenderer/types";
 
 import type { UserGroupDefinitionNode, UserGroupKind, UserGroupStatus } from "../../../entities/schema";
 import type { ReplaceMembersResult } from "../writes";
 
 export const USER_GROUP_KIND_LABELS: Record<UserGroupKind, string> = {
-  dynamic: "動的(使う時に条件で引く)",
-  scheduled: "定期計算(決まった間隔で計算した一員)",
-  static: "固定(選んだ人)",
+  dynamic: "条件で自動",
+  scheduled: "定期的に更新",
+  static: "手動で指定",
 };
 
 export const USER_GROUP_STATUS_LABELS: Record<UserGroupStatus, string> = {
   active: "使用中",
-  archived: "保管",
+  archived: "アーカイブ",
 };
 
 /**
@@ -48,7 +49,14 @@ export type AdminUserGroupSummary = {
   recompute: AdminUserGroupRecompute | null;
   createdAt: string;
   updatedAt: string;
+  /** 削除できるか(D92: 削除していない送信の宛先でも、ほかのグループの条件でもない) */
+  deletable: boolean;
+  /** 削除できない理由の文(画面の行の操作に出す。削除できれば []) */
+  deleteReasons: string[];
 };
+
+/** 削除の結果 */
+export type AdminUserGroupDeleted = { id: string; deleted: true };
 
 export type AdminUserGroupDetail = AdminUserGroupSummary & {
   /** 条件の定義の木(例外の包みを外した元の定義。静的は null) */
@@ -89,10 +97,8 @@ export type AdminUserGroupOption = { value: string; label: string };
 
 /** 条件の部品の一覧(key は定義の木の値としてだけ使う。画面は label を出す) */
 export type AdminUserGroupCriteriaCatalog = {
-  criteria: { key: string; label: string; description: string | null; weight: "cheap" | "heavy"; weightLabel: string; fields: FieldConfig[] }[];
+  criteria: { key: string; label: string; description: string | null; weight: "cheap" | "heavy"; weightLabel: string; fields: FieldConfig[]; inlineGroups: InlineFieldGroup[] }[];
   options: {
-    roles: AdminUserGroupOption[];
-    statuses: AdminUserGroupOption[];
     tags: AdminUserGroupOption[];
     staticGroups: AdminUserGroupOption[];
   };
