@@ -413,3 +413,9 @@
 - id:20261110-101020-gate-client-test-fork-menu | severity:info | checkpoint:gate-client-test-fork-menu | resolves:20261108-092937-gate-client-test-fork-menu
 - id:20261110-101356-analytics-exclusion-test-fork-items | severity:info | checkpoint:analytics-exclusion-test-fork-items | resolves:20261108-101254-analytics-exclusion-test-fork-items
 - id:20261110-121312-viewport-fit-caveat | severity:info | checkpoint:config-viewport-fit-caveat | fixes:20261108-202604-business-home | resolves:20261110-100046-viewport-fit-notice-caveat | pick:clean
+- id:20261110-121337-featuregate-switches-write | severity:action-required | checkpoint:featuregate-switches-write | fixes:20261109-171458-feature-gate-foundation | resolves:20261110-104442-features-set-writes-comment, 20261110-104750-featuregate-tests-fork-switches | pick:clean
+- id:20261110-121637-core-domain-aliases-slash-only | severity:action-required | checkpoint:core-domain-aliases-slash-only | fixes:20261109-201343-core-domain-aliases | resolves:20261110-104822-core-domain-aliases-bare-import | pick:-
+- id:20261110-132753-shared-shelf-four-types-rules | severity:action-required | checkpoint:shared-shelf-four-types-rules
+- id:20261110-134545-rule-merge-admin-children | severity:breaking | checkpoint:config-rule-merge-admin
+- id:20261110-135737-shared-shelf-frame-guard-fixes | severity:action-required | checkpoint:shared-shelf-frame-guard-fixes | resolves:20261106-193519-user-frame-test-fork-declarations, 20261109-090000-unsaved-guard-sentinel-cleanup
+- id:20261110-142446-peer-cwd | severity:info | checkpoint:peer-cwd
