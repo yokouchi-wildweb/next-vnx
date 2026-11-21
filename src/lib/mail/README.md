@@ -60,6 +60,86 @@ const { provider, providerMessageId } = await send({
 - `status`: HTTP 状態（応答が無いときは `null`）
 - `cause`: プロバイダーの元の誤り
 
+## webhook の検証と正規化（lib/mail/webhooks）
+
+provider から届く事件（届いた・開かれた・跳ね返った…）を検証し、共通の形 `MailWebhookEvent` に直す。受け口（route）・秘密の置き場（環境変数）・事件の保存は使う側が持つ。lib は環境変数を読まず、秘密 / 公開鍵は引数で受ける。
+
+```ts
+import {
+  verifyResendWebhook,
+  normalizeResendWebhook,
+  verifySendGridWebhook,
+  normalizeSendGridWebhook,
+  MailWebhookVerifyError,
+} from "@/lib/mail";
+
+const rawBody = await request.text(); // 署名は生の本文で検証する（JSON を解析し直した物は渡さない）
+
+// Resend
+const events = normalizeResendWebhook(
+  verifyResendWebhook({ rawBody, headers: request.headers, secret: resendWebhookSecret }),
+);
+
+// SendGrid
+const events = normalizeSendGridWebhook(
+  verifySendGridWebhook({ rawBody, headers: request.headers, publicKey: sendgridPublicKey }),
+);
+```
+
+- 失敗は `MailWebhookVerifyError`（`reason` = `missing_header` | `bad_signature` | `stale_timestamp` | `bad_payload`）
+- `MailWebhookEvent` = `{ provider, providerMessageId, providerEventId, type, address, occurredAt, raw }`
+  - `providerMessageId` は送信時の `send()` の戻り値と同じ値（記録と結ぶ鍵）
+  - `providerEventId` は重複の除外の鍵（provider は再試行で同じ事件を何度も送る）
+  - `type` = `sent` | `delivered` | `deferred` | `bounced` | `complained` | `opened` | `clicked` | `dropped` | `unsubscribed` | `other`。元の種類名・クリックの URL などは `raw` から読む
+
+### provider ごとの違い
+
+- Resend
+  - 署名: Svix（`svix-id`・`svix-timestamp`・`svix-signature`）。秘密は webhook の設定に出る `whsec_…`。timestamp は既定で前後 5 分まで許す（`toleranceSec`）
+  - 本文: 1 本文 = 事件 1 件。`providerEventId` = `svix-id`、`providerMessageId` = `data.email_id`
+  - 種類: `email.sent` → sent、`email.delivery_delayed` → deferred、`email.failed` / `email.suppressed` → dropped、メール以外の事件（contact.* など）→ other
+  - SDK の `webhooks.verify` は Resend の client（API キー）を要するので使わず、node:crypto で検証する
+- SendGrid（Event Webhook）
+  - 署名: ECDSA（`X-Twilio-Email-Event-Webhook-Signature`・`-Timestamp`）。公開鍵は Signed Event Webhook を有効にすると出る値（base64 の DER。PEM も受ける）
+  - 本文: 事件の配列。`providerEventId` = `sg_event_id`（無い事件は飛ばす）、`providerMessageId` = `sg_message_id` の「.」より前（= 送信時の `X-Message-Id`。非同期のバウンスでは無いことがある）
+  - 種類: `processed` → sent、`blocked` → deferred（一時の拒否）、`spamreport` → complained、`unsubscribe` / `group_unsubscribe` → unsubscribed、`group_resubscribe` → other
+
+### 開封・クリック
+
+どちらの provider も計測は provider 側の設定で入れる（Resend はドメインごとで既定は切、SendGrid はアカウントの Tracking の設定）。入れない限り `opened` / `clicked` は届かない。
+
+## メールの枠の部品（lib/mail/frame）
+
+メールの見た目の共通の部品。テンプレートごとに style を写さず、部品を並べて組む。
+
+```tsx
+import {
+  MailFrame,
+  MailHeading,
+  MailParagraph,
+  MailButton,
+  MailUrl,
+  MailFooter,
+} from "@/lib/mail";
+
+<MailFrame theme={mailTheme} preview="メールアドレスの確認">
+  <MailHeading>メールアドレスの確認</MailHeading>
+  <MailParagraph>以下のボタンを押して、確認を完了してください。</MailParagraph>
+  <MailButton href={url}>メールアドレスを確認する</MailButton>
+  <MailParagraph>ボタンが押せない場合は、以下の URL をブラウザに貼り付けてください。</MailParagraph>
+  <MailUrl href={url} />
+  <MailFooter>このメールに心当たりがない場合は、無視してください。</MailFooter>
+</MailFrame>
+```
+
+- 部品
+  - `MailFrame`: Html・Head・Preview・Body・Container。`theme`（色）・`preview`（受信一覧の下見の文）・`lang`（既定 ja）
+  - `MailHeading`（見出し）・`MailParagraph`（段落。`align`・`preWrap`）・`MailButton`（中央寄せのボタン。`tone` = primary | accent）・`MailUrl`（URL のリンク。children を省くと URL を出す）・`MailNote`（注記）・`MailFooter`（最後の注意書き）
+  - `MailDivider`（区切り線）・`MailHeader`（ロゴ + 文。ロゴは絶対 URL）・`MailInfoBox`（ラベルと値の箱）
+- style の既定値は上流のテンプレート（auth のメール）の値。細かい違いは各部品の `style`（既定に重ねる）で合わせる
+- 色: `MailFrame` の `theme`（`MailTheme`、src/styles の palette と同じ鍵）で渡し、部品は文脈から読む。今の色の生成物は features/core/mail/constants/colors.ts（`MAIL_THEME_COLORS`）にあり lib から読めないので、呼び手が渡す（色の生成物は lib/mail へ移る予定）
+- `MailFrame` の外で部品を使うと `useMailTheme` が投げる。react-email の `render` は描画の誤りを投げず、誤りの印（`server rendering errored`）だけの HTML を返すので、部品は必ず `MailFrame` の中に置く
+
 ## createMailTemplate
 
 件名・テンプレートの部品・テスト用の props をまとめ、`Template.send(to, props, options?)` で送る。戻り値は返さない（`Promise<void>`）。
