@@ -289,6 +289,13 @@ export const bulkAction = bulkMessageAction(
 - 書く欄の状態と送信は hook `useAdminBulkSendForm`（部品は描くだけ、CLAUDE.md core_ui_guards）。見た目を替える fork は部品を写して hook を呼ぶ
 - 上流の使い手: `bankTransferReview/adminBulkActions/sendEmail.tsx`（target `bankTransferReview`、既定の種別 transactional）
 
+### 利用者ごとの履歴（`messagingService.listUserMessageHistory`）
+
+- `messagingService.listUserMessageHistory(userId, { cursor, limit })` → `{ items, nextCursor }`。その利用者の配達（1 行 = 1 経路）を回と結び新しい順
+- 項目は `dispatchId`・`messageKey`・`kind`・`source`・`channel`・`status`・`headings`・`createdAt`・`sentAt`（本文・宛先・provider の値は出さない）
+- server だけ・route なし・管理者を確かめない: 呼び手（fork の管理の service / route）が読める人を決める
+- 出ない物: 全員・ロール宛ての受け取り箱の共有行、配達を持たない前の送る口の回、消した利用者の配達
+
 ### 送った回の管理画面（`/admin/messaging`、門 `messagingDispatches`、既定 開）
 
 - `/admin/messaging`: 入れ物 `AdminDispatchList`（`initialFilters?`・`limit?`）= 絞り込み（期間・定義の鍵・種別・経路・状態）+ 回の行（`common/DispatchRow`）の無限スクロール（カーソル）
@@ -310,6 +317,8 @@ export const bulkAction = bulkMessageAction(
 - 続きを送る: `messagingService.continueSending(dispatchId)` が 1 つの回を 1 束だけ進める（展開 1 束 + 送る 1 束 + 閉じられるなら閉じる）。`processing` 以外は 409。管理の API・画面は管理の指令
 - **Vercel Hobby では cron が 1 日 1 回**（`pnpm generate cron -- --plan hobby`）。送信は遅れるだけで壊れない（最初の束は要求の中、残りは翌日か管理の「続きを送る」）。遅れの上限は保証しない。送信を使うなら毎分の cron（Pro か外のスケジューラから `pnpm task --due`）を勧める
 - `messaging-retention`（`45 18 * * *` UTC、毎日）: `retention` の日数を過ぎた行を `FOR UPDATE SKIP LOCKED` の束で消す。事件 30 日 / 配達 90 日（`queued`・`sending` は残す）/ 回 730 日（お知らせ `message_inbox_items` が参照する回と `processing`・`scheduled` の回は残す。消す前に `idempotency_key` を `message_idempotency_keys` へ移し、回に結んだお知らせの画像を台帳から外す（同じ取引、結果の `detachedImages`。実物は commit の後に消す）→ 送る口の重複の確かめは両方の表を見る）/ 移した鍵は `idempotencyKeyDays`（既定 null = 無期限）
+
+生の SQL（`sql```）に JS の Date を渡さない（Postgres が読めず落ちる）: ISO の文字列 + `::timestamptz` で渡すか、Drizzle の演算子（`lt` など。Date をそのまま受ける）を使う。生の SQL の組み立ては db を持たないファイル（`sweep/retentionSql.ts`・`inbox/cursorSql.ts` など）に置き、`services/server/rawSqlParams.test.ts` の一覧に 1 行足す（値に Date が混ざると落ちる）
 
 処理の値: `sweep` { `budgetMs` 240000・`deliveryChunkSize` 100・`expandChunksPerRun` 20・`leaseSeconds` 300 } / `retention` { `eventsDays` 30・`deliveriesDays` 90・`dispatchesDays` 730・`idempotencyKeyDays` null・`chunkSize` 1000・`budgetMs` 240000 }
 
