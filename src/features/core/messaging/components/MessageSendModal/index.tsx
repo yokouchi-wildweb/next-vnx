@@ -273,10 +273,10 @@ export function MessageSendModal({
                     type="button"
                     size="sm"
                     variant="outline"
-                    disabled={!text.edited || text.isUpdatingTemplate}
+                    disabled={!text.edited}
+                    loading={text.isUpdatingTemplate}
                     onClick={() => setConfirmingUpdate(true)}
                   >
-                    {text.isUpdatingTemplate ? <Spinner className="size-4" /> : null}
                     テンプレートを更新
                   </Button>
                 </Flex>

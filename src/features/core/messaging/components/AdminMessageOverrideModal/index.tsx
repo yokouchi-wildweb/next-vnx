@@ -85,8 +85,7 @@ function OverrideModalBody({ open, onOpenChange, messageKey }: { open: boolean; 
               ) : null}
               <ConfirmPopover
                 trigger={
-                  <Button type="button" size="sm" variant="primary" disabled={!editor.hasDrafts || editor.isSaving}>
-                    {editor.isSaving ? <Spinner className="size-4" /> : null}
+                  <Button type="button" size="sm" variant="primary" disabled={!editor.hasDrafts} loading={editor.isSaving}>
                     保存
                   </Button>
                 }
@@ -168,9 +167,7 @@ function OverrideModalBody({ open, onOpenChange, messageKey }: { open: boolean; 
               プレビュー
             </Span>
             {editor.previewLoading && !editor.previewContent ? (
-              <Flex justify="center" className="py-8">
-                <Spinner className="size-6" />
-              </Flex>
+              <InlineLoader />
             ) : editor.previewLayout && editor.channels.length > 0 ? (
               <LayoutPreview
                 layout={editor.previewLayout}
