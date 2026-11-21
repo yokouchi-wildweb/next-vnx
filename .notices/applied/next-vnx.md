@@ -559,3 +559,5 @@
 - id:20261120-135655-devcheck-running-app | date:2026-11-21T11:53:41Z | commit:9721200c9 | upstream:863ecfef976de162ddae0342d04b606c77af384c | notes:-; waived: workflow/notices (D49)
 - id:20261120-051805-checks-principle | date:2026-11-21T11:53:43Z | commit:d8b99d41a | upstream:f11c138d3f369f1d6efd8159d6203b04e0472967 | notes:-; waived: workflow/notices (D49)
 - id:20261120-064023-shelf-s0-login-form-nav-route-factory | date:2026-11-21T12:04:19Z | commit:468d91db5 | upstream:08dea377b39ff5c6f8b922aad06e9f9a4c917e8b | notes:-; waived: workflow/notices (D49)
+- id:20261120-054305-delivery-key | date:2026-11-21T13:53:15Z | commit:de2fb8ac5 | upstream:7f632d0a466085d6dceb9025b9eb67efbac5f73f | notes:-
+- id:20261120-144313-react-hooks-711 | date:2026-11-21T13:53:15Z | commit:8df0845de | upstream:bc28de0d04a18a2fd58dd25f97cb0f22626ca9c1 | notes:no lint run in this tab (a check; the job check started here was cut off when the session ended, no result); the junction's yard check (eslint) at the join is where a fork react-hooks error would show
