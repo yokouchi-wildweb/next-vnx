@@ -25,10 +25,10 @@ export const STORAGE_CORS_DOC_PATH =
   "docs/setup/StorageのCORS設定（リモートメディア読み取りの基盤前提）.md";
 
 /** CORS 設定コマンド(旧バケット用。引数なしで origin "*"、ドメイン指定で本番限定)。 */
-export const STORAGE_CORS_SETUP_COMMAND = "pnpm storage:setup-cors";
+export const STORAGE_CORS_SETUP_COMMAND = "pnpm ops storage setup-cors";
 
 /** 新基盤の公開・非公開バケットの準備コマンド(CORS を含む。origin はアプリの origin)。 */
-export const STORAGE_SETUP_COMMAND = "pnpm storage:setup -- --origin <アプリの origin>";
+export const STORAGE_SETUP_COMMAND = "pnpm ops storage setup -- --origin <アプリの origin>";
 
 /** Firebase Storage と判別しやすくするためのホストヒント(案内文の文言調整に使用)。 */
 const FIREBASE_STORAGE_HOST_HINTS = [
@@ -153,7 +153,7 @@ function describeTarget(url?: string): string {
   }
 }
 
-/** 対処の案内(新基盤の 2 バケットは storage:setup、それ以外は旧バケット用の設定コマンド) */
+/** 対処の案内(新基盤の 2 バケットは pnpm ops storage setup、それ以外は旧バケット用の設定コマンド) */
 function setupGuidance(url?: string): string {
   const kind = url ? classifyStorageUrl(url) : "other";
   if (kind === "public" || kind === "private") {
