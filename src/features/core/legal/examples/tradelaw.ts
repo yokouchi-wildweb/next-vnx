@@ -1,28 +1,11 @@
-import { businessConfig } from "@/config/business.config";
-import type { LegalSection } from "@/lib/structuredDocument/legal";
+// src/features/core/legal/examples/tradelaw.ts — 特定商取引法に基づく表示の例文(上流の物。fork は編集しない。変えたら examples/CHANGELOG.md に 1 行)
+// legal の上書き src/config/features/legal.config.ts の documents.tradelaw が { source: "sample" } のとき、この例文を表示する。
+// 自分の文面にする: pnpm ops legal from-example tradelaw(この例文を上書きへ写して own にする)の後に直す。形と差し込み: src/features/core/legal/README.md
+// {{COMPANY_NAME}} などの差し込みは表示のときに @/business と legal の値で埋める。日付(enactedAt / lastUpdatedAt)は例文に持たない
+
 import type { LegalDocument } from "@/lib/structuredDocument/legal";
 
-/**
- * 許認可セクション（該当する場合のみ）
- */
-const licensesSection: LegalSection | null =
-  businessConfig.legal.licenses.length > 0
-    ? {
-        id: "licenses",
-        title: "関連法令に基づく許認可",
-        content: businessConfig.legal.licenses.flatMap((license) => [
-          `**${license.label}**`,
-          ...license.details.map((d) =>
-            d.key ? `${d.key}: ${d.value}` : d.value
-          ),
-        ]),
-      }
-    : null;
-
-/**
- * 特定商取引法に基づく表示
- */
-export const tradelawConfig: LegalDocument = {
+export const EXAMPLE_TRADELAW: LegalDocument = {
   title: "特定商取引法に基づく表示",
   sectionNumbering: "numeric",
   sections: [
@@ -116,8 +99,8 @@ export const tradelawConfig: LegalDocument = {
       ],
     },
 
-    // 許認可情報（条件付き）
-    ...(licensesSection ? [licensesSection] : []),
+    // 許認可情報: 中身は legal の licenses の欄から getLegalDocument が埋める(欄が空ならこの節ごと外す)
+    { id: "licenses", title: "関連法令に基づく許認可" },
 
     // 事業者の名称・住所・連絡先
     {
