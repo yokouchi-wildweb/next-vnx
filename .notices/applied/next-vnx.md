@@ -424,3 +424,4 @@
 - id:20261110-154130-explicit-child-check | date:2026-11-21T08:08:32Z | commit:9f5af48db | upstream:6bf8914bab2197b87581d1c18956de6169cb8665 | notes:-; waived: workflow/notices (D22)
 - id:20261110-153334-mypage-menu-items | date:2026-11-21T08:08:33Z | commit:6f207eecf | upstream:f2ab2c066644344f6e5f37709365b9706130075d | notes:a later fix (fork-failing-upstream-tests-2) is on the line; waived: workflow/notices (D22)
 - id:20261110-154848-purchase-restriction-server | date:2026-11-21T08:08:34Z | commit:e3ba924aa | upstream:432343a5e893aff21866a3420805aab1eb143193 | notes:-; waived: workflow/notices (D22)
+- id:20261110-162433-demo-domain-config | date:2026-11-21T08:11:40Z | commit:f77bd4c23 | upstream:1368f76cb3825fde988f2d8f4b059eded01b85fb | notes:intake merge clean; generate district-map no diff; check config-overrides / check proxies pass
