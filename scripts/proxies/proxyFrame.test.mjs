@@ -15,6 +15,7 @@ import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { readSectionFeature } from "../extensions/derive/gateSettingPaths.mjs";
 import { itemsOf, planExtensions } from "../extensions/extensions.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -81,10 +82,10 @@ test("規則: src/featureGate/rules/ の export const rule をファイル名順
   assert.ok(plan.problems.some((p) => p.includes("beta.other.ts") && p.includes("印なしの beta.ts に改名")));
   assert.match(plan.outputs[GATE_RULES], /import \{ rule as rules_alpha \} from "@\/featureGate\/rules\/alpha";/);
   assert.match(plan.outputs[GATE_RULES], /export type FeatureName = "acmeShop" \| "alpha" \| "wallet";/);
-  assert.match(plan.outputs[GATE_RULES], /export const rules: GatedFeatureRule\[\] = \[\n  \{ \.\.\.rules_acmeShop, name: "acmeShop", tables: \[\] \},\n  \{ \.\.\.rules_alpha, name: "alpha", tables: \[\] \},\n  \{ \.\.\.rules_wallet, name: "wallet", tables: \[\] \},\n\];/);
+  assert.match(plan.outputs[GATE_RULES], /export const rules: GatedFeatureRule\[\] = \[\n  \{ \.\.\.rules_acmeShop, name: "acmeShop", tables: \[\], domainApiPaths: \[\], settingPaths: \[\] \},\n  \{ \.\.\.rules_alpha, name: "alpha", tables: \[\], domainApiPaths: \[\], settingPaths: \[\] \},\n  \{ \.\.\.rules_wallet, name: "wallet", tables: \[\], domainApiPaths: \[\], settingPaths: \[\] \},\n\];/);
 });
 
-test("規則の features: フォルダの pgTable から表を導き(fork が上流のフォルダに足した表も)、失敗の各条件で止まる", () => {
+test("規則の features: フォルダの pgTable から表と汎用 API の住所(domainEntry のキー)を導き(fork が上流のフォルダに足した表も)、失敗の各条件で止まる", () => {
   const rule = (body) => `export const rule: FeatureGateRule = { pathPatterns: ["/x"], ${body} enabled: () => true };\n`;
   const root = fixture({
     "rules/wallet.ts": rule('features: [\n    "core/wallet",\n    "core/walletHistory",\n  ],'),
@@ -94,6 +95,9 @@ test("規則の features: フォルダの pgTable から表を導き(fork が上
     "rules/notLiteral.ts": rule("features: [FOLDER],"),
     "rules/missing.ts": rule('features: ["core/nowhere"],'),
     "rules/noTables.ts": rule('features: ["core/empty"],'),
+    "rules/handApi.ts": rule('domainApiPaths: ["/api/x"],'),
+    "rules/brokenEntry.ts": rule('features: ["core/broken"],'),
+    "rules/noEntry.ts": rule('features: ["core/quota"],'),
   });
   const feat = (name, tables) => {
     const d = join(root, "src/features", name, "entities");
@@ -103,54 +107,161 @@ test("規則の features: フォルダの pgTable から表を導き(fork が上
   feat("core/wallet", ["wallets", "wallet_lots"]);
   feat("core/walletHistory", ["wallet_histories"]);
   feat("core/empty", []);
+  feat("core/broken", ["brokens"]);
+  feat("core/quota", ["quotas"]);
+  const entry = (name, text) => {
+    const d = join(root, "src/features", name, "services/server");
+    mkdirSync(d, { recursive: true });
+    writeFileSync(join(d, "domainEntry.ts"), text);
+  };
+  // キー 1 つ・複数・壊れた entry(export が無い)。core/quota は entry 無し(住所を足さない)
+  entry("core/wallet", "export const domainEntries = {\n  wallet: { table: \"wallets\" },\n} satisfies DomainEntries;\n");
+  entry("core/walletHistory", "export const domainEntries = {\n  walletHistory: { table: \"wallet_histories\" },\n  walletLot: { table: \"wallet_lots\" },\n} satisfies DomainEntries;\n");
+  entry("core/broken", "export const somethingElse = {};\n");
   // fork が上流のフォルダに足した表
   writeFileSync(join(root, "src/features/core/wallet/entities/forkExtra.ts"), 'export const X = pgTable("wallet_fork_extras", {});\n');
 
   const plan = planExtensions(root);
   assert.deepEqual(
     itemsOf(plan, "src/featureGate", "rules").map((r) => `${r.name}:${r.fields.tables.join("|")}`),
-    ["plain:", "wallet:wallets|wallet_lots|wallet_fork_extras|wallet_histories"],
+    ["noEntry:quotas", "plain:", "wallet:wallets|wallet_lots|wallet_fork_extras|wallet_histories"],
   );
-  const reasons = Object.fromEntries(["handWritten", "variable", "notLiteral", "missing", "noTables"].map((n) => [n, plan.problems.find((p) => p.includes(`/${n}.ts`)) ?? ""]));
+  assert.deepEqual(
+    itemsOf(plan, "src/featureGate", "rules").map((r) => `${r.name}:${r.fields.domainApiPaths.join("|")}`),
+    ["noEntry:", "plain:", "wallet:/api/wallet|/api/walletHistory|/api/walletLot"],
+  );
+  const reasons = Object.fromEntries(["handWritten", "variable", "notLiteral", "missing", "noTables", "handApi", "brokenEntry"].map((n) => [n, plan.problems.find((p) => p.includes(`/${n}.ts`)) ?? ""]));
   assert.match(reasons.handWritten, /tables を手書き/);
   assert.match(reasons.variable, /文字列リテラルの配列でない/);
   assert.match(reasons.notLiteral, /文字列リテラルでない/);
   assert.match(reasons.missing, /無いフォルダ/);
   assert.match(reasons.noTables, /pgTable が無い/);
-  assert.equal(plan.problems.length, 5, plan.problems.join("\n"));
-  assert.match(plan.outputs[GATE_RULES], /\{ \.\.\.rules_wallet, name: "wallet", tables: \["wallets", "wallet_lots", "wallet_fork_extras", "wallet_histories"\] \},/);
+  assert.match(reasons.handApi, /domainApiPaths を手書き/);
+  assert.match(reasons.brokenEntry, /domainEntries が読めない/);
+  assert.equal(plan.problems.length, 7, plan.problems.join("\n"));
+  assert.match(
+    plan.outputs[GATE_RULES],
+    /\{ \.\.\.rules_wallet, name: "wallet", tables: \["wallets", "wallet_lots", "wallet_fork_extras", "wallet_histories"\], domainApiPaths: \["\/api\/wallet", "\/api\/walletHistory", "\/api\/walletLot"\], settingPaths: \[\], pathPatterns: \[\.\.\.rules_wallet\.pathPatterns, "\/api\/wallet", "\/api\/walletHistory", "\/api\/walletLot"\] \},/,
+  );
+  assert.match(plan.outputs[GATE_RULES], /\{ \.\.\.rules_noEntry, name: "noEntry", tables: \["quotas"\], domainApiPaths: \[\], settingPaths: \[\] \},/);
 });
 
-test("常時実行の入口の判定: cron は enabled、登録表は条件つき spread、結線は例外表(縮む表)", async () => {
-  const { judgeAlwaysOnEntries, folderSourcePattern } = await import("../../src/featureGate/checks/alwaysOnEntries.mjs");
-  const folders = ["core/wallet", "sample"];
+test("設定の節の feature: 字面で読む(1 つ・配列・複数行)、書けない形は problem", () => {
+  assert.deepEqual(readSectionFeature('export const section = { key: "general", label: "x", order: 1 };'), { key: "general", features: [] });
+  assert.deepEqual(readSectionFeature('export const section = { key: "shop", feature: "wallet", order: 1 };'), { key: "shop", features: ["wallet"] });
+  assert.deepEqual(readSectionFeature('export const section = {\n  key: "shop",\n  feature: [\n    "wallet",\n    "payment",\n  ],\n};'), { key: "shop", features: ["wallet", "payment"] });
+  assert.deepEqual(readSectionFeature('// feature: "nope"\nexport const section = { key: "a", features: ["x"] };'), { key: "a", features: [] });
+  assert.match(readSectionFeature('export const section = { key: "a", feature: NAME };').problem, /文字列リテラル/);
+  assert.match(readSectionFeature('export const section = { key: "a", feature: ["wallet", NAME] };').problem, /NAME/);
+  assert.match(readSectionFeature('export const section = { key: KEY, feature: "wallet" };').problem, /key/);
+});
+
+test("設定の節の feature から /admin/settings/<key> を規則の settingPaths と pathPatterns に導き、規則名でない feature は止める", () => {
+  const R = 'export const rule: FeatureGateRule = { pathPatterns: ["/x"], enabled: () => true };\n';
+  const root = fixture({ "rules/wallet.ts": R, "rules/payment.ts": R, "rules/plain.ts": R });
+  const dir = join(root, "src/features/core/setting/sections");
+  mkdirSync(join(dir, "nested"), { recursive: true });
+  writeFileSync(join(dir, "general.ts"), 'export const section = { key: "general", label: "基本", order: 10 };\n');
+  writeFileSync(join(dir, "shop.ts"), 'export const section = { key: "shop", label: "店", order: 20, feature: ["wallet", "payment"] };\n');
+  writeFileSync(join(dir, "nested/index.ts"), 'export const section = { key: "coins", label: "コイン", order: 30, feature: "wallet" };\n');
+  writeFileSync(join(dir, "shop.override.ts"), 'export const override = { feature: "plain" };\n');
+  writeFileSync(join(dir, "typo.ts"), 'export const section = { key: "typo", label: "x", order: 40, feature: "walet" };\n');
+  const plan = planExtensions(root);
+  assert.deepEqual(
+    itemsOf(plan, "src/featureGate", "rules").map((r) => `${r.name}:${r.fields.settingPaths.join("|")}`),
+    ["payment:/admin/settings/shop", "plain:", "wallet:/admin/settings/coins|/admin/settings/shop"],
+  );
+  assert.match(plan.outputs[GATE_RULES], /\{ \.\.\.rules_payment, name: "payment", tables: \[\], domainApiPaths: \[\], settingPaths: \["\/admin\/settings\/shop"\], pathPatterns: \[\.\.\.rules_payment\.pathPatterns, "\/admin\/settings\/shop"\] \},/);
+  assert.equal(plan.problems.length, 1, plan.problems.join("\n"));
+  assert.match(plan.problems[0], /typo\.ts: feature の "walet" は機能を閉じる規則/);
+});
+
+test("常時実行の入口の判定: cron は住所が規則の pathPatterns に入る、alwaysOn の項目は enabled、登録表は条件つき spread、結線は例外表(縮む表)", async () => {
+  const { judgeAlwaysOnEntries, folderSourcePattern, cronTaskPathOf, rulesNotCoveringCronTask } = await import("../../src/featureGate/checks/alwaysOnEntries.mjs");
+  const rules = [
+    { name: "wallet", features: ["core/wallet"], pathPatterns: ["/wallet", "/api/cron/wallet-ok"] },
+    { name: "walletAdmin", features: ["core/wallet"], pathPatterns: ["/admin/wallet", "/api/cron/wallet-ok"] },
+    { name: "sample", features: ["sample"], pathPatterns: ["/sample", "/api/cron"] },
+    { name: "pageOnly", pathPatterns: ["/api/cron/wallet-partial"] },
+  ];
   assert.ok(folderSourcePattern("core/wallet").test("@/features/wallet/x"));
   assert.ok(folderSourcePattern("core/wallet").test("@/features/core/wallet/x"));
   assert.ok(!folderSourcePattern("core/wallet").test("@/features/core/walletHistory/x"));
+  assert.equal(cronTaskPathOf("src/app/api/cron/wallet-ok/task.ts"), "/api/cron/wallet-ok");
+  assert.equal(cronTaskPathOf("src/app/api/other/task.ts"), null);
+  assert.deepEqual(rulesNotCoveringCronTask("/api/cron/wallet-ok", ["@/features/core/wallet/x"], rules), []);
+  assert.deepEqual(rulesNotCoveringCronTask("/api/cron/wallet-ng", ["@/features/wallet/x"], rules), ["wallet", "walletAdmin"]);
+  assert.deepEqual(rulesNotCoveringCronTask("/api/cron/any", ["@/features/sample/x"], rules), [], "セグメント境界の前方一致で覆う");
 
-  const cronOk = `export const cronTask = { enabled: () => FLAG, run: async () => (await import("@/features/core/wallet/services/server/x")).run() };`;
-  const cronNg = `export const cronTask = { run: async () => (await import("@/features/core/wallet/services/server/x")).run() };`;
+  const walletTask = `export const cronTask = { run: async () => (await import("@/features/core/wallet/services/server/x")).run() };`;
+  const walletWithEnabled = `export const cronTask = { enabled: () => FLAG, run: async () => (await import("@/features/core/wallet/services/server/x")).run() };`;
   const cronUnrelated = `export const cronTask = { run: async () => (await import("@/features/core/auditLog/x")).run() };`;
+  const itemOk = `import { x } from "@/features/core/wallet/services/server/x";\nexport const item = { enabled: () => FLAG, run: x };`;
+  const itemNg = `import { x } from "@/features/core/wallet/services/server/x";\nexport const item = { run: x };`;
   const regOk = `import { clear } from "@/features/core/wallet/services/server/clear";\nimport type { T } from "@/features/sample/types";\nexport const h = [\n  ...(FLAG.enabled ? [clear] : []),\n];`;
   const regNg = `import { clear } from "@/features/core/wallet/services/server/clear";\nexport const h = [clear];`;
   const regNamespace = `import * as w from "@/features/core/wallet";\nexport const h = [...(F ? [w.x] : [])];`;
   const wire = `import { deps } from "@/features/sample/services/server/deps";\nexport const x = deps;`;
   const entries = [
-    { path: "c/ok/task.ts", kind: "cron", text: cronOk },
-    { path: "c/ng/task.ts", kind: "cron", text: cronNg },
-    { path: "c/other/task.ts", kind: "cron", text: cronUnrelated },
+    { path: "src/app/api/cron/wallet-ok/task.ts", kind: "cronTask", text: walletTask },
+    { path: "src/app/api/cron/wallet-ng/task.ts", kind: "cronTask", text: walletWithEnabled },
+    { path: "src/app/api/cron/wallet-partial/task.ts", kind: "cronTask", text: walletTask },
+    { path: "src/app/api/cron/other/task.ts", kind: "cronTask", text: cronUnrelated },
+    { path: "i/ok.ts", kind: "alwaysOnItem", text: itemOk },
+    { path: "i/ng.ts", kind: "alwaysOnItem", text: itemNg },
     { path: "r/ok.ts", kind: "registry", text: regOk },
     { path: "r/ng.ts", kind: "registry", text: regNg },
     { path: "r/ns.ts", kind: "registry", text: regNamespace },
     { path: "w/listed.ts", kind: "wiring", text: wire },
     { path: "w/unlisted.ts", kind: "wiring", text: wire },
   ];
-  const { problems, hits } = judgeAlwaysOnEntries(entries, folders, { "w/listed.ts": "理由", "w/gone.ts": "もう無い" });
-  assert.deepEqual(hits.map((h) => h.split(":")[0]), ["c/ok/task.ts", "c/ng/task.ts", "r/ok.ts", "r/ng.ts", "r/ns.ts", "w/listed.ts", "w/unlisted.ts"]);
+  const { problems, hits } = judgeAlwaysOnEntries(entries, rules, { "w/listed.ts": "理由", "w/gone.ts": "もう無い" });
+  assert.deepEqual(hits.map((h) => h.split(":")[0]), [
+    "src/app/api/cron/wallet-ok/task.ts",
+    "src/app/api/cron/wallet-ng/task.ts",
+    "src/app/api/cron/wallet-partial/task.ts",
+    "i/ok.ts",
+    "i/ng.ts",
+    "r/ok.ts",
+    "r/ng.ts",
+    "r/ns.ts",
+    "w/listed.ts",
+    "w/unlisted.ts",
+  ]);
   assert.deepEqual(
     problems.map((p) => p.split(":")[0]).sort(),
-    ["c/ng/task.ts", "r/ng.ts", "r/ns.ts", "w/gone.ts", "w/unlisted.ts"],
+    [
+      "i/ng.ts",
+      "r/ng.ts",
+      "r/ns.ts",
+      "src/app/api/cron/wallet-ng/task.ts", // enabled があっても住所を覆わなければ失敗(規則 2 つ分)
+      "src/app/api/cron/wallet-ng/task.ts",
+      "src/app/api/cron/wallet-partial/task.ts", // 表を持たない規則が覆っても足りない(2 規則とも覆わない)
+      "src/app/api/cron/wallet-partial/task.ts",
+      "w/gone.ts",
+      "w/unlisted.ts",
+    ],
   );
+  assert.match(problems.find((p) => p.startsWith("src/app/api/cron/wallet-ng/")), /規則 wallet の pathPatterns が \/api\/cron\/wallet-ng を覆わない.*"\/api\/cron\/wallet-ng" を足す/);
+  const oneMissing = judgeAlwaysOnEntries(
+    [{ path: "src/app/api/cron/wallet-ok/task.ts", kind: "cronTask", text: walletTask }],
+    [rules[0], { ...rules[1], pathPatterns: ["/admin/wallet"] }],
+    {},
+  );
+  assert.deepEqual(oneMissing.problems.length, 1, "同じフォルダを持つ規則の 1 つでも覆わなければ失敗");
+  assert.match(oneMissing.problems[0], /規則 walletAdmin/);
+  // 規則のファイルが自分の機能のドメインの config(入切の値)を読むのは閉じ漏れでない(L1.18)。config の外・規則の外は今までどおり
+  const configImport = 'import { WALLET_CONFIG } from "@/features/core/wallet/config";\nexport const rule = {};\n';
+  const ruleConfig = judgeAlwaysOnEntries(
+    [
+      { path: "src/featureGate/rules/wallet.ts", kind: "wiring", text: configImport },
+      { path: "src/featureGate/rules/walletBad.ts", kind: "wiring", text: 'import { walletService } from "@/features/core/wallet/services/server/walletService";\n' },
+      { path: "src/wiring/walletConfig.ts", kind: "wiring", text: configImport },
+    ],
+    rules,
+    {},
+  );
+  assert.deepEqual(ruleConfig.problems.map((p) => p.split(":")[0]), ["src/featureGate/rules/walletBad.ts", "src/wiring/walletConfig.ts"]);
 });
 
 test("常時実行の入口の fork の口(L1.24): src/featureGate/alwaysOnExceptions/<名前>.ts は 1 項目 1 ファイル(exception か registry)、reason 必須、旧い置き場は止める", async () => {
@@ -188,6 +299,6 @@ test("常時実行の入口の fork の口(L1.24): src/featureGate/alwaysOnExcep
   assert.match(stale[1], /scripts\/proxies\/alwaysOnExceptions\/deviceWiring\.mjs: 置き場が src\/featureGate\/alwaysOnExceptions\/<名前>\.ts に移った/);
 
   // fork の例外の行にも縮む表の規則(当たらない行は失敗)
-  const { problems } = judgeAlwaysOnEntries([], ["core/wallet"], ok.exceptions);
+  const { problems } = judgeAlwaysOnEntries([], [{ name: "wallet", features: ["core/wallet"], pathPatterns: ["/wallet"] }], ok.exceptions);
   assert.deepEqual(problems.map((p) => p.split(":")[0]), ["src/wiring/x.ts"]);
 });
