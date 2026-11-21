@@ -272,3 +272,5 @@
 - id:20261105-082025-frame-declarations | date:2026-11-20T18:05:16Z | commit:4f9576f3f | upstream:797bc2cf3940cf3babb0ef9547151344e0b23087 | notes:codemod re-run 0 changes/0 stops; no fork CSS on frame ids, no env(safe-area) in fork files, no readers of removed APIs; test:frame-declaration pass; test:user-layout 1 fail = upstream test UserFrame.test.tsx:78 asserts the table with upstream defaults only, breaks on any fork frame.ts (tk note added); job check ok on d23004e00 + 5d9092469
 - id:20261105-085439-chatroom-auth-app | date:2026-11-21T05:09:11Z | commit:5187452bd | upstream:82e98c622b85d71ccfacd840fd2ffaf961ded928 | notes:test:chat-room-auth 7/7
 - id:20261105-094711-route-user-unavailable-503 | date:2026-11-21T05:09:11Z | commit:fd1f3b4c2 | upstream:8265cf696a4ed5eb102f3cdd742382701bd027d9 | notes:test:route-factory 16/16
+- id:20261103-172638-template-style-comment-paths | date:2026-11-21T05:09:11Z | commit:4191f6c98 | upstream:1c2f74bae2efffb5bbf7cb9350866593d23002c5 | notes:-
+- id:20261103-175406-infinite-scroll-callers-on-retry | date:2026-11-21T05:09:11Z | commit:0bee0a1e1 | upstream:4f163ff4ed4e2b13749aafa3f49e9df0052b8fd5 | notes:-
