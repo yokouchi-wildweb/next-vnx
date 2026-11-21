@@ -6,7 +6,6 @@ import type { ScreenProps } from "@/lib/screens/types";
 import { SWRConfig } from "swr";
 import AdminSaveCreate from "@/features/save/components/AdminSaveCreate";
 import AdminPage from "@/app/admin/_layout/AdminPage";
-import PageTitle from "@/app/admin/_layout/PageTitle";
 
 import { loadAdminSaveCreateScreen } from "./loader";
 
@@ -18,8 +17,7 @@ export async function AdminSaveCreateScreen(props: ScreenProps) {
   const { relationFallback } = await loadAdminSaveCreateScreen(props);
   return (
   <SWRConfig value={{ fallback: relationFallback }}>
-    <AdminPage>
-      <PageTitle placement="header">セーブデータ追加</PageTitle>
+    <AdminPage title="セーブデータ追加">
       <AdminSaveCreate redirectPath="/admin/saves" />
     </AdminPage>
   </SWRConfig>

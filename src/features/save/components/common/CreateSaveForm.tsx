@@ -8,7 +8,7 @@ import { SaveCreateSchema } from "@/features/save/entities/schema";
 import { SaveCreateFields } from "@/features/save/entities/form";
 import { useCreateSave } from "@/features/save/hooks/useCreateSave";
 import { SaveForm } from "./SaveForm";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/lib/unsavedGuard";
 import { useToast, useLoadingToast } from "@/lib/toast";
 import { err } from "@/lib/errors";
 import { buildFormDefaultValues } from "@/components/Form/FieldRenderer";

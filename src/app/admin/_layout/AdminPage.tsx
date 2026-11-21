@@ -4,13 +4,32 @@ import type { PropsWithChildren, ReactNode } from "react";
 
 import { Main } from "@/components/TextBlocks";
 
+import { AdminPageHeader } from "./AdminHeaderContext";
+import { AdminPageTitleBody, AdminPageTitleCompact } from "./AdminPageTitle";
+
 export type AdminPageProps = PropsWithChildren<{
+  /**
+   * ページの題(管理画面の題は必ずここ。D135)。h1 は 1 つ = 本文の先頭の大見出し(SP で見え、PC では見た目から消して支援技術向けに残す)。
+   * PC で見える題はヘッダーの行のロゴの右隣の圧縮の題(飾りの文字)。省略 = 題なし(受け口は空のまま portal の差し込み先)
+   */
+  title?: ReactNode;
+  /** ヘッダーの行の中央に描く物(タブ・検索など) */
+  center?: ReactNode;
+  /** ヘッダーの行の右(明暗の切り替えの前)に描く操作 */
+  actions?: ReactNode;
   /** 本文の前に描くタブ(下に余白 mb-6)。省略 = 無し */
   tabs?: ReactNode;
+  /**
+   * 本文を AdminPage の Main(padding lg / paddingBlock xl)で包むか。既定 true。
+   * false = ヘッダーの行だけを描き、children はそのまま続ける(自分のスクロール領域と Main を持つ login・setup だけが使う)
+   */
+  main?: boolean;
 }>;
 
 /**
- * 管理画面のページコンテナ。
+ * 管理画面のページコンテナ。ヘッダーの行(./AdminHeader の部品: ロゴ + title / center / actions + 明暗の切り替え)もここで描く。
+ * 行は利用者の枠のヘッダーと同じく上端に固定(全幅)で、高さは AdminLayout の器が上の余白(--app-header-height)で空ける。
+ * AdminLayout の header の prop で fork がヘッダーを差し替えている間は行を描かない(./AdminHeaderContext、指令 17 までの橋)。
  *
  * 本文を固定ヘッダー直下の残り高さちょうどにする(ページ自体はスクロールせず、内部スクロールは子に委譲する)ときは、
  * ページの隣の枠の宣言(上流 frame.default.ts の frameDefault / 下のリポ frame.ts の frame)に
@@ -22,11 +41,30 @@ export type AdminPageProps = PropsWithChildren<{
  * どうしても子側で calc() が必要な特殊配置では、マジックナンバーの代わりにトークンを使う:
  *   calc(100dvh - var(--app-header-height) - var(--admin-page-padding-block) * 2)
  */
-export default function AdminPage({ tabs, children }: AdminPageProps) {
-  return (
-    <Main containerType="plain" padding="lg" paddingBlock="xl">
+export default function AdminPage({ title, center, actions, tabs, children, main = true }: AdminPageProps) {
+  const hasTitle = title !== undefined && title !== null && title !== false;
+  const body = (
+    <>
+      {hasTitle && <AdminPageTitleBody>{title}</AdminPageTitleBody>}
       {tabs && <div className="mb-6">{tabs}</div>}
       {children}
-    </Main>
+    </>
+  );
+
+  return (
+    <>
+      <AdminPageHeader
+        title={hasTitle ? <AdminPageTitleCompact>{title}</AdminPageTitleCompact> : undefined}
+        center={center}
+        actions={actions}
+      />
+      {main ? (
+        <Main containerType="plain" padding="lg" paddingBlock="xl">
+          {body}
+        </Main>
+      ) : (
+        body
+      )}
+    </>
   );
 }
