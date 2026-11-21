@@ -499,3 +499,5 @@
 - id:20261113-184839-messaging-templates-text | date:2026-11-21T10:01:01Z | commit:bf7b6617c | upstream:f5e1b90686c9de942ecead9eb6a3eeb521a12ca0 | notes:-
 - id:20261113-232517-messaging-send-modal | date:2026-11-21T10:01:04Z | commit:ba6d07d5b | upstream:a4bd7ea24f82d0e70ba499067c234f22ddfd8f09 | notes:pnpm generate extensions diff = only fork page-switch rows of intake.txt (draft, saves, lab), not caused by this range, discarded
 - id:20261114-091232-messaging-admin-modals | date:2026-11-21T10:01:04Z | commit:197fedee6 | upstream:97a9954f8000e68a738f5e0be0d976be930cdfb9 | notes:-
+- id:20261114-100638-messaging-user-side | date:2026-11-21T10:01:14Z | commit:036b733b2 | upstream:c965dd4f41f98981d363bc97af6b43f31d57cb29 | notes:generate extensions / routes not committed here: the generated lists / route-map are joined on the junction (fork-owned rows already live there)
+- id:20261114-105945-messaging-finish | date:2026-11-21T10:01:15Z | commit:fb67d0e47 | upstream:6c119bbcf3d282174e87899d4340b12ffa8e1bed | notes:-
