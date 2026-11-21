@@ -289,3 +289,4 @@
 - id:20261105-123320-coin-issuance-ledger-source | date:2026-11-21T05:16:03Z | commit:6cc55a8e9 | upstream:1324eedb33db4d01e2577470a3a5840028ee8db8 | notes:no DB change
 - id:20261105-125702-mid-tier-lineage-downstream | date:2026-11-21T05:17:02Z | commit:1aaed1aa4 | upstream:1a565cf97dfebece77fb8147a99a4b05abc19efe | notes:readForkIdentity('.') prints none; job check (incl. ownership) passed on junction 678b373d9 + 7fcc80696
 - id:20261105-130531-wallet-reason-key | date:2026-11-21T05:17:02Z | commit:d85c77d96 | upstream:5ad77db8c00906e6571a8d096e008d4acb961517 | notes:-
+- id:20261105-140927-config-pre-shelf | date:2026-11-21T05:18:56Z | commit:a23e10b81 | upstream:1d3aa6965f4136206c532fbf77a18cf283afc028 | notes:step-2 greps (old paths, deep relative ../config) 0 hits after the fix; no fork side-effect import of coupon/registerHandler, no fork copy of CouponInput / CurrencyPurchase; test:feature-gate 19/19; job check ok on 3516a7d6f + b323d196c
