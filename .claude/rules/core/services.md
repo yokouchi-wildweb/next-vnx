@@ -7,7 +7,7 @@ paths:
 ---
 # services
 > **ROLE**: loaded when writing server services, loaders or CRUD calls | holds CRUD_SERVICE (createCrudService) service-side rules
-> Tier1-owned: forks never edit (gap → /order <direct parent>)
+> Tier1-owned: forks never edit (gap → /order next-starter)
 
 operations: create, list, get, update, remove, search, count, query, upsert, duplicate, restore, hardDelete, bulk* (DeleteByIds, DeleteByQuery, Upsert, Update, UpdateByIds) | Drizzle-only: belongsToMany, reorder, searchForSorting, replaceByQuery | conditional on domain flags: duplicate, restore/hardDelete, reorder/searchForSorting
 search: list = simple full fetch only → relations / filters / pagination use search | options: relationWhere, extraWhere (SQL), extraOrderBy (SQL[], before orderBy, server-only), searchRank, withRelations (depth ≤ 3), hasManyLimit | wrappers that order search results reuse buildSearchWhere / buildSearchRankOrderBy and close ORDER BY with withIdTiebreak (else ties reorder across pages)
@@ -17,8 +17,8 @@ system_write: systemUpdate / systemBulkUpdateByQuery bypass Zod for allowlisted 
 raw_sql (MANDATORY): never embed a JS Date in a raw sql`` template (Postgres cannot parse it → 500) → pass .toISOString(), Drizzle operators (eq / gt / between …) take Date as is | lint raw-sql-date/no-date-param (all tiers error; members like opts.at need types → not seen) | a raw SQL write to a requestMemo-enabled table → the memo line below
 - memo: a raw SQL write to a requestMemo-enabled table (user, setting) → call the service's invalidateRequestMemo() right after (base.invalidateRequestMemo() in a wrapper)
 media_columns (MANDATORY): media (storage:// ref) columns are written only through the createCrudService storage binding or storageObjectService.attach | raw SQL, systemUpdate and copying a ref into another table are prohibited (share = copy) | before uploading / reading / deleting files → read src/lib/storage/README.md
-media_fk_cascade: a media table may have an FK onDelete cascade to its parent | DB-deleted rows skip the binding → storage-sweep reconciliation detaches them and removes the file on a later run (not at once) | ref: src/lib/crud/storageIntegration/README.md, src/features/core/storageObject/README.md「掃除」
-media_value_check: the sweep also checks that the row's column still holds the ref (dropped column / raw SQL / migration) → storageObjectConfig.sweep.reconcile.valueCheck "report" (default, warn only) | "detach" only after reading the report | media columns cannot be hiddenColumns (createCrudService throws) | ref: src/features/core/storageObject/README.md「値の照合」
+media_fk_cascade: a media table may have an FK onDelete cascade to its parent | DB-deleted rows skip the binding → storage-sweep reconciliation detaches them and removes the file on a later run (not at once) | ref: src/lib/crud/storageIntegration/README.md, src/features/core/storageObject/README.md Internals
+media_value_check: the sweep also checks that the row's column still holds the ref (dropped column / raw SQL / migration) → storageObjectConfig.sweep.reconcile.valueCheck "report" (default, warn only) | "detach" only after reading the report | media columns cannot be hiddenColumns (createCrudService throws) | ref: src/features/core/storageObject/README.md Internals
 hiddenColumns: secrets declared with defineHiddenColumns (business: domain.json hiddenColumns) are nulled in every service return and relation embed | read them only through a dedicated finder (e.g. user findByIdWithSecrets), never return them over HTTP | raw drizzle select / returning bypasses this → full rows via getPublicColumns(<Table>) (lint hidden-columns/no-raw-select = error)
 domain_error: a server service throws DomainError for what the user must see (its message is shown as is) | an API route handler never throws a new one | ref: src/lib/errors/README.md
 db_aggregation: aggregate in SQL (GROUP BY), never fetch rows and sum in JS
