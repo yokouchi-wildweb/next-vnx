@@ -569,3 +569,4 @@
 - id:20261120-170909-hotfix-import-gaps | date:2026-11-21T13:53:24Z | commit:c25aabaa6 | upstream:e9bca778fbbbd0da27f75599fee20f4377424918 | notes:-
 - id:20261120-173831-flux-rejoin-never-stop | date:2026-11-21T13:53:27Z | commit:ebd9649f6 | upstream:f868eb06ea3609ce767014061263055765b27e5e | notes:-
 - id:20261120-181937-notices-picked-hotfix | date:2026-11-21T13:53:27Z | commit:c1e7bad8e | upstream:f87ab4c5876ae58975d294ba6e78abd3ea3f3958 | notes:D49 waiver of workflow/notices ends once #364 is joined
+- id:20261120-163244-agent-rules-off | date:2026-11-21T13:53:30Z | commit:71ff9e87a | upstream:402561d96330d83ba84793fc632695ebcc0a84cd | notes:-
