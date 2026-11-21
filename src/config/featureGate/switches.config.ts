@@ -4,4 +4,4 @@
 // 例: `export default { wallet: false, sampleDomain: false } satisfies FeatureSwitches;` / 書く道具: pnpm ops features set <名前> on|off
 import type { FeatureSwitches } from "@/featureGate";
 
-export default { withdraw: false, wallet: true, userXProfile: true, userLineProfile: true, userCounter: true, userAcquisition: true, sampleDomain: true, referral: true, payment: true, pageServices: true, pageEntry: true, notification: true, milestone: true, interactionTracking: true, demoPages: true, demoLogin: true, couponAttributionReward: true, coupon: true, chatRoom: true, analytics: true } satisfies FeatureSwitches;
+export default { withdraw: false, wallet: true, userXProfile: true, userLineProfile: true, userCounter: true, userAcquisition: true, sampleDomain: false, referral: true, payment: true, pageServices: true, pageEntry: true, notification: true, milestone: true, interactionTracking: true, demoPages: true, demoLogin: true, couponAttributionReward: true, coupon: true, chatRoom: true, analytics: true } satisfies FeatureSwitches;
