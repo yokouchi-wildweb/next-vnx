@@ -477,3 +477,4 @@
 - id:20261111-183951-messaging-s2-fixes | date:2026-11-21T09:35:08Z | commit:8d3ccf4d2 | upstream:364818ee086b3b297669714c4678dd4979290c1d | notes:this segment also brings upstream 760ff1476 + 498a1a6f3 (lib tsconfig fixes) that clear the J370 lib-package waiver W2 (D45) once joined; waived: workflow/notices (D22)
 - id:20261111-191238-same-basename-ts-tsx | date:2026-11-21T09:39:09Z | commit:254e90a19 | upstream:5dc3dbc59333c2cd172d3b1b49def0970b594fcb | notes:-; waived: workflow/notices (D22)
 - id:20261111-190657-variant-overrides-inputs | date:2026-11-21T09:42:15Z | commit:1c14e2fbe | upstream:98cb843264e66958ae4670bb5f7bf4d7ecc490e5 | notes:-
+- id:20261111-195401-messaging-preferences | date:2026-11-21T09:42:16Z | commit:fdea9b6ee | upstream:2ce5565f0ae6934f27cda3fc83b2956795efa054 | notes:opening the page is a product choice for the human (switches messagingPreferences: true)
