@@ -368,3 +368,4 @@
 - id:20261109-065317-stopgap-permit-recite | date:2026-11-21T06:25:35Z | commit:d3739c9e1 | upstream:19bf6ad8aa91163390eb2900592b5545c90331c4 | notes:step 1 grep: no .fork-ownership dir; waived: workflow/notices (D22)
 - id:20261109-065309-date-default-fallback | date:2026-11-21T06:27:14Z | commit:d7c49cec5 | upstream:94b35342b0a3ed515860c10e2739ac13d9a3df28 | notes:-; waived: workflow/notices (D22)
 - id:20261109-071019-provider-profile-image-drop | date:2026-11-21T06:27:15Z | commit:0875fba99 | upstream:1ac99fa89f51e8661275524157da99f3bcfe49e6 | notes:-; open: browser check of LINE link and X link once (manual_steps, council D91) | human:needs real LINE / X accounts; waived: workflow/notices (D22)
+- id:20261109-071953-rate-limit-config-home | date:2026-11-21T06:29:27Z | commit:712c7f752 | upstream:dc21df5cbd266e7f46269f7e8be11e535799c558 | notes:intake merge clean; git grep rate-limit.config in src/scripts/tests = 0 hits
