@@ -276,3 +276,5 @@
 - id:20261103-175406-infinite-scroll-callers-on-retry | date:2026-11-21T05:09:11Z | commit:0bee0a1e1 | upstream:4f163ff4ed4e2b13749aafa3f49e9df0052b8fd5 | notes:-
 - id:20261103-144114-ownership-owner-lookup | date:2026-11-21T05:09:12Z | commit:ae6b9d36e | upstream:a15774e03e410cfa0fb773665f7ad18da9dd55b8 | notes:required_actions none
 - id:20261103-175406-main-metrics-day-boundary-timezone | date:2026-11-21T05:09:12Z | commit:ff43a3bfc | upstream:16d7e42de6ca7177147683ce312e52fff6a14803 | notes:required_actions none
+- id:20261103-175406-wiring-readme-receptacle-exception | date:2026-11-21T05:09:13Z | commit:6156ccdc5 | upstream:255a92167b59000f3ad10fe0a06849c280ba0600 | notes:-
+- id:20261105-105244-closed-orders-resolves-bundle5 | date:2026-11-21T05:09:13Z | commit:222970567 | upstream:6bd04f79a96df1476b93ddfa5c7823a8e13b4f2a | notes:-
