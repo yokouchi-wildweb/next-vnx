@@ -2,7 +2,7 @@
 
 import { Sparkles, Play } from "lucide-react";
 import { HudFrame } from "../_components/HudFrame";
-import { Button } from "@/components/Form/Button/Button";
+import { Button } from "@/components/Button/Button";
 import { Stack } from "@/components/Layout/Stack";
 import { TypingText } from "./TypingText";
 
