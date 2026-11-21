@@ -46,7 +46,7 @@ src/features/core/messaging/
 │                                #       useAdminMessageTemplateList / useMessageTemplateModal / useMessageTemplateForm / useMessageTemplateVersion(s) / useAdminMessageOverrideList / useMessageOverrideEditor / useModalSession
 ├── components/
 │   ├── InboxList/               # 入れ物: 受け取り箱の一覧（詳細・既読・すべて既読）
-│   ├── InboxUnreadModal/        # 入れ物: 未読を 1 件ずつ見せるモーダル（config で出す。上流の枠は置かない、fork が自分の枠に置く）
+│   ├── InboxUnreadModal/        # 入れ物: 未読を 1 件ずつ見せるモーダル（上流の利用者の枠が置く。門 messagingInbox と config で出す）
 │   ├── Unsubscribe/             # 入れ物: 配信停止の確認のページの中身（確認 → 止める → 結果）
 │   ├── UnsubscribeConfirm/      # 部品: 配信停止の確認（止める種類と経路・ボタン）
 │   ├── UnsubscribeResult/       # 部品: 配信停止の結果（止めた / リンクが正しくない）
@@ -248,9 +248,9 @@ D40・D41。管理者が画面で書く連絡の中身と、その版の履歴�
 ### 保存されたテンプレートの管理画面（`/admin/messaging/templates`、門 `messagingTemplates`）
 
 - `/admin/messaging/templates`: 入れ物 `AdminMessageTemplateList`（props なし）= 状態で絞る + 「新しく作る」+ 行（状態と版・名前・鍵・種類・更新）の無限スクロール（カーソル）。行を押すと直すモーダル。作る・1 件のページ（`/templates/new`・`/[id]`）は無い（D87）
-- モーダル: 入れ物 `AdminMessageTemplateModal`（`open`・`onOpenChange`・`templateId?`（null = 作る）。開閉は置き場が持つ。部品は公開の部品だけなので fork は自分の画面にも置ける）= `TabbedModal` のタブ 文言（鍵は作る時だけ・名前・説明・種類（`GET /options` = announcement・direct・marketing の種類）・使える `{{鍵}}` の案内（`AllowedKeysHint`）・経路ごとの文言）/ 変数 / 版の履歴（直す時だけ、下の帯なし）。下の帯 = 取り下げ・公開（`ConfirmPopover`。公開は保存済みで公開していない変更がある時だけ）・保存。作った後は同じモーダルでその 1 件を直す形に変わる（ページは移らない）。取り下げたテンプレートは読むだけ。書きかけのまま閉じる = `confirmOnClose`、ページの移動 = `@/lib/unsavedGuard`
+- モーダル: 入れ物 `AdminMessageTemplateModal`（`open`・`onOpenChange`・`templateId?`（null = 作る）・`onChanged?`。開閉は置き場が持つ。部品は公開の部品だけなので fork は自分の画面にも置ける）= `TabbedModal` のタブ 文言（鍵は作る時だけ・名前・説明・カテゴリー（`GET /options` = 種別 announcement・direct・marketing のカテゴリー）・使える `{{鍵}}` の案内（`AllowedKeysHint`）・経路ごとの文言）/ 変数 / 版の履歴（直す時だけ、下の帯なし）。下の帯 = 取り下げ・公開（`ConfirmPopover`。公開は保存済みで公開していない変更がある時だけ）・保存。作った後は同じモーダルでその 1 件を直す形に変わる（ページは移らない）。取り下げたテンプレートは読むだけ。書きかけのまま閉じる = `confirmOnClose`、ページの移動 = `@/lib/unsavedGuard`
 - 部品（props だけ、`components/common/`）: `TemplateChannelFields`（email = 件名・プレヘッダー・見出し・段落（空行で区切る 1 つの欄）・ボタン・フッター / inApp = 題・本文・画像（`ManualMediaUploader`、用途 `notification.image`。保存の時にサーバーがテンプレートに結ぶ）・行き先 / line = 本文 / それ以外の経路 = 欄の JSON）・`TemplateVariablesEditor`（鍵・表示名・型 string / number / date / url・由来・既定値・必須）・`TemplateVersionList`（版の一覧と 1 版の中身、読むだけ）・`TemplateStatusBadge`（下書き・公開中 v<n>・取り下げ・未公開の変更）
-- hook: `useMessageTemplates`（カーソル）・`useAdminMessageTemplateList({ observerOptions? })`（状態の絞り + 一覧 + モーダルの開き先 `modal.openNew()` / `modal.openTemplate(id)`）・`useMessageTemplate(id)` / `useMessageTemplateOptions(enabled?)`（SWR）・`useMessageTemplateVersions(id)`・`useMessageTemplateVersion(id, version)`（1 版、SWR。画面には置いていない）・`useMessageTemplateModal({ open, templateId? })`（開いている間だけ選択肢・1 件・版を取る・`state`・タブ・`onCreated`・書く欄の key `formKey`）・`useMessageTemplateForm({ template, options, onCreated? })`（書く欄・`dirty`（離れる前の確認 `@/lib/unsavedGuard`）・`closeConfirm`・`allowedKeys` = `baseAllowedKeys` ∪ 変数・`unknownKeys`・`save` / `publish` / `archive`・`canPublish`・`createdId`）・`useModalSession(open)`（閉 → 開 の度に増える番号。開き直しで書く欄を作り直す key）・純粋な関数 `contentForInput` / `emptyChannelContent`。client は `services/client/templateClient.ts`
+- hook: `useMessageTemplates`（カーソル）・`useAdminMessageTemplateList({ observerOptions? })`（状態の絞り + 一覧 + モーダルの開き先 `modal.openNew()` / `modal.openTemplate(id)`）・`useMessageTemplate(id)` / `useMessageTemplateOptions(enabled?)`（SWR）・`useMessageTemplateVersions(id)`・`useMessageTemplateVersion(id, version)`（1 版、SWR。画面には置いていない）・`useMessageTemplateModal({ open, templateId?, onChanged? })`（開いている間だけ選択肢・1 件・版を取る・`state`（作った直後など 1 件がまだ無い間は loading）・タブ・`onCreated`・書く欄の key `formKey`）・`useMessageTemplateForm({ template, options, onCreated?, onChanged? })`（`onChanged(返った 1 件, "create" | "update" | "publish" | "archive")` = 一覧へ知らせる。一覧 `useAdminMessageTemplateList` の `modal.onChanged` は 作った = 先頭から取り直す・ほか = 行を置き換える・状態で絞っていて外れた行は外す。無限スクロールには SWR の再検証が届かないため・書く欄・`dirty`（離れる前の確認 `@/lib/unsavedGuard`）・`closeConfirm`・`allowedKeys` = `baseAllowedKeys` ∪ 変数・`unknownKeys`・`save` / `publish` / `archive`・`canPublish`・`createdId`）・`useModalSession(open)`（閉 → 開 の度に増える番号。開き直しで書く欄を作り直す key）・純粋な関数 `contentForInput` / `emptyChannelContent`。client は `services/client/templateClient.ts`
 - loader は認可（`roleCategories: ["admin"]`）と門（閉なら notFound）だけ。管理メニュー: `src/features/core/admin/menu/items/messagingTemplates.ts`（マーケティング > テンプレート、門が閉なら隠れる）
 
 ## 好みの読み書き（利用者の API /api/me/messaging/preferences）
@@ -278,7 +278,7 @@ D35・D45・D71。本人が好みを見て切り替える口（`services/server/
 - 既定の画面（入れ物 `components/MessagePreferences`、`emptyText?`）の並び: 上に「すべての連絡を止める」→ 経路の枠（経路まるごとの切り替え・宛先の無い経路は連携の案内）→ 種別の枠（見出しだけ、種別のスイッチは出さない。D62）→ グループの見出し（グループの無い種類は見出し無しで先）→ 種類の行（その経路の 1 マス）。種類まるごと（すべての経路）の切り替えは、その種類が最初に出る経路の行に 1 回だけ置く
 - 広い行で止まる種類の行は切で理由を出す。種類・種別・経路まるごとの下は押せて、入にするとサーバーが書き分ける。全部の停止の下だけ押せない（全部の間は経路・種類まるごとの切り替えも押せない）
 - 種別の枠の表示名は `constants/kindLabels.ts` の `MESSAGE_KIND_LABELS`（仮。見直しは後の回）
-- 部品（core_ui、props だけ、入口だけを import。fork は差し替えの Screen でこれと hook を組む）: `components/common/PreferenceChannelSection`（経路の枠: 題・経路まるごと・連携の案内・children）・`PreferenceKindFrame`（種別の見出し・children）・`PreferenceGroupHeading`（グループの見出し、null は描かない）・`PreferenceCategoryRow`（1 つの経路の 1 つの種類の切り替え・理由・children に行の操作。理由の文は `preferenceViaReason`）・`PreferenceCategoryWideToggle`（種類まるごとの切り替え）。種別まるごとを出す fork は hook の `setKind` と `preferences.kinds` で自分の部品を置く
+- 部品（core_ui、props だけ、入口だけを import。fork は差し替えの Screen でこれと hook を組む）: `components/common/PreferenceChannelSection`（経路の枠: 題・経路まるごと・連携の案内・children）・`PreferenceKindFrame`（種別の見出し・children）・`PreferenceGroupHeading`（グループの見出し、null は描かない）・`PreferenceCategoryRow`（1 つの経路の 1 つの種類の切り替え・理由・children に行の操作。理由の文は `preferenceViaReason`）・`PreferenceCategoryWideToggle`（種類まるごとの切り替え）。経路の枠と種類まるごとは `stoppedByAll?`（応答の `allOptedOut` を渡す）で、全部を止めている間は行の値によらず止まった状態で見せて押せなくする（全部を戻すと行の値に戻る）。種別まるごとを出す fork は hook の `setKind` と `preferences.kinds` で自分の部品を置く
 - ページ: `page.tsx` の 1 行スイッチ → `_screen/MyPageAccountNotificationsScreen.tsx`（題「通知の設定」+ `MessagePreferences`、mypage の layout が UserPage を巻く）+ `_screen/loader.ts`（access authenticated、門が閉なら notFound）
 - マイページのカード: `src/features/core/user/mypageMenu/items/notifications.ts`（order 25「通知の設定」）。門が閉の間は棚の Link が描かない
 
@@ -286,10 +286,11 @@ D35・D45・D71。本人が好みを見て切り替える口（`services/server/
 
 - トークン = base64url(JSON {v:1, r, c, ch, a?, mk?, d?}) + . + HMAC-SHA256(MESSAGING_UNSUBSCRIBE_SECRET)。`mk` = 送った連絡の鍵・`d` = 送った回の id（送る口が宛先ごとに入れる。後から足したので、無い前のトークンも同じ版で通り、結び付きは null）。`services/server/unsubscribe` の signUnsubscribeToken / verifyUnsubscribeToken / isUnsubscribeConfigured。引数の名前は `token`（API とページで同じ、`UNSUBSCRIBE_TOKEN_PARAM`）
 - 住所は 2 つ: One-Click の POST の先 = `buildUnsubscribeUrl`（getAppBaseUrl() + /api/messaging/unsubscribe?token=、List-Unsubscribe のヘッダ。RFC 8058 のメールソフトはここへ POST する）/ 人が開く確認のページ = `buildUnsubscribePageUrl`（getAppBaseUrl() + /unsubscribe?token=、メールの本文のリンク）。メールの項目はヘッダの URL から `unsubscribePageUrlOf` で同じトークンのページの URL を作る（好みのページが開いていれば本文のリンクはそちら）
-- API は POST だけ（RFC 8058 のワンクリックと確認のページのボタン、ログイン不要）。JSON を返す（`{ ok: true }`、トークンの誤りは 400 `{ ok: false, error: "invalid_token" }`）。HTML も GET も無い。止める行: user:<id> → message_preferences（種類 × 経路、source one_click）、addr:<hash> → message_suppressions（reason one_click、scope = 種類）。何度届いても同じ。トークンの誤りは 400
+- 止めるのは POST だけ（RFC 8058 のワンクリックと確認のページのボタン、ログイン不要）。JSON を返す（`{ ok: true }`、トークンの誤りは 400 `{ ok: false, error: "invalid_token" }`）。HTML は返さない（GET は下の 303 だけ）。止める行: user:<id> → message_preferences（種類 × 経路、source one_click）、addr:<hash> → message_suppressions（reason one_click、scope = 種類）。何度届いても同じ。トークンの誤りは 400
 - 停止を連絡・回に結ぶ: どちらの行にも `source_message_key`・`source_dispatch_id`（トークンの mk / d）を書く。好みのページからの停止・前のトークン・バウンスなどの停止は null（集計の「結び付き無し」）。同じ行が既にあれば書き換えない（最初の停止の出どころが残る）。`source_dispatch_id` は FK を持たない（回は保持の掃除で消えるが、停止の行は残す）
 - 確認のページ `/unsubscribe`（`src/app/(user)/(public)/unsubscribe/`、`page.tsx` の 1 行スイッチ → `_screen/UnsubscribeScreen.tsx` + `_screen/loader.ts`、access public、門の外で常に開く D90）: loader がトークンを確かめ（`describeUnsubscribeToken` = 止める種類と経路の表示名、書き込みなし）、入れ物 `components/Unsubscribe` が確認（部品 `UnsubscribeConfirm`）→ hook `useUnsubscribe(token)` の `submit`（client `postUnsubscribe` = API の POST）→ 結果（部品 `UnsubscribeResult`: 止めた + 通知の設定への案内（門で閉じていれば棚の Link が描かない）/ リンクが正しくない）。見た目は fork が `_components/` の Screen で差し替える
-- 古い `GET /api/messaging/unsubscribe?t=…` のリンクを新しいページへ移す口は作らない（D42。引数の名前も `t` から `token` に変わった）
+- `GET /api/messaging/unsubscribe?token=…`（List-Unsubscribe のヘッダの URL を人が開いた時、One-Click に対応しないメールソフト）: 止めずに同じトークンのまま確認のページ `/unsubscribe?token=…` へ 303（`unsubscribePageUrlForToken`、起点は `getAppBaseUrl()`）。トークンは確かめない（誤りはページが見せる）。止めるのは POST だけ
+- 古い `GET /api/messaging/unsubscribe?t=…` のリンクを新しいページへ移す口は作らない（GET は `?t=` を運ばない）（D42。引数の名前も `t` から `token` に変わった）
 - 鍵 MESSAGING_UNSUBSCRIBE_SECRET は pnpm ops setup env が乱数で作る（既にある env ファイルにも足りなければ足す）。変えると送ったメールの停止のリンクは無効になる
 
 ---
@@ -354,9 +355,9 @@ D18・D32。`createMeRoute`（本人に束ねる。機能の門は持たない =
   - `components/common/InboxItemRow`（1 行。押すと `onOpen(item)`）・`InboxItemDetail`（1 件の中身。題は包む Modal が持つ）・`InboxUnreadMark`（未読の点）
   - 入れ物 `components/InboxList`（`unreadOnly?`・`limit?`・`emptyText?`）と `components/InboxUnreadModal`
 - 一覧の流れ: hook `useInboxList(options)` → `{ query, unreadCount, opened, open, close, markAll, isMarkingAll }`（開く → 既読 → `updateItems`、全部既読 → `updateItems` + 知らせ）。入れ物 `InboxList` はこれと部品を並べるだけ
-- 未読のモーダル: 入れ物 `InboxUnreadModal`（部品を並べるだけ）+ 流れの hook `useInboxUnreadModal({ enabled?, paths? })`（config・住所 `isInboxModalPath`（末尾 `*` で前方一致）・ログイン・確かめた印（sessionStorage）・古い順・見せたら既読・`next` / `skip`（全部既読）/ `close`）。上流の枠には置かない: 使う fork は自分の枠（`UserLayout.replace`）に `<InboxUnreadModal />` を置く。`config.ts` の `inbox.showUnreadModal`（既定 false）= 置いた部品が出るか、`inbox.unreadModalPaths`（既定 `["/"]`）、上書きは `src/config/features/messaging.config.ts`
+- 未読のモーダル: 入れ物 `InboxUnreadModal`（部品を並べるだけ）+ 流れの hook `useInboxUnreadModal({ enabled?, paths? })`（config・住所 `isInboxModalPath`（末尾 `*` で前方一致）・ログイン・確かめた印（sessionStorage）・古い順・見せたら既読・`next` / `skip`（全部既読）/ `close`）。上流の利用者の枠（`src/app/(user)/_layout/UserLayout.tsx`）が外枠の末尾に置く（fork の `UserLayout.replace` は既定の `UserLayout` を描けば付く。もう 1 つ置くと 2 重）。お知らせの機能（門 `messagingInbox`）が閉なら hook は何もしない（取りに行かない、`enabled` を渡しても）。`config.ts` の `inbox.showUnreadModal`（既定 true）= 門が開の間に出すか、`inbox.unreadModalPaths`（既定 `["/"]`）、上書きは `src/config/features/messaging.config.ts`
 - ページ `/messages`（`src/app/(user)/(protected)/messages/`）: `page.tsx` の 1 行スイッチ → `_screen/MessagesScreen.tsx`（題「お知らせ」+ `InboxList`）+ `_screen/loader.ts`（access authenticated、閉なら notFound）。初めの一覧もサーバーでは取らない（入れ物が hook で取る）
-- 門: 規則 `messagingInbox`（`src/featureGate/rules/messagingInbox.ts`、住所 `/messages`、既定 閉）。API と表は常に開（domains は持たない）。開ける fork は `src/config/featureGate/switches.config.ts`
+- 門: 規則 `messagingInbox`（`src/featureGate/rules/messagingInbox.ts`、住所 `/messages`、既定 閉）。API と表は常に開（domains は持たない）。閉の間は枠の未読のモーダルも出ない。開ける fork は `src/config/featureGate/switches.config.ts`
 
 ---
 
@@ -407,12 +408,14 @@ D39・D42。service: `services/server/admin/operations.ts`（`messagingService.a
   - `mode`: `{ type: "new" }`（回の一覧の「新しく送る」）/ `{ type: "sameAs", dispatch }`（回の詳細の「同じ内容で送る」。文面・カテゴリー・宛先の形を写す。本文を残さない回は件名・題だけで本文は空、テンプレートの回はそのテンプレートを今の公開版で呼び出す）/ `{ type: "bulk", target, recordIds, recordNoun, defaults?, defaultCategory?, source? }`（管理一覧の一括操作、`bulkMessageAction` が描く）
   - new・sameAs の口は門 `messagingBroadcast` が開の時だけ（置き場の入れ物 `AdminDispatchList` / `AdminDispatchDetail` が出し分ける）。bulk は門の外
 - 流れ: テンプレートを呼び出す（門 `messagingTemplates` が開で公開中の物がある時だけ）→ 今の公開版の文言が書く欄に写る → 直す → 宛先（全員・ロール・宛先の集め方・選んだ利用者 / bulk は選んだ記録）→ カテゴリー（宛先の種類で選べる物、D80）→ 経路の絞り（カテゴリーの経路の中、既定は全部オン）→ 文言の無い経路は空欄で見せて送る前に止める（サーバーの 400 と同じ線）→ 送る時刻（今 / 予約。予約の粒度の注記。bulk は予約なし）→ プレビュー・自分にテスト送信 → 確認へ（見込み = 宛先数、送る時に数え直す。bulk は選んだ記録の数）→ 送る → 結果（状態・回へのリンク・bulk は afterSend の成否）
-- 部品（props だけ、`components/common/`）: `SendTemplatePicker`（選んで呼び出す・呼び出し中の名前と版）・`SendContentFields`（その場で書く件名 / 題と本文、テンプレートは経路の欄 `TemplateChannelFields`、文言なしの印、変数の値）・`SendAudiencePicker`（`kind: "select"` の宛先の選び / `kind: "bulk"` の選んだ記録の数）・`SendCategoryChannels`（カテゴリーと経路の切り替え）・`SendSchedule`（今 / 予約・注記・誤り）・`SendConfirmView` / `SendResultView`（確認と結果）・`MessagePreview`
-- hook `useMessageSendModal({ mode, onSent? })`: 開閉・段（edit → confirm → done）・中身（`draft`: その場で書く / 呼び出したテンプレートの欄の写し）・宛先・カテゴリー・経路・予約・プレビュー・テスト送信・見込み → 確認・送る（new / sameAs = `POST /send`、bulk = `POST /bulk-send`、プレビューとテストも bulk は `/bulk-send/preview`・`/bulk-send/test`）・二重送信を防ぐ鍵（開くたびに 1 つ、送った後に作り直す）・`dirty`（`@/lib/unsavedGuard` でページの移動を確かめ、`closeConfirm` を Modal へ）。まだ触っていない欄の初めの値（sameAs の写し・bulk の既定）は state に入れず mode と選択肢から導く。選択肢は開いている間だけ取る（new / sameAs = `useAdminSendOptions`、bulk = `useAdminBulkSendOptions`）。純粋な関数 `scheduleErrorOf` / `templateVarsForInput` / `isBlankChannel` / `draftFromTemplate` / `initialDraftOf` / `initialAudienceOf`
+- 部品（props だけ、`components/common/`）: `SendTemplatePicker`（選んで呼び出す・呼び出し中の名前と版）・`SendContentFields`（その場で書く件名 / 題と本文、テンプレートは経路の欄 `TemplateChannelFields`、文言なしの印、変数の値）・`SendAudiencePicker`（`kind: "select"` の宛先の選び / `kind: "bulk"` の選んだ記録の数）・`SendCategoryChannels`（カテゴリーと経路の切り替え）・`SendLegalNotice`（法の義務の告知はメールを経路に含める注意、D83。いつも出し、メールがオフなら警告の色。送るのは止めない）・`SendSchedule`（今 / 予約・注記・誤り）・`SendConfirmView` / `SendResultView`（確認と結果）・`MessagePreview`
+- hook `useMessageSendModal({ mode, onSent? })`: 開閉・段（edit → confirm → done）・中身（`draft`: その場で書く / 呼び出したテンプレートの欄の写し）・宛先・カテゴリー・経路・予約・プレビュー・テスト送信・見込み → 確認・送る（new / sameAs = `POST /send`、bulk = `POST /bulk-send`、プレビューとテストも bulk は `/bulk-send/preview`・`/bulk-send/test`）・二重送信を防ぐ鍵（開くたびに 1 つ、送った後に作り直す）・`dirty`（`@/lib/unsavedGuard` でページの移動を確かめ、`closeConfirm` を Modal へ）。まだ触っていない欄の初めの値（sameAs の写し・bulk の既定）は state に入れず mode と選択肢から導く。選択肢は開いている間だけ取る（new / sameAs = `useAdminSendOptions`、bulk = `useAdminBulkSendOptions`）。`sameAsNote`（sameAs でテンプレートが今は公開中でない時の知らせ。書く段の上に出す）。純粋な関数 `scheduleErrorOf` / `templateVarsForInput` / `isBlankChannel` / `draftFromTemplate` / `initialDraftOf` / `initialAudienceOf` / `sameAsNoteOf`
+- sameAs の写し: 宛先 = 回の形（全員・ロール・集め方はそのまま、選んだ利用者の回は `audienceUserIds` の同じ利用者、無ければ選び直し）/ 文言 = テンプレートの回は今の公開版で呼び出し、直して送った回（`templateEdited`）は直した文言を写す（送る口は今の公開版だけを受ける）。テンプレートが公開中でなければその場で書く形へ写し（メール・お知らせの欄に入る分）、`sameAsNote` で知らせる
+- 経路の表示名: 送る・一括送信とも選択肢の経路の label（受け口の label。inApp = お知らせ）。選択肢を持たない所（回の絞り・配達の行・文言の上書きの欄）は `constants/channelLabels.ts` の `MESSAGE_CHANNEL_LABELS`（受け口の label と同じ値、テストで照合）
 
 ### `/api/admin/messaging/bulk-send`（一括送信）
 
-- `GET`: 選択肢 `{ categories, templates }`（categories = 一覧の一括 bulk で送れる種別のカテゴリー、`adhoc` = その場で書く連絡に使える / templates = 門 `messagingTemplates` が開の時だけ公開中のテンプレート、閉なら空）
+- `GET`: 選択肢 `{ channels, categories, templates }`（channels = 送る画面の選択肢と同じ経路 `{ key, label, adhoc }`、表示名は経路の受け口の label / categories = 一覧の一括 bulk で送れる種別のカテゴリー、`adhoc` = その場で書く連絡に使える / templates = 門 `messagingTemplates` が開の時だけ公開中のテンプレート、閉なら空）
 
 - `POST`: 宛先は `{ userIds }` か `{ target, recordIds }`（1 回 10,000 人まで）、中身は送る画面と同じ `message`（テンプレート `{ type: "template", templateId, version, content, vars }` か その場で書く `{ type: "adhoc", email?, inApp? }`）・`category`（必須、bulk で送れる種別）・`channels?`（カテゴリーの経路の中の絞り、文言の無い経路は 400）・`idempotencyKey?`（8〜128 文字）・`source?`（既定 `<target>.bulk`、userIds なら `messaging.adminBulk`）・`reason?`・`isTest?`。予約は無い（`scheduledAt` は 400）。知らない鍵は 400。検査は送る画面と同じ部品（`admin/send.ts`）
 - `POST /preview`・`POST /test`: 送る画面のプレビュー・自分へのテスト送信と同じ（カテゴリーは bulk で送れる物、テストの送り元 `messaging.adminBulk.test`）。門 `messagingBroadcast` には入れない（一括送信と同じく管理一覧の一括操作から使う）
@@ -423,7 +426,7 @@ D39・D42。service: `services/server/admin/operations.ts`（`messagingService.a
 ### 回の読む口（D37。汎用 CRUD の search に乗せない）
 
 - `GET /api/admin/messaging/dispatches`: 条件 `from`・`to`（作った時刻）・`messageKey`・`kind`・`channel`・`status`・`cursor`・`limit`（既定 50、最大 100）→ `{ items: AdminDispatchSummary[], nextCursor }`（新しい順、keyset）
-- `GET /api/admin/messaging/dispatches/[id]` → `AdminDispatchDetail`
+- `GET /api/admin/messaging/dispatches/[id]` → `AdminDispatchDetail`（「同じ内容で送る」が写す `templateEdited`・`templateContent`（直して送った回の文言、ほかは null）・`audienceUserIds`（選んだ利用者に送った回の利用者 id。回が宛先の一覧を持てばそこから、数だけの回は配達の行から。10,000 人を超える回・ほかの宛先の形は null）を含む）
 - `GET /api/admin/messaging/dispatches/[id]/deliveries`: 条件 `status`・`channel`・`cursor`・`limit` → `{ items: AdminDeliveryRow[], nextCursor }`（古い順）
 - 返す項目は `services/server/admin/dispatchDto.ts` 1 か所: 鍵・種別・種類・送り元・状態・経路・件名 / 題（headings）・数・送った人・時刻・テストかは常に、回の本文（rendered）と vars は記録の段が vars / full のとき、配達の vars は vars / full、配達の本文は full のときだけ、宛先は出す、provider の生の値（provider_message_id・事件の payload）と last_error の文は出さない（状態と reason の符号、失敗は last_error の符号の部分 `errorCode` で見る。文は `constants/deliveryErrors.ts`、画面の配達の行が「失敗の理由」に出す。例 `unsubscribe_key_missing` = 配信停止の鍵の env が無い）。前の送る口の回（message_key が null）は件名・題・本文を前の列から
 
@@ -458,7 +461,7 @@ export const bulkAction = bulkMessageAction(
 
 ### 送った回の管理画面（`/admin/messaging`、門 `messagingDispatches`、既定 開）
 
-- `/admin/messaging`: 入れ物 `AdminDispatchList`（`initialFilters?`・`limit?`）= 絞り込み（期間・定義の鍵・種別・経路・状態。入力と「絞り込む」での確定は hook `useAdminDispatchFilters(initialFilters)`）+ 回の行（`common/DispatchRow`）の無限スクロール（カーソル）
+- `/admin/messaging`: 入れ物 `AdminDispatchList`（`initialFilters?`・`limit?`）= 絞り込み（期間・定義の鍵・種別（7 つ、`constants/kindLabels.ts` の順と表示名）・経路・状態。入力と「絞り込む」での確定は hook `useAdminDispatchFilters(initialFilters)`）+ 回の行（`common/DispatchRow`）の無限スクロール（カーソル）
 - `/admin/messaging/[id]`: 入れ物 `AdminDispatchDetail`（`dispatchId`）= 回の中身（状態・件名 / 題・経路ごとの数・送った人・時刻・本文は記録の段しだい）+ 「続きを送る」（状態 processing の回だけ、ConfirmPopover）+ 配達（状態・経路で絞る、カーソル、`common/DeliveryRow`）。流れ（配達の絞り・`includeUnknown`・取り消す / 取り下げる / 再送 / 続きを送る と知らせ）は hook `useAdminDispatchDetail(dispatchId, { limit?, observerOptions? })`
 - loader は認可だけ（`roleCategories: ["admin"]`）。データは hook（`useAdminDispatches`・`useAdminDispatchFilters`・`useAdminDispatchDetail`（中で `useAdminDispatch`・`useAdminDispatchDeliveries`・`useContinueDispatch` と操作の hook））
 - 管理画面のページは 4 つ: 回の一覧 `/admin/messaging`・回の詳細 `/[id]`・テンプレートの一覧 `/templates`・文言の上書きの一覧 `/overrides`（作る・直す・送るはモーダル、D87）
@@ -534,6 +537,64 @@ D47。送った後の事件を fork のコードが受ける口（events = outbo
 - 集計の注意: 前の送る口で送ったお知らせは前の回の行（`message_key` null）も残るので、写した回と同じお知らせが 2 つの回に出る。analytics は `source` `legacy.notification` の回を受け取り箱の既読の数だけに使い、送信・到達の数には入れない
 
 ---
+
+## 運用で間違えやすい線（D77）
+
+仕組みが線を引いた所。どれも「できない」ではなく「別の書き方で表す」。定義の側の書き方（種類が種別と経路を持つ・付け替えない・粒）は src/lib/messaging/README.md の同じ名前の節。
+
+### 経路はカテゴリー（種類）が決める
+
+- 設計の意図: 配信停止の単位は種類 × 経路（D35）。経路が回ごと・連絡ごとに変わると、利用者が切ったマスと実際に届く経路がずれ、好みのページの表が嘘になる。だから経路は種類 1 か所が持ち、属する連絡は全部その経路で届く（D86）
+- どう書くか: 経路を変えたい = 種類の経路を変える（上流の種類なら `categories/<名前>.override.ts` の `channels`、functional・security は email を外せない `emailFixed`）。1 本の連絡だけ別の経路で届けたい = 別の種類を足し、その連絡をそちらに属させる
+
+```ts
+// src/features/<domain>/categories/itemSoldInApp.ts(fork、お知らせだけで届けたい「出品した物が売れた時」)
+import type { MessageCategory } from "@/lib/messaging";
+
+export const category: MessageCategory = {
+  key: "itemSoldInApp",
+  label: "出品した物が売れた時(お知らせ)",
+  kind: "activity",
+  channels: ["inApp"],
+};
+```
+
+### その回は経路を絞るだけ
+
+- 設計の意図: コードから自動で送る連絡は経路を選ばない（`channels` を渡さない）。管理者が手で送る時だけ、種類の経路の中で絞れる（足せない、外は 400）。回にはその回に使った経路が残る
+- どう書くか: 送る口の `channels?` は管理の送信（`/send`・`/bulk-send`）と送るモーダルの経路のスイッチだけ。経路の組ごとに送り分けたいなら、組ごとに種類を作る（例 `campaignMail` = email だけ、`campaign` = email + inApp）
+
+### 種別とカテゴリーは付け替えず、止めて足す
+
+- 設計の意図: 種別（7 つ）は止められるか・好み・住所の停止・記録の既定の性質を決め（`MESSAGE_KIND_TRAITS`）、種類は停止の単位と集計の軸。上書きで付け替えると、利用者が止めた行・集計の物差し・上流の検査（required・emailFixed）が知らないうちに変わる。だから上書きは `category` を変えられず、種類の上書きは `key`・`kind` を変えられない（D74）
+- どう書くか: 上流の連絡を別の種類（別の種別）で送りたい = 上流の連絡を `messages/<名前>.override.ts` の `enabled: false` で止め、自分のドメインに自分の種類（`categories/<名前>.ts`）と自分の連絡（`messages/<名前>.ts`、`pnpm generate message`）を足し、送り手からそれを呼ぶ
+
+```ts
+// src/features/core/wallet/messages/expiredNotice.override.ts(fork: 上流の連絡を止める。上流の functional は止められない)
+import type { MessageOverride } from "@/lib/messaging";
+
+export const messageOverride = { enabled: false } satisfies MessageOverride;
+```
+
+### 機能の連絡（functional）は上書きで止められない
+
+- 設計の意図: functional は機能に組み込まれた連絡（メールアドレスの確認・パスワードの再設定など）。止めると機能が壊れる（届かない確認のリンクで登録が終わらない）。だから種別の性質 `upstreamDisable` が false で、上書きの `enabled: false`・文言の上書き（`adminTextOverride`）・間引き・email を外すことは検査で止まる（D68）
+- どう書くか: 文面を変えたい = `messages/views/<名前>.replace.tsx`（メールの描き方）か上書きの文言の欄（`content`、functional は管理画面の上書きは不可だが fork のファイルの上書きは可）。流れごと替えたい = 送り手（auth など）の側の口を替える（その時は上流の連絡は呼ばれない）
+
+### 種別まるごとの停止はデータだけ
+
+- 設計の意図: 種別まるごとの行（`message_preferences` の `kind` X、`'*'` `'*'`）は fork が後から足す種類にも当たる広い停止。上流の既定の画面はスイッチを出さない（どの種別を利用者に見せるかは fork の判断、D62）が、送る口・受け取り箱・好みの見え方は同じ判定でこの行を見る（D71）。会員登録で宣伝に同意しなかった人は marketing の種別まるごとの行（source `signup`）
+- どう書くか: 見せたい fork は hook `useMessagePreferences` の `setKind(kind, stop)` と `preferences.kinds` で自分の部品を置く。サーバーから書くなら `messagingService.setMessagePreference(userId, { kind, optedOut }, { source })`
+
+### グループは見出しだけ
+
+- 設計の意図: グループ（`categoryGroups/`）は好みのページで種類を束ねる見出し。止める単位ではない（D82）。グループで止められると、後から種類を足した時に止めた人に届くかが決まらない
+- どう書くか: 種類の上書き・自分の種類で `group` を付ける（同じ種別の種類だけ）。まとめて止めさせたいなら、まとめる物を 1 つの種類にする（粒の線は src/lib/messaging/README.md）
+
+### 法の義務の告知はメールを経路に含める（D83）
+
+- 設計の意図: 届かなかった人の一覧は専用の口を作らず、回の配達を状態で絞って出す。全員・ロール宛てのお知らせ（inApp）は共有の 1 行で配達の行を持たないので、誰に届かなかったかを数えられない
+- どう書くか: 法の義務で必ず届ける告知（規約の変更など）は email を含む種類で送る（送るモーダルも経路の下に注意を出す、部品 `SendLegalNotice`）。届かなかった人は回の配達 `GET /api/admin/messaging/dispatches/[id]/deliveries?status=failed`（`bounced`・`suppressed`・`unknown` も）で取り、行の `reason`・`errorCode` で理由を見る
 
 ## 連絡を足すとき
 
