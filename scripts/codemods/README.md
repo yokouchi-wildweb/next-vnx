@@ -6,12 +6,26 @@
 |---|---|
 | `fork-name-markers.mjs` | 受け口のファイル名から fork の名前の印を外す(共有の棚の印の移行。下) |
 | `feature-gate-relocate.mjs` | 門番の規則・常時実行の例外を src/featureGate/ へ移し、旧い置き場の import を直す(下) |
+| `guarded-router.mjs` | next/navigation の `useRouter` を守り付きの router(`@/lib/unsavedGuard`、棚は `useShelfRouter`)へ移す(下) |
 | `frame-declarations.mjs` | 枠の部位の出し入れ(Hide*・fill・枠の設定の 4 つ)を枠の宣言 `frame.ts` へ移す(共有の棚の枠の宣言の移行。下) |
 | `feature-gate-s3.mjs` | 門番の区切り gate-s3: 依存の検査の違反のうち今開いている機能を `required/` に書き出し、cron の route.ts の import を `@/wiring/cronRoute` へ(下) |
+| `admin-header.mjs` | 管理のヘッダーの題・クーポンのタブを AdminPage の props へ移し、ほかの差し込み(portal など)を止める一覧に出す(下) |
 | `crud-entry-split.mjs` | ボタンの import を `@/lib/crud/components` へ振り分ける |
 | `domain-display-buttons.mjs` | ボタンの `domain="<名前>"` を表示用の写し `domain={<名前>Display}` へ置き換える |
 | `domain-json-client-display.mjs` | client のコードの domain.json の import を写し `entities/display.ts` の `domainDisplay` へ置き換える |
 | `wiring-domains-split.mjs` | `@/wiring/domains` の import を `@/wiring/domainRegistry` と `@/wiring/adminScreenParts` へ振り分ける |
+
+1 つの道具 = 1 つの変更の持ち分。道具はほかの道具を呼ばない(順番は下の「共有の棚の道具の順番」と notice の手順が示す)。
+
+## 共有の棚の道具の順番(計画書 01〜03)
+
+notice の区切りごとに、その区切りの道具を取り込みの後に走らせる(前の区切りの道具を先に。写しでの数え方も同じ順):
+
+1. `fork-name-markers.mjs` — 印の移行の区切り
+2. `frame-declarations.mjs` — 枠の宣言の区切り
+3. `admin-header.mjs` — 管理ヘッダーの帯の区切り(題・クーポンのタブを機械で移す。止めた物は期限 portal)
+4. `admin-header.mjs` — portal の区切り(もう一度走らせる。止めた物は期限 今 = 直すまで型の検査が落ちる)
+5. `guarded-router.mjs` — 未保存の守りの区切り(useRouter の import 元。admin-header とは触る所が違うので 3・4 との前後は問わない)
 
 ## 門番の区切り gate-s3(feature-gate-s3.mjs)
 
@@ -115,6 +129,8 @@ node scripts/codemods/frame-declarations.mjs --apply      # frame.ts を書き�
 - 消えた API の読み手: `useBottomNavItems().enabled`・`useHeaderData().enabled` / `navEnabled`・枠の設定の 4 つの import(出し入れは宣言に任せ、読み手を消す)
 - 読めない(旧い形の)`frame.ts`: そのファイルへ足す分は書かず、そのタグも残す
 
+部品の中で止めた物(Screen でない部品・ルートの外の `Hide*` と `fill`、`immersive`)は、その部品を描くルートを止める理由に名指す(src のファイルの import を逆にたどり、ルートの page.tsx / layout.tsx / Screen で止まる。`描くルート: <ルート>/frame.ts の page:`)。たどれなければ「描くルートが見つからない」と出す。
+
 差し替えた枠の部品(ヘッダー・フッター・ボトムナビなどを fork が自分の部品にした物)は、外側の要素に `data-slot="<部位>"`(`header` / `header-nav` / `footer` / `bottom-nav`、管理の枠は `admin-header` / `admin-sidebar` / `admin-footer`)を付ければ隠す宣言に従う(部位の名前: `src/app/_layout/frame/parts.mjs`)。
 
 ### fork の手順
@@ -128,3 +144,68 @@ node scripts/codemods/frame-declarations.mjs --apply      # frame.ts を書き�
 7. 差し替えた枠の部品に `data-slot` を付ける(上)。`pnpm ownership:check`(親のルートの隣に `frame.default.ts` を足す・親の既定を書き換えるのは default-add / default-edit。fork は `frame.ts` に書く)
 
 確かめ(使い捨ての写し、2026-11-04): boardgame-site `Hide*` 15 → 変更 12・止め 3(`_layout` の部品)+ 消えた API の読み手 3、oripa-do `Hide*` 40 → 変更 16・止め 24(`src/features`・`src/components`・`_components` の部品)+ `AdminPage fill` 8 → 変更 8 + `HEADER_NAV_ENABLED` の sp → `(user)/frame.ts` + 読み手 1、next-vnx `Hide*` 1 → 変更 1 + `HEADER_ENABLED = false` → `(user)/frame.ts`、88-base `UserPage immersive` 1 → 止め。`--apply` の後、fork のファイルで旧い部品を import するのは止めた物だけ、書いた `frame.ts` は生成器の検査で問題 0。
+
+## 守り付きの router へ移す(guarded-router.mjs)
+
+移動は未保存の編集の守り付きの router を使う(`import { useRouter } from "@/lib/unsavedGuard"`、next/navigation と同じ名前・同じ形。仕組み: `src/lib/unsavedGuard/README.md`)。lint `import-boundaries/router-via-guard` が next/navigation の `useRouter` を止める(上流 error・fork warn、例外は守りの lib の中だけ)。
+
+```sh
+node scripts/codemods/guarded-router.mjs            # dry-run(既定): 書き換えるファイルの一覧
+node scripts/codemods/guarded-router.mjs --apply    # 書き換える
+#   --json  機械向けの出力
+```
+
+- `import { useRouter } from "next/navigation"` から `useRouter` だけを外して `import { useRouter } from "@/lib/unsavedGuard"` を足す(ほかの名前は next/navigation に残す、別名も保つ)。呼び出しの書き方は変えない
+- 棚(`src/components`)は lib を読まない(D50)ので、棚の Navigation の口の `useShelfRouter` を同じ名前で読む(`import { useShelfRouter as useRouter } from "@/components/Navigation/NavigationPort"`)
+- 触らない: 守りの lib の中・テスト・型だけの import。何度当てても同じ
+
+### fork の手順
+
+1. 上流のこの版(守りの lib の版)を `/flux` で取り込む(上流のファイルは取り込みで移る)
+2. dry-run → `--apply` で fork のファイルを移す
+3. `pnpm typecheck` → `pnpm lint`(`router-via-guard` の残りが 0)
+4. 編集画面を AppForm で組んでいなければ、その画面で `useUnsavedGuard(isDirty)` を呼ぶ(AppForm は既定で守る。切るなら `guardUnsaved={false}`)。自作の守り(beforeunload・popstate の自前の処理)は外す
+
+## 管理ヘッダーへ移す(admin-header.mjs)
+
+管理のページのヘッダーの中身は、ページが `<AdminPage title="…" center={…} actions={…}>` の props で渡す(外から差し込む仕組みは消えた。D134・D135。形: `src/app/admin/_layout/README.md`)。この道具は機械で決まる物だけを書き換え、ほかは止める一覧に出す。
+
+```sh
+node scripts/codemods/admin-header.mjs              # dry-run(既定): 変更の一覧と止めた物の一覧
+node scripts/codemods/admin-header.mjs --apply      # 書き換える
+#   --base <rev>      台帳の版(既定 = 自分の台帳 .notices/applied/<fork_id>.md の最後の upstream:<sha>)
+#   --upstream <rev>  取り込んだ上流の版(既定 = HEAD と upstream/main の merge-base = 取り込んだ最後の上流の commit)
+#   --json            機械向けの出力 { base, upstream, checkpoint, mode, changes: [{ path, line, kind, detail }], stops: [{ path, line, kind, target, due, detail }], notes }
+```
+
+- 触るのは fork が足したファイルだけ = 台帳の版にも取り込んだ上流の版にも無いファイル(上流の物は取り込みで移る)。台帳の版だけだと、台帳の後に上流が足したファイル(帯の区切りの `AdminHeader.tsx` など)を fork の物と取り違える。取り込んだ上流の版が分からない(`upstream/main` が無く `--upstream` も無い)ときは台帳の版だけで決め、`notes` に出す。テスト・守りの lib の中は見ない
+- 区切りは取り込んだ後のツリーで決める(台帳は fork のファイルを決めるだけ): `src/app/admin/_layout/AdminPageTitle.tsx` が無い = 帯の版をまだ取り込んでいない(exit 2)/ 互換の `AdminHeaderPortal.tsx` が残っている = 帯の区切り(止めた物の `due` は `portal`)/ 消えた = portal の区切り(`due` は `now`)。`ItemNavigator` の消えた props(`usePortal` / `slot` / `onBeforeNavigate`)は帯の区切りで消えたので、どちらの区切りでも `due: now`
+
+機械で書き換える(どちらの区切りでも):
+
+| 旧い形 | 移し方 |
+|---|---|
+| AdminPage の最初の子(か、最初の子の `<Stack>` の最初の子)の `<PageTitle>`(`placement` 無し / `"header"`、ほかの props 無し、子は文字か `{式}` 1 つ)、AdminPage に title が無い | `<AdminPage title="…">`(式なら `title={式}`)、PageTitle と使われなくなった import を消す |
+| AdminPage の直接の子の `<CouponSectionTabs placement="header" />`(ほかの props 無し)、AdminPage に center が無い | `<AdminPage center={<CouponSectionTabs variant="header" />}>` |
+
+止める(書き換えず一覧に出す。種類は道具の `STOP_KINDS` の閉じた一覧、`target` = 移し先):
+
+| 種類 | 見つける物 | 移し先 |
+|---|---|---|
+| `portal-title` / `portal-center` / `portal-right` | `<AdminHeaderPortal slot="title" / "center" / "right">`(式の slot は center) | AdminPage の `title` / `center` / `actions`。`src/features` の部品の中から差していたら、その部分を部品の外へ出して route の Screen が組む |
+| `page-title-in-body` | 機械で移せない PageTitle(`placement="page"`・最初の子でない・ほかの props・子が部品・AdminPage に title がある・AdminPage の外) | ページの題なら AdminPage の `title`、本文の見出しなら `SecTitle` など |
+| `coupon-tabs-placement` | 機械で移せない `CouponSectionTabs placement`(AdminPage に center がある・ほかの props・直接の子でない) | `center={<CouponSectionTabs variant="header" />}` |
+| `item-navigator` | `useItemNavigator(…)`、`ItemNavigator` の `usePortal` / `slot` / `onBeforeNavigate` | `actions={<AdminEditItemNavigator domain={domainDisplay} current={record} />}`、または `ItemNavigator` + `useDomainItemNavigation`(移るだけ)。domain.json の `generate` が true のドメインは `pnpm dc:generate <Domain>` が Edit*Form と編集の Screen を作り直す |
+| `admin-layout-header-prop` | `<AdminLayout header={…}>`、`_layout/HeaderSlots`・`_layout/Header`・`_layout/AdminHeaderContext` の import | `src/app/admin/_layout/AdminHeader.replace.tsx` + `AdminHeader.tsx` の 1 行を向ける |
+| `slot-id-css` | `admin-header-{title,center,right}-slot`・`ADMIN_HEADER_*_SLOT_ID`(CSS・スクリプト) | `[data-slot="admin-header-title" / "-center" / "-right"]` |
+| `own-unsaved-guard` | 自前の `beforeunload`、`use…Unsaved…Guard` の定義・守りの lib 以外からの import | `@/lib/unsavedGuard`(`useUnsavedGuard(isDirty)`、AppForm は既定で守る) |
+| `page-without-admin-page` | AdminPage を描かない管理の Screen(`src/app/admin/**/_screen/**/<名前>Screen.tsx` か `_components/` の下、`src/lib/screens/checks.mjs` の `checkAdminPageScreen`) | AdminPage で包む。子の部品(`src/features`・`_components`)の中で描いていたら AdminPage を Screen へ上げる。転送だけの Screen は `return <AdminPage title="…" />`(上流の settings の入口と同じ)。ヘッダーを出さないページは隣の `frame.ts` で隠す |
+
+見つけ方はファイルごとの名前と import(別名は追う。fork の入口から読み直した物は見つからないことがある = typecheck が残りを知らせる)。
+
+### fork の手順
+
+1. 上流の帯の版を `/flux` で取り込む → dry-run(`due: portal` の一覧を見る。上流のリモートが `upstream` でなければ `--upstream <取り込んだ上流の rev>`)→ `--apply` → `pnpm typecheck` → `pnpm lint`
+2. 止めた物は portal の区切りまでに直す(帯の区切りでは互換がまだ動く)。`--json` の `stops` は /flux の手作業の一覧にそのまま貼れる
+3. 上流の portal の版を取り込む → もう一度走らせる(`due: now` = 直すまで型の検査が落ちる)→ 止めた物を直す → `pnpm typecheck` → `pnpm lint` → `pnpm routes:map`(AdminPage を描かない管理のページは地図でも止まる)
+4. useRouter の import 元は `guarded-router.mjs`(上の順番)
