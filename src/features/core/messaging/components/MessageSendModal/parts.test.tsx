@@ -1,6 +1,6 @@
 // 送るモーダルの部品(props だけ)の検査。jsdom の上で描く(押す操作のある部品)・文字で見る。
-// - SendTemplatePicker: 選んで「呼び出す」/ 呼び出し中は名前・版と「やめて…」
-// - SendContentFields: その場で書く欄・テンプレートの欄の部品・文言なしの印・変数の欄
+// - SendTemplatePicker: 「テンプレートから読み込む」の小窓で選ぶ / 読み込み中は名前・版・別の読み込み・「テンプレートを外す」
+// - SendContentFields: その場で書く時もテンプレートの時も経路の欄の部品・文言なしの印・変数の欄(テンプレートの時だけ)
 // - SendAudiencePicker: bulk は選んだ記録の数だけ / select は種類の選び
 // - SendCategoryChannels: カテゴリーが無い文言・経路の切り替え・文言なしの印
 // - SendSchedule: 予約の時だけ時刻・注記・誤り
@@ -44,6 +44,21 @@ mock.module("@/components/Form/Button", {
     Button: (props: { children?: unknown; disabled?: boolean; onClick?: () => void }) =>
       createElement("button", { type: "button", disabled: props.disabled, onClick: props.onClick }, props.children as never),
     LinkButton: (props: { href: string; children?: unknown }) => createElement("a", { href: props.href }, props.children as never),
+  },
+});
+// テンプレートを選ぶ小窓は偽物: 引き金と、選択肢ごとに「読む:<名前>」のボタン(押すと onConfirm)
+let popoverProps: Record<string, unknown> | null = null;
+mock.module("@/components/Overlays/Popover", {
+  namedExports: {
+    SelectPopover: (props: { trigger: unknown; options: { value: string; label: string }[]; onConfirm: (v: string) => void }) => {
+      popoverProps = props as never;
+      return createElement(
+        "div",
+        null,
+        props.trigger as never,
+        ...props.options.map((o) => createElement("button", { key: o.value, type: "button", onClick: () => props.onConfirm(o.value) }, `読む:${o.label}`)),
+      );
+    },
   },
 });
 mock.module("@/features/core/user/components/common/UserAsyncMultiSelect", {
@@ -90,29 +105,36 @@ const render = async (element: ReturnType<typeof createElement>) => {
 const button = (container: HTMLElement, text: string) =>
   [...container.querySelectorAll("button")].find((b) => (b.textContent ?? "").includes(text)) as HTMLButtonElement | undefined;
 
-test("SendTemplatePicker: 選んで呼び出す / 呼び出し中は名前と版とやめる", async () => {
-  const called: string[] = [];
-  let cleared = 0;
+test("SendTemplatePicker: 「テンプレートから読み込む」の小窓で選ぶ / 読み込み中は名前と版・別の読み込み・外す", async () => {
+  const loaded: string[] = [];
+  let unloaded = 0;
   const view = await render(
     createElement(parts.SendTemplatePicker, {
       templates: [{ id: "t1", name: "春", currentVersion: 2 }],
-      called: null,
-      onCall: (id: string) => called.push(id),
-      onClear: () => (cleared += 1),
+      loaded: null,
+      onLoad: (id: string) => loaded.push(id),
+      onUnload: () => (unloaded += 1),
     }),
   );
-  assert.equal(button(view.container, "呼び出す")!.disabled, true, "選ぶまで押せない");
-  await act(async () => selects.at(-1)!.onChange("t1"));
-  await act(async () => button(view.container, "呼び出す")!.click());
-  assert.deepEqual(called, ["t1"]);
+  assert.ok(button(view.container, "テンプレートから読み込む"));
+  assert.equal(button(view.container, "呼び出す"), undefined, "呼び出すの段は無い");
+  assert.equal((popoverProps as { confirmLabel?: string }).confirmLabel, "読み込む");
+  await act(async () => button(view.container, "読む:春")!.click());
+  assert.deepEqual(loaded, ["t1"]);
   await view.unmount();
 
   const on = await render(
-    createElement(parts.SendTemplatePicker, { templates: [], called: { id: "t1", name: "春", version: 2 }, onCall: () => {}, onClear: () => (cleared += 1) }),
+    createElement(parts.SendTemplatePicker, {
+      templates: [{ id: "t1", name: "春", currentVersion: 2 }],
+      loaded: { id: "t1", name: "春", version: 2 },
+      onLoad: () => {},
+      onUnload: () => (unloaded += 1),
+    }),
   );
   assert.match(on.container.textContent ?? "", /春\(v2\)/);
-  await act(async () => button(on.container, "やめて")!.click());
-  assert.equal(cleared, 1);
+  assert.ok(button(on.container, "別のテンプレートを読み込む"));
+  await act(async () => button(on.container, "テンプレートを外す")!.click());
+  assert.equal(unloaded, 1);
   await on.unmount();
 });
 
@@ -123,14 +145,21 @@ test("SendContentFields: その場で書く欄 / テンプレートの欄 / 文�
       channels: [
         { key: "email", label: "メール", blank: false },
         { key: "inApp", label: "お知らせ", blank: true },
+        { key: "line", label: "LINE", blank: false },
+        { key: "fax", label: "fax", blank: false },
       ],
-      content: { email: { subject: "件", body: "本" }, inApp: { title: "", body: "" } },
+      content: { email: { subject: "件", paragraphs: ["本"] }, inApp: { title: "", body: "" }, line: { text: "文" }, fax: { number: "03" } },
       onChange: () => {},
+      variables: [{ key: "discount", label: "割引", type: "number", required: true }],
     }),
   );
-  assert.ok(adhoc.container.querySelector("#send-email-subject"));
-  assert.ok(adhoc.container.querySelector("#send-inApp-title"));
+  // その場で書く時も経路ごとに経路の欄の部品(メールの全部の欄・お知らせの画像・LINE・fork の JSON はその部品が描く)
+  assert.deepEqual(
+    [...adhoc.container.querySelectorAll("[data-template-fields]")].map((el) => el.getAttribute("data-template-fields")),
+    ["email", "inApp", "line", "fax"],
+  );
   assert.equal(adhoc.container.textContent?.match(/文言がありません/g)?.length, 1);
+  assert.equal(adhoc.container.querySelector("#send-var-discount"), null, "変数はテンプレートの時だけ");
   await adhoc.unmount();
 
   const tpl = await render(
@@ -234,9 +263,10 @@ test("SendConfirmView / SendResultView", async () => {
   assert.match(bulk.container.textContent ?? "", /選んだ 2 件の振込レビュー/);
   await bulk.unmount();
   const result = await render(
-    createElement(parts.SendResultView, { status: "queued", queuedCount: 0, dispatchHref: "/admin/messaging/d1", afterSend: { ok: false, error: "x" }, recordNoun: "振込レビュー" }),
+    createElement(parts.SendResultView, { status: "processing", queuedCount: 0, dispatchHref: "/admin/messaging/d1", afterSend: { ok: false, error: "x" }, recordNoun: "振込レビュー" }),
   );
   assert.match(result.container.textContent ?? "", /送信を受け付けました/);
+  assert.doesNotMatch(result.container.textContent ?? "", /queued/, "状態は表示名(鍵は出さない)");
   assert.match(result.container.textContent ?? "", /送った後の処理に失敗しました: x/);
   assert.ok(result.container.querySelector("a[href='/admin/messaging/d1']"));
   await result.unmount();

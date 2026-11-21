@@ -6,6 +6,7 @@
 // - sameAs: 文面・カテゴリー・宛先の形を写す / テンプレートの回は呼び出しの形 / 選んだ利用者の回は同じ利用者 /
 //   直して送った回は直した文言(今の公開版で)/ 公開中でないテンプレートはその場で書く形 + 知らせ
 // - 経路の表示名は送る・一括送信とも選択肢の label(お知らせ)
+// - その場で書く時も経路の欄の形(メールの全部の欄・お知らせの画像・LINE・fork の経路)。空の任意の欄は落とし、プレビュー・テスト・送るは同じ中身
 // - bulk: 選んだ記録が宛先、bulk-send の API と bulk のプレビュー・テスト、予約は無い、見込みは取らない
 // 実行: pnpm test src/features/core/messaging/hooks/sendModalHooks.test.tsx
 import { after, before, beforeEach, mock, test } from "node:test";
@@ -32,14 +33,15 @@ const template = {
   variables: [{ key: "discount", label: "割引", type: "number", required: true, source: "dispatch" }],
 };
 const categories = [
-  { key: "notice", label: "お知らせ", kind: "announcement", channels: ["email", "inApp"], audiences: ["all", "role", "audience"], adhoc: true },
-  { key: "operatorDirect", label: "運営から", kind: "direct", channels: ["email", "inApp"], audiences: ["users", "bulk"], adhoc: true },
-  { key: "campaign", label: "キャンペーン", kind: "marketing", channels: ["email", "inApp"], audiences: ["all", "users", "bulk"], adhoc: true },
+  { key: "notice", label: "お知らせ", kind: "announcement", channels: ["email", "inApp"], audiences: ["all", "role", "audience"] },
+  { key: "lineNotice", label: "LINE のお知らせ", kind: "announcement", channels: ["email", "inApp", "line", "fax"], audiences: ["role"] },
+  { key: "operatorDirect", label: "運営から", kind: "direct", channels: ["email", "inApp"], audiences: ["users", "bulk"] },
+  { key: "campaign", label: "キャンペーン", kind: "marketing", channels: ["email", "inApp"], audiences: ["all", "users", "bulk"] },
 ];
 const SEND_OPTIONS = {
   channels: [
-    { key: "email", label: "メール", adhoc: true },
-    { key: "inApp", label: "お知らせ", adhoc: true },
+    { key: "email", label: "メール" },
+    { key: "inApp", label: "お知らせ" },
   ],
   roles: [{ id: "user", label: "利用者" }],
   audiences: [],
@@ -144,7 +146,7 @@ test("純粋な関数", () => {
   assert.equal(hooks.scheduleErrorOf("at", new Date(now - 1000).toISOString(), 90, now), "予約の時刻は今より後にしてください");
   assert.match(hooks.scheduleErrorOf("at", new Date(now + 91 * 86_400_000).toISOString(), 90, now) ?? "", /90 日先まで/);
   assert.deepEqual(hooks.templateVarsForInput(template as never, { discount: "15" }), { discount: 15 });
-  const adhoc = hooks.initialDraftOf({ type: "bulk", target: "t", recordIds: ["r"], recordNoun: "記録", defaults: { inAppTitle: "題" } }, []);
+  const adhoc = hooks.initialDraftOf({ type: "bulk", target: "t", recordIds: ["r"], recordNoun: "記録", defaults: { content: { inApp: { title: "題" } } } }, []);
   assert.equal(hooks.isBlankChannel(adhoc, "email"), true);
   assert.equal(hooks.isBlankChannel({ ...adhoc, content: { ...adhoc.content, inApp: { title: "題", body: "本文" } } }, "inApp"), false);
   assert.deepEqual(hooks.initialAudienceOf({ type: "sameAs", dispatch: { audience: { type: "role", roles: ["user"] } } as never }), {
@@ -174,9 +176,13 @@ test("new: 呼び出し → 直す → カテゴリー → 経路の絞り → �
   assert.deepEqual(m().allowedCategories.map((c) => c.key), ["notice", "campaign"]);
   assert.equal(m().dirty, false);
 
-  await act(async () => m().callTemplate(TEMPLATE_ID));
+  await act(async () => m().loadTemplate(TEMPLATE_ID));
   assert.equal(m().draft.source, "template");
   assert.deepEqual(m().draft.content.email, { subject: "{{discount}} 割引", paragraphs: ["本文"] });
+  // 読み込み(D47): カテゴリーはテンプレートの物、経路はテンプレートに文がある物だけオン
+  assert.equal(m().category, "campaign");
+  assert.deepEqual(m().sendChannels, ["email"], "文の無い inApp はオフ");
+  assert.equal(m().pendingLoad, null, "手で直していなければ確かめない");
   assert.equal(m().dirty, true);
   assert.equal(guarded.at(-1), true);
   await act(async () => m().setCategory("campaign"));
@@ -201,7 +207,9 @@ test("new: 呼び出し → 直す → カテゴリー → 経路の絞り → �
   });
   const content = calls[0][1] as Record<string, unknown>;
   assert.deepEqual(content, {
-    message: { type: "template", templateId: TEMPLATE_ID, version: 3, content: { email: { subject: "{{discount}} 割引!", paragraphs: ["直した"] } }, vars: { discount: 20 } },
+    content: { email: { subject: "{{discount}} 割引!", paragraphs: ["直した"] } },
+    template: { templateId: TEMPLATE_ID, version: 3 },
+    vars: { discount: 20 },
     category: "campaign",
     channels: ["email"],
   });
@@ -261,8 +269,8 @@ test("sameAs: 文面・カテゴリー・宛先の形を写す。テンプレー
   await act(async () => m().setOpen(true));
   assert.equal(m().category, "notice");
   assert.deepEqual(m().audience.roles, ["user"]);
-  assert.deepEqual(m().draft.content.email, { subject: "元の件名", body: "" }, "本文を残さない回は件名だけ");
-  assert.match(m().contentError ?? "", /文言がありません/);
+  assert.deepEqual(m().draft.content.email, { subject: "元の件名", paragraphs: [] }, "本文を残さない回は件名だけ");
+  assert.equal(m().contentError, null, "件名・題があれば送れる(段落・本文は任意、経路の zod と同じ線)");
   await view.unmount();
 
   const fromTemplate = await mount(() =>
@@ -280,7 +288,7 @@ test("sameAs: 文面・カテゴリー・宛先の形を写す。テンプレー
     hooks.useMessageSendModal({
       mode: {
         type: "sameAs",
-        dispatch: { ...dispatch, category: "campaign", audience: { type: "recipients", count: 1 }, audienceUserIds: ["u9"], templateId: TEMPLATE_ID, templateVersion: 2, templateEdited: true, templateContent: editedContent } as never,
+        dispatch: { ...dispatch, category: "campaign", audience: { type: "recipients", count: 1 }, audienceUserIds: ["u9"], templateId: TEMPLATE_ID, templateVersion: 2, templateEdited: true, content: editedContent } as never,
       },
     }),
   );
@@ -294,17 +302,17 @@ test("sameAs: 文面・カテゴリー・宛先の形を写す。テンプレー
   // 公開中でないテンプレート: その場で書く形へ写し、知らせを出す
   const gone = await mount(() =>
     hooks.useMessageSendModal({
-      mode: { type: "sameAs", dispatch: { ...dispatch, templateId: "gone", templateVersion: 1, templateEdited: true, templateContent: { email: { subject: "件名X", paragraphs: ["段1", "段2"] } }, headings: {} } as never },
+      mode: { type: "sameAs", dispatch: { ...dispatch, templateId: "gone", templateVersion: 1, templateEdited: true, content: { email: { subject: "件名X", paragraphs: ["段1", "段2"] } }, headings: {} } as never },
     }),
   );
   await act(async () => gone.value().setOpen(true));
   assert.equal(gone.value().draft.source, "adhoc");
-  assert.deepEqual(gone.value().draft.content.email, { subject: "件名X", body: "段1\n\n段2" });
+  assert.deepEqual(gone.value().draft.content.email, { subject: "件名X", paragraphs: ["段1", "段2"] }, "欄の形のまま写す");
   assert.match(gone.value().sameAsNote ?? "", /写しました/);
   await gone.unmount();
 
   const nothing = await mount(() =>
-    hooks.useMessageSendModal({ mode: { type: "sameAs", dispatch: { ...dispatch, templateId: "gone", templateVersion: 1, templateEdited: false, templateContent: null, headings: {} } as never } }),
+    hooks.useMessageSendModal({ mode: { type: "sameAs", dispatch: { ...dispatch, templateId: "gone", templateVersion: 1, templateEdited: false, content: null, headings: {} } as never } }),
   );
   await act(async () => nothing.value().setOpen(true));
   assert.match(nothing.value().sameAsNote ?? "", /書き直してください/);
@@ -315,7 +323,7 @@ test("bulk: 選んだ記録が宛先、bulk の API、予約は無い、見込�
   const sentResults: unknown[] = [];
   const view = await mount(() =>
     hooks.useMessageSendModal({
-      mode: { type: "bulk", target: "bankTransferReview", recordIds: ["r1", "r2"], recordNoun: "振込レビュー", defaults: { inAppTitle: "題", inAppBody: "本文" } },
+      mode: { type: "bulk", target: "bankTransferReview", recordIds: ["r1", "r2"], recordNoun: "振込レビュー", defaults: { content: { inApp: { title: "題", body: "本文" } } } },
       onSent: (r) => sentResults.push(r),
     }),
   );
@@ -341,9 +349,90 @@ test("bulk: 選んだ記録が宛先、bulk の API、予約は無い、見込�
   assert.equal(calls[2][0], "bulk");
   assert.equal(input.target, "bankTransferReview");
   assert.deepEqual(input.recordIds, ["r1", "r2"]);
-  assert.deepEqual(input.message, { type: "adhoc", inApp: { title: "題", body: "本文" } });
+  // その場で書く欄は経路の欄の形で送る(T66 で欄を作り直す)
+  assert.deepEqual(input.content, { inApp: { title: "題", body: "本文" } });
+  assert.equal("template" in input, false);
   assert.equal(input.category, "operatorDirect");
   assert.equal("scheduledAt" in input, false);
   assert.equal(sentResults.length, 1);
   await view.unmount();
+});
+
+test("その場で書く: 経路の欄の形で全部の経路、空の任意の欄は落とし、プレビュー・テスト・送るは同じ中身", async () => {
+  const view = await mount(() => hooks.useMessageSendModal({ mode: NEW }));
+  const m = () => view.value();
+  await act(async () => m().setOpen(true));
+  await act(async () => m().setAudience({ type: "role", roles: ["user"] }));
+  await act(async () => m().setCategory("lineNotice"));
+  assert.deepEqual(m().channels.map((c) => c.key), ["email", "inApp", "line", "fax"], "LINE と fork の経路も出る");
+  assert.match(m().contentError ?? "", /文言がありません/);
+  await act(async () => {
+    m().setChannelFields("email", { subject: "件名", preheader: "", heading: "見出し", paragraphs: ["段1", "段2"], cta: { label: "", url: "" }, footer: "足元" });
+    m().setChannelFields("inApp", { title: "題", body: "本文", image: "storage://notification.image/a.png", link: "" });
+    m().setChannelFields("line", { text: "LINE の文" });
+  });
+  assert.equal(m().channels.find((c) => c.key === "fax")?.blank, true, "fork の経路は欄が無ければ空");
+  await act(async () => m().setChannelFields("fax", { number: "03" }));
+  assert.equal(m().contentError, null);
+  await act(async () => {
+    await m().runPreview();
+    await m().sendTest();
+    await m().requestConfirm();
+  });
+  const expected = {
+    email: { subject: "件名", heading: "見出し", paragraphs: ["段1", "段2"], footer: "足元" },
+    inApp: { title: "題", body: "本文", image: "storage://notification.image/a.png" },
+    line: { text: "LINE の文" },
+    fax: { number: "03" },
+  };
+  const previewInput = calls.find((c) => c[0] === "preview")![1] as Record<string, unknown>;
+  const testInput = calls.find((c) => c[0] === "test")![1] as Record<string, unknown>;
+  assert.deepEqual(previewInput.content, expected);
+  assert.deepEqual(testInput.content, expected);
+  assert.equal("template" in previewInput, false);
+  await act(async () => {
+    await m().confirmSend();
+  });
+  assert.deepEqual((calls.find((c) => c[0] === "send")![1] as Record<string, unknown>).content, expected);
+  await view.unmount();
+});
+
+test("読み込み: 宛先で選べないカテゴリーは今のまま + 知らせ / 手で直した後は確かめる / 外しても文は残る / bulk も同じ", async () => {
+  const view = await mount(() => hooks.useMessageSendModal({ mode: NEW }));
+  const m = () => view.value();
+  await act(async () => m().setOpen(true));
+  // 宛先 ロール → campaign(all / users / bulk)は選べない
+  await act(async () => m().setAudience({ type: "role", roles: ["user"] }));
+  const before = m().category;
+  await act(async () => m().loadTemplate(TEMPLATE_ID));
+  assert.equal(m().category, before, "選べないカテゴリーは今のまま");
+  assert.match(m().loadNote ?? "", /「キャンペーン」はこの宛先では選べない/);
+  assert.equal(m().draft.source, "template");
+
+  // 手で直した後の読み込みは確かめる → やめる(書きかけはそのまま)→ 確かめて読み込む
+  await act(async () => m().setChannelFields("email", { subject: "手で書いた件名" }));
+  await act(async () => m().loadTemplate(TEMPLATE_ID));
+  assert.equal(m().pendingLoad, TEMPLATE_ID);
+  assert.equal((m().draft.content.email as { subject: string }).subject, "手で書いた件名");
+  await act(async () => m().cancelLoad());
+  assert.equal(m().pendingLoad, null);
+  assert.equal((m().draft.content.email as { subject: string }).subject, "手で書いた件名");
+  await act(async () => m().loadTemplate(TEMPLATE_ID));
+  await act(async () => m().confirmLoad());
+  assert.equal((m().draft.content.email as { subject: string }).subject, "{{discount}} 割引");
+
+  // 外す: 今の文はその場で書いた文として残る
+  await act(async () => m().unloadTemplate());
+  assert.equal(m().draft.source, "adhoc");
+  assert.equal(m().draft.template, null);
+  assert.deepEqual(m().draft.content.email, { subject: "{{discount}} 割引", paragraphs: ["本文"] });
+  assert.equal(m().loadNote, null);
+  await view.unmount();
+
+  const bulk = await mount(() => hooks.useMessageSendModal({ mode: { type: "bulk", target: "t", recordIds: ["r1"], recordNoun: "記録" } }));
+  await act(async () => bulk.value().setOpen(true));
+  await act(async () => bulk.value().loadTemplate(TEMPLATE_ID));
+  assert.equal(bulk.value().category, "campaign", "bulk でもテンプレートのカテゴリー(bulk で選べる)");
+  assert.deepEqual(bulk.value().sendChannels, ["email"]);
+  await bulk.unmount();
 });

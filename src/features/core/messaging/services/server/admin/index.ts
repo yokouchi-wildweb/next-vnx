@@ -19,16 +19,18 @@ import type { MessageDispatch } from "../../../entities/model";
 import { MessageTemplateTable, MessageTemplateVersionTable } from "../../../entities/template";
 import { audiences } from "../../../extensions/audiences";
 import { bulkSendTargets } from "../../../extensions/bulkSendTargets";
+import { messageRegistry } from "@/registry/messageRegistry";
+
 import { categories } from "../../../extensions/categories";
 import { channels } from "../../../extensions/channels";
+import { sources } from "../../../extensions/sources";
 import {
   definitionOfDispatch,
   estimateRecipients,
   previewMessage,
   sendMessageDeps,
-  sendMessageToMany,
+  sendAuthored,
   sendResolved,
-  sendTemplate,
 } from "../sendMessage";
 import { continueSending } from "../sweep";
 import type { AdminCheckDeps } from "./assertAdmin";
@@ -58,12 +60,14 @@ import {
   type AdminSendDeps,
 } from "./send";
 import {
+  dispatchCategoryOptions as dispatchCategoryOptionsWith,
   findDispatch as findDispatchWith,
   listDeliveries as listDeliveriesWith,
   listDispatches as listDispatchesWith,
   type ListDeliveriesQuery,
   type ListDispatchesQuery,
 } from "./readDispatches";
+import { sourceLabelOf } from "./sourceLabels";
 import { drizzleAdminDispatchStore } from "./store";
 
 const adminCheck: AdminCheckDeps = {
@@ -132,9 +136,26 @@ export const adminRetract = (dispatchId: string) => adminRetractWith(operationsD
 export const adminResendFailed = (dispatchId: string, input?: unknown) => adminResendFailedWith(operationsDeps, dispatchId, input);
 
 /** 回の読む口の部品(1 件は操作ができるかも返す) */
+/** 連絡の名前(定義の label、上書きの後)。鍵ごとに 1 度だけ読む */
+const messageLabels = new Map<string, Promise<string | null>>();
+function messageLabel(messageKey: string): Promise<string | null> {
+  const entry = messageRegistry[messageKey];
+  if (!entry) return Promise.resolve(null);
+  let label = messageLabels.get(messageKey);
+  if (!label) {
+    label = (async () => {
+      const [{ message }, override] = await Promise.all([entry.definition(), entry.override ? entry.override() : Promise.resolve(null)]);
+      return override?.messageOverride?.label ?? message.label ?? null;
+    })().catch(() => null);
+    messageLabels.set(messageKey, label);
+  }
+  return label;
+}
+
 const readDeps = {
   ...adminCheck,
   dispatchStore: drizzleAdminDispatchStore,
+  sourceLabel: (source: string) => sourceLabelOf({ sources, messageLabel, bulkTargets: bulkSendTargets }, source),
   async operationInputs(row: MessageDispatch) {
     const [resolved, counts] = await Promise.all([definitionOf(row), drizzleMessageOperationsStore.countFailed(null, row.id)]);
     return { policy: policyOf(resolved, row), counts };
@@ -144,12 +165,10 @@ const readDeps = {
 /** 管理の送信の部品 */
 const sendDeps: AdminSendDeps = {
   ...adminCheck,
-  sendMessageToMany,
-  sendTemplate,
+  sendAuthored,
   previewMessage,
   estimateRecipients,
   recordAudit,
-  serviceNameShort: () => business.serviceNameShort,
   channels,
   categories,
   audiences,
@@ -202,6 +221,11 @@ export function findDispatch(id: string) {
   return findDispatchWith(readDeps, id);
 }
 
+/** 回の画面の絞りの選択肢(カテゴリーの鍵・表示名・種別) */
+export function dispatchCategoryOptions() {
+  return dispatchCategoryOptionsWith({ ...adminCheck, categories });
+}
+
 /** 回の配達 */
 export function listDeliveries(dispatchId: string, query?: ListDeliveriesQuery) {
   return listDeliveriesWith(readDeps, dispatchId, query);
@@ -241,6 +265,6 @@ export type {
   AdminSendResult,
   AdminSendTestInput,
 } from "./send";
-export type { AdminPage, ListDeliveriesQuery, ListDispatchesQuery } from "./readDispatches";
+export type { AdminDispatchCategoryOption, AdminPage, ListDeliveriesQuery, ListDispatchesQuery } from "./readDispatches";
 export type { AdminDeliveryRow, AdminDispatchDetail, AdminDispatchSummary } from "./dispatchDto";
-export type { AdminBulkSendCounts, AdminMessageContent, AdminMessageChannel, MessageBulkSendTarget } from "./types";
+export type { AdminBulkSendCounts, AdminMessageContent, MessageBulkSendTarget } from "./types";
