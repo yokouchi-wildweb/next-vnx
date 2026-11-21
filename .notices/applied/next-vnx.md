@@ -497,3 +497,5 @@
 - id:20261113-171713-messaging-prefs-page | date:2026-11-21T10:00:58Z | commit:2bde5b555 | upstream:e8a38fc3f4cb238ca80916787c8d06541bead232 | notes:-
 - id:20261113-181538-messaging-admin-free-text | date:2026-11-21T10:01:00Z | commit:560f7f95a | upstream:4b6e3a87b344d0c4f7122d307ca05b761c09a6b3 | notes:generate extensions / registry: only the 9 known fork intake rows (on junction since J258, reverted); check extensions OK
 - id:20261113-184839-messaging-templates-text | date:2026-11-21T10:01:01Z | commit:bf7b6617c | upstream:f5e1b90686c9de942ecead9eb6a3eeb521a12ca0 | notes:-
+- id:20261113-232517-messaging-send-modal | date:2026-11-21T10:01:04Z | commit:ba6d07d5b | upstream:a4bd7ea24f82d0e70ba499067c234f22ddfd8f09 | notes:pnpm generate extensions diff = only fork page-switch rows of intake.txt (draft, saves, lab), not caused by this range, discarded
+- id:20261114-091232-messaging-admin-modals | date:2026-11-21T10:01:04Z | commit:197fedee6 | upstream:97a9954f8000e68a738f5e0be0d976be930cdfb9 | notes:-
