@@ -302,3 +302,5 @@
 - id:20261105-183810-notice-admin-wide-rule | date:2026-11-21T05:21:42Z | commit:5d6107b53 | upstream:b46089d2ea81fab17b3c2b3c23671349b3aea4a4 | notes:-
 - id:20261105-183811-flux-side-commit-segment | date:2026-11-21T05:21:43Z | commit:beb44c412 | upstream:a8f57006dd94ba74c0985b4b34bfaac7b25b57e5 | notes:-
 - id:20261105-183459-coin-issuance-breakdown | date:2026-11-21T05:21:43Z | commit:bb036830a | upstream:3b97da577ffedf40886ed45747f54c126d148777 | notes:-
+- id:20261105-190935-establish-session | date:2026-11-21T05:21:44Z | commit:638d75e99 | upstream:fd2208e6ad428563ae24cd950bee4d7232b52eda | notes:email/OAuth sign-in now writes user_login_events + clears lockout counters (upstream behavior change, no fork action)
+- id:20261105-191948-gate-features-tableless-domains | date:2026-11-21T05:21:44Z | commit:f1db49634 | upstream:9a85d50242c66b23f8d0815a5cd8b9445d67ebc6 | notes:-
