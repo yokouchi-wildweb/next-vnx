@@ -528,3 +528,4 @@
 - id:20261116-132435-quest-convoy-skill | date:2026-11-21T10:29:09Z | commit:f63013cef | upstream:68f40e4583faaa2b30559e341f1034ff2399bd48 | notes:-; waived: workflow/notices (D22)
 - id:20261116-222954-quest-council-notice | date:2026-11-21T10:33:35Z | commit:0c9dd416d | upstream:2e2ec5b38605d5d594a51ab58b69af4a56cd94ac | notes:-
 - id:20261117-115220-council-segment-notices | date:2026-11-21T10:33:36Z | commit:1ff515feb | upstream:861f6a5a02e3b3eaeaeca40c9d33c43cd787cdac | notes:-
+- id:20261117-170134-devcheck-context-v2 | date:2026-11-21T10:33:38Z | commit:9c703830b | upstream:bda61728efc9a91ac0a432eed2aa97c04fd7e15c | notes:-
