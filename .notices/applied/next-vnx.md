@@ -304,3 +304,5 @@
 - id:20261105-183459-coin-issuance-breakdown | date:2026-11-21T05:21:43Z | commit:bb036830a | upstream:3b97da577ffedf40886ed45747f54c126d148777 | notes:-
 - id:20261105-190935-establish-session | date:2026-11-21T05:21:44Z | commit:638d75e99 | upstream:fd2208e6ad428563ae24cd950bee4d7232b52eda | notes:email/OAuth sign-in now writes user_login_events + clears lockout counters (upstream behavior change, no fork action)
 - id:20261105-191948-gate-features-tableless-domains | date:2026-11-21T05:21:44Z | commit:f1db49634 | upstream:9a85d50242c66b23f8d0815a5cd8b9445d67ebc6 | notes:-
+- id:20261105-194544-config-requires | date:2026-11-21T05:21:45Z | commit:03c10fd3f | upstream:00cc5e3f02531d95a92b102cfae358064513ffd7 | notes:all new rules enabled: () => true, no behavior change
+- id:20261106-003534-room-socket-token-expiry | date:2026-11-21T05:21:45Z | commit:19574cfee | upstream:58240d120dc59835f4c30ae5b2568478daf7c121 | notes:-
