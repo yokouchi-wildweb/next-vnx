@@ -504,3 +504,5 @@
 - id:20261114-134752-messaging-send-fields | date:2026-11-21T10:01:21Z | commit:cc2eef365 | upstream:820c97366733c54ab62a5d5ee1e5180af9387015 | notes:job check skipped by the tool — src/app/route-map.jsonl (generated) conflicts with the junction (yard/J403.precheck.log); resolve by regenerating the route map on the joined tree
 - id:20261114-203349-user-group-foundation | date:2026-11-21T10:01:21Z | commit:02d328060 | upstream:d4f10578887934b82e89b0259e714ac51505a2c1 | notes:-
 - id:20261114-224029-user-group-evaluation | date:2026-11-21T10:01:22Z | commit:1c272ff8a | upstream:834788db49f4a9c8d08449cae26b1818bd752627 | notes:messaging all/role sends now exclude demo users (upstream behaviour)
+- id:20261114-234356-user-group-writes | date:2026-11-21T10:01:25Z | commit:1fe80a16a | upstream:5714062705399a2e41f3fdb320354e15d6f22439 | notes:-
+- id:20261115-003837-user-group-admin-api | date:2026-11-21T10:01:25Z | commit:4b3be88e2 | upstream:6ebfbeab94618391bff7affe62d3786e18cd6866 | notes:-
