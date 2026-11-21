@@ -592,3 +592,4 @@
 - id:20261121-125511-k2-close-libs | date:2026-11-21T22:26:29Z | commit:a63a3730b | upstream:26c127ee1ddb7a0578dd6e8366e6af76ac1278ea | notes:-; waived: workflow/rules,typecheck (D59)
 - id:20261121-155502-k3-close-libs | date:2026-11-21T22:35:22Z | commit:a63a3730b | upstream:26c127ee1ddb7a0578dd6e8366e6af76ac1278ea | notes:-; waived: workflow/rules,typecheck (D59)
 - id:20261121-174308-k4-close-libs | date:2026-11-21T22:39:47Z | commit:a63a3730b | upstream:26c127ee1ddb7a0578dd6e8366e6af76ac1278ea | notes:-; waived: workflow/rules,typecheck (D59)
+- id:20261121-193045-k5-close-crud | date:2026-11-21T22:44:20Z | commit:a63a3730b | upstream:26c127ee1ddb7a0578dd6e8366e6af76ac1278ea | notes:-
