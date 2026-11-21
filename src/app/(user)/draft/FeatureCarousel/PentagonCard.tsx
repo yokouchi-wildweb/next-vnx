@@ -3,7 +3,7 @@
 import { cn } from "@/lib/cn";
 import Image from "next/image";
 import { imgPath } from "@/utils/assets";
-import { useViewportSizeStore } from "@/stores/viewportSize";
+import { useViewportSize } from "@/lib/viewport";
 import {
   BREAKPOINT,
   PENTAGON_CLIP_PATH,
@@ -47,7 +47,7 @@ export function PentagonCard({
   className,
 }: PentagonCardProps) {
   // ビューポート幅に応じてレイアウトを調整
-  const { width: viewportWidth } = useViewportSizeStore();
+  const { width: viewportWidth } = useViewportSize();
   const isMobile = viewportWidth < BREAKPOINT;
 
   // レスポンシブ値
