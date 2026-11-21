@@ -23,10 +23,19 @@ export type ChannelAddress = {
 
 /** 経路へ渡す 1 宛先分の送信 */
 export type ChannelSendTarget = ChannelAddress & {
+  /** 連絡の鍵(<ドメイン>.<名前>)。メールの経路はこれで生成の一覧の描き方(messages/views)を引く */
+  messageKey: MessageKey;
   /** 宛先まで含む冪等の鍵(provider の冪等の鍵に渡す) */
   idempotencyKey: string;
   /** その宛先へ描いた中身(経路の欄の値。{{鍵}} は差し込み済み) */
   content: Record<string, unknown>;
+  /**
+   * 配信停止の種類の鍵。好みに従う連絡(種別が transactional でなく required でもない)の時だけ入る。
+   * 入っている = 受信者が止められる連絡(メールは List-Unsubscribe を付ける)
+   */
+  category?: string;
+  /** 送る側が付ける追加のヘッダ(例 List-Unsubscribe・List-Unsubscribe-Post)。使うかは経路が決める */
+  headers?: Readonly<Record<string, string>>;
 };
 
 /** 宛先ごとの送信の結果。kind は sent か失敗の分類(ChannelErrorKind と同じ語彙) */
@@ -46,6 +55,8 @@ export type ChannelSendResult =
 export type ChannelWebhookEvent = {
   provider: string;
   providerMessageId: string | null;
+  /** 送る時に provider のタグで渡した配達の id(読めなければ null。providerMessageId で引けない時に使う) */
+  deliveryId?: string | null;
   providerEventId: string;
   type: string;
   address: string | null;
@@ -69,6 +80,11 @@ export type MessageChannel = {
   label: string;
   /** 宛先の決め方: user = 利用者から引く / address = 宛先を直に渡す */
   addressing: "user" | "address";
+  /**
+   * 経路の入切(既定 true)。false の経路は項目が無い経路と同じ扱い(配達の行は reason channel_off、送らない)。
+   * 値は項目が自分の設定から読む(例 line = messaging の config。fork は src/config の上書きで開ける)。門の機能ではない
+   */
+  enabled?: boolean;
   /** 経路の欄の zod(定義の content.<鍵> の形。生成の一覧で MessageContent に合成される) */
   fields: z.ZodTypeAny;
   /** 他の経路の欄から中身を作る宣言(例 push = inApp の title・body・link)。連絡ごとは定義の extras.<経路> */
