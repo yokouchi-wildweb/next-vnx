@@ -23,6 +23,7 @@
 - src/lib/districtMap — 地区(lib・ドメイン・枠・proxies)の地図の読み手: 4 種の見つけ方と各地区の欄(config と上書きの有無・API のキー・表・requires・門・受け口)を字面で読み、集約 src/registry/district-map.jsonl を作る(pnpm generate district-map)。受け口の宣言 extensionPoints.ts の唯一の読み手(declarations.mjs)も持つ
 - src/lib/dataMigration — CSV + ZIP のエクスポート / インポート(管理画面・チャンク処理)
 - src/lib/date — dayjs ラッパと柔軟な日付パース
+- src/lib/defineConfig — lib の設定の共通の合成器(既定 + 規則 → 上書きを深く合成、配列の扱い replace / append / id で合わせる、null で削除、Standard Schema の検査、fork 独自キーの型引数)
 - src/lib/dbAgent — 自然言語で PostgreSQL を調べる管理者向け DB 調査エージェントのデータレイヤ
 - src/lib/domain — domain.json 設定の読み取り、フィールド・リレーション抽出、登録表（serviceRegistry）からドメイン名でサービス・表・主キーを引く汎用関数（結ぶのは src/wiring/domainRegistry.ts）
 - src/lib/drizzle — PostgreSQL(Neon)クライアントとトランザクションヘルパ、未設定判定
@@ -33,9 +34,12 @@
 - src/lib/folderCatalog — フォルダ目録(CATALOG.md)の読み込み・検査・所有判定
 - src/lib/forkOwnership — fork の所有の検査 pnpm workflow ownership check(直接の親との merge-base 比較・受け口の一覧・一時許可・鮮度)と、その部品(受け口の一覧 intake.txt・判定の核・一時許可の照合・registry の fork の区画と生成器の区画の読み取り)
 - src/lib/fonts — Web フォントの設定(defineFontsConfig、既定はシステムフォント)
+- src/lib/frameDims — body 直下へ portal する部品に外枠の寸法変数(ヘッダー・バナー・下のナビの高さ)を写す useFrameDimsStyle(変数の名前と外枠の印は @lib-config で上書き)
 - src/lib/googleTag — Google tag(gtag.js)と Google Ads コンバージョン計測(env 駆動、未設定なら no-op)
 - src/lib/gradient — グラデーションのデザイントークン(TS と CSS の単一ソース)とカラー値モデル
+- src/lib/isClient — クライアントで描画できる状態か(ハイドレーション後に true)を返す useIsClient
 - src/lib/jwt — JWT の署名・検証・Cookie 抽出の薄いラッパ
+- src/lib/libPackage — lib の package.json(入口 exports・読む lib の一覧 libs・棚 peers・sideEffects)の唯一の読み手と形の検査(lint lib-entry・単体用 tsconfig・閉じたかの検査が読む)
 - src/lib/line — LINE 連携(Push 通知・Bot 応答・LIFF・Webhook 検証)
 - src/lib/mail — メール送信(Resend / SendGrid)と React Email テンプレート
 - src/lib/mediaInputSuite — メディア入力(メタデータ取得 → プレビュー → Storage アップロード)
