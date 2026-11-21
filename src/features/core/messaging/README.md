@@ -124,7 +124,7 @@ await messagingService.sendMessageToMany(campaign, {
 
 経路の受け口（`extensionPoints.ts` の `channels`）に上流が出す 3 本。fork の経路（push・SMS など）も同じ形で `channels/<名前>.ts` に足す。項目の形: `src/lib/messaging/README.md`「受け口の項目」。
 
-- `email`（`channels/email/`）: 宛先 = `users.email`（削除済みを除く）。既定の描き方（`view.tsx`: 欄 subject・preheader・heading・paragraphs・cta・footer を lib/mail の枠と部品で）で描き、`lib/mail` の `send()` へ（冪等の鍵 = 配達の id）。`MailSendError` の分類（transient / permanent / unknown）をそのまま結果にし、それ以外の例外は unknown
+- `email`（`channels/email/`）: 宛先 = `users.email`（削除済みを除く）。既定の描き方（`view.tsx`: 欄 subject・preheader・heading・paragraphs・cta・footer を lib/mail の枠と部品で）で描き、描いた html を `lib/mail` の `send()` へそのまま渡す（描くのは宛先ごとに 1 回。冪等の鍵 = 配達の id）。`MailSendError` の分類（transient / permanent / unknown）をそのまま結果にし、それ以外の例外は unknown
   - 描画結果に React の「クライアントで描き直す」印（`<!--$!-->`・`$RX`）があれば送らず permanent（`render_fallback`）。部品が描画中に投げると `@react-email/render` は投げずにほぼ空のメールを返すため（L2.1、`fallback.ts`）
   - 連絡ごとの描き方: 送る口と cron は宛先に連絡の鍵（`messageKey`）を載せる。メールの項目はその鍵で生成の一覧（`messageRegistry`）の `view`（`messages/views/<名前>.tsx`）を引き（`loadView.ts`、束の中では連絡ごとに 1 回）、あればその `EmailView`、無ければ既定の `view.tsx` で描く。読めない・`EmailView` が無い = コードの誤り → 送らず permanent（`render_failed`）
   - `messages/views/<名前>.tsx` の形 = 1 行スイッチ（`export { EmailView } from "./<名前>.default"`、fork の丸ごとの差し替えは `.replace`）。`EmailView` は既定と同じ props（`content` = `{{鍵}}` を差し込んだ後のメールの欄・`theme` = `MailTheme`・`unsubscribeUrl?`）を受ける（型 `EmailViewProps`、`channels/email/view.tsx`）。変数（vars）は渡さない（秘密の変数を経路に出さない。文言は欄にあるので管理画面と override で直せる）
@@ -132,7 +132,7 @@ await messagingService.sendMessageToMany(campaign, {
 - `inApp`（`channels/inApp/`）: お知らせ = `message_inbox_items`。宛先 = 利用者の id。選んだ宛先の送信と中身が受信者に依る送信は受信者ごとの行（同じ回 × 利用者の行が既にあれば書かない）
   - 全員・ロール宛てで、お知らせの中身が受信者に依る鍵（`recipientName`・`recipientEmail`・enrichers の鍵など）を使わない送信は、cron の展開の最初の束で回に 1 行の共有の行（`user_id` null、`target_roles` = ロールか null）を書き、受信者ごとの inApp の配達の行は作らない（D32）。数は束ごとに `channel_counts.inApp` の targeted・sent へ足す
   - 受け取り箱の利用者の API・既読・画面は受け取り箱の指令
-- `line`（`channels/line/`）: 既定は**切**（`config.ts` の `channels.line.enabled`。開ける fork は `src/config/features/messaging.config.ts` に `channels: { line: { enabled: true } }` を書き、LINE の Messaging API の env と機能 `userLineProfile` も開ける）。宛先 = `user_line_profiles.line_user_id`（機能 `userLineProfile` が閉じていれば宛先なし）。`lib/line` の push（テキスト）。状態は lib/line の誤りの文から読む（429・5xx → transient / 他の 4xx → permanent / 応答なし → unknown）。provider の冪等の鍵はまだ送れない
+- `line`（`channels/line/`）: 既定は**切**（`config.ts` の `channels.line.enabled`。開ける fork は `src/config/features/messaging.config.ts` に `channels: { line: { enabled: true } }` を書き、LINE の Messaging API の env と機能 `userLineProfile` も開ける）。宛先 = `user_line_profiles.line_user_id`（機能 `userLineProfile` が閉じていれば宛先なし）。`lib/line` の push（テキスト）に `X-Line-Retry-Key`（`lineRetryKey(冪等の鍵)`。宛先ごとに違い送り直しで同じ。LINE が受付済みの 409 = 成功）を付ける。失敗は lib/line の `LineApiError` の `retryable` で分ける（429・5xx・応答なし → transient / 他の 4xx → permanent / `LineApiError` でない例外 → unknown）。LINE が鍵を覚えるのは 24 時間で、送り直し（`transientRetry`）はその内に収まる
 - 経路の入切: 項目の `enabled: false` は項目が無い経路と同じ扱い（配達の行は `suppressed` + `channel_off`、送らない）。門の機能ではない
 
 ---
@@ -145,7 +145,9 @@ await messagingService.sendMessageToMany(campaign, {
 - API `/api/me/messaging/endpoints`（`createMeRoute`、本人に束ねる。機能の門は持たない = 送る口と同じく常に開）
   - `GET` 本人の一覧 / `POST` 登録 `{ channel, address, kind?, metadata? }`（本人の同じ宛先は更新して有効に戻す。**他人が登録した宛先は付け替えず 409**）/ `DELETE ?id=` 本人の行を消す（他人の id は 404）
   - 返すのは安全な DTO（`id`・`channel`・`kind`・`addressHint` = 宛先の末尾 6 文字・`isActive`・`lastUsedAt`・`createdAt`）。宛先の全体と `metadata` は返さない
-  - 入力はどの経路も同じ形（`address` 2048 文字まで、`kind` 32 文字まで、`metadata` は平らな値で 2KB まで・秘密は入れない）。経路ごとの形は後の指令
+  - 入力の汎用の形: `address` 2048 文字まで、`kind` 32 文字まで、`metadata` は平らな値で 2KB まで・秘密は入れない
+  - 経路ごとの宛先の形: 経路の項目が `endpoint: { address: <zod> }` を宣言すると、登録の口がそれで検査し（合わなければ 400）、通った値（変換の後）を残す。宣言の無い経路は汎用の形だけ。上流の email・inApp・line は帳簿を読まないので宣言しない。例（fork の SMS の経路）: `endpoint: { address: z.string().transform((v) => v.replace(/-/g, "")).pipe(z.string().regex(/^\+[1-9]\d{6,14}$/)) }`（E.164）
+- 最後に使った時刻: 送る口（要求の中と cron）が、帳簿を読む経路で送れた（`sent`）宛先の `last_used_at` を経路ごとに 1 回の UPDATE で記録する。送れなかった宛先は記録しない。記録が失敗しても送信の結果は変えない（警告だけ）
 - client: `services/client/endpointClient.ts`、hook `useMessageEndpoints()`（`{ endpoints, register, remove, … }`）。宛先を渡して登録するだけで、通知の許可・Service Worker・ネイティブの SDK は fork が持つ
 - 退会: user の後片付けの項目 `cleanupHandlers/messagingEndpoints.ts`（required: 個人の情報なので失敗したら退会ごと戻す）が本人の行を全部消す
 
@@ -213,12 +215,12 @@ D18・D32。`createMeRoute`（本人に束ねる。機能の門は持たない =
 
 受け取り箱の画像と保存の台帳（`inbox/imageBinding.ts`・台帳の口 `inbox/imageBindingLedger.ts`）:
 
-- 持ち主は回: 台帳の紐付け = `messaging.dispatch` / 回の id / `inApp.image`（用途 `notification.image`）。受け取り箱の行ではない理由: 台帳の 1 つのファイルは 1 つの業務行にしか結べず、宛先ごとの行は同じ画像を指す（行ごとに持たせると宛先の数だけ複製と strip の描き直しが要る）。宛先ごとの行は利用者の削除の cascade でも消え、messaging は serviceRegistry に無いので storage の照合はこの種類を飛ばす（`unregistered`）。受け取り箱の行は回より長生きしない（FK cascade。保持の掃除はお知らせの行の無い回だけを消す）ので、回を消す時に外せば全部の道を覆う
+- 持ち主は回: 台帳の紐付け = `messaging.dispatch` / 回の id / `inApp.image`（用途 `notification.image`）。受け取り箱の行ではない理由: 台帳の 1 つのファイルは 1 つの業務行にしか結べず、宛先ごとの行は同じ画像を指す（行ごとに持たせると宛先の数だけ複製と strip の描き直しが要る）。宛先ごとの行は利用者の削除の cascade でも消える。受け取り箱の行は回より長生きしない（FK cascade。保持の掃除はお知らせの行の無い回だけを消す）ので、回を消す時に外せば全部の道を覆う
 - 結ぶ: お知らせの行を書く前、回の行を排他で持った取引の中で（共有の行 = 展開の `store.expandOne`、宛先ごとの行 = inApp の経路の `bindImages`）。`storage://` でない値（固定の URL）は結ばない
   - 回の actor が上げた未紐付けの `notification.image` の画像 → そのまま回に attach
   - 別の人が上げた・他の業務行に結ばれた・用途の違う画像 → 回ごとに 1 回 copy（持ち主なし）して複製を attach（coupon の `issueCodeForOwner` と同じ。元と ref を共有しない）。複製の失敗は投げる（黙って画像なしにしない）
   - 対応 `{ <元の参照>: <結んだ参照> }` を回の `metadata.inboxImages` に残し、束・送り直しは同じファイルを使う
-- 外す: 保持の掃除が回を消す取引の中で `metadata.inboxImages` の値を detach（`record_removed`）。取り下げ（S3、行を消して回は残す）は画像を回に結んだまま残し、保持の掃除が回を消す時に外れる
+- 外す: 保持の掃除が回を消す取引の中で `metadata.inboxImages` の値を detach（`record_removed`）。保持の掃除を通らずに回が消えた（手作業の DELETE など）画像は、storage の照合（cron storage-sweep）が有無の関数 `existingDispatchIds`（`inbox/dispatchRecords.ts`。回の行がある = 残す、無い = 外す）で外す（task.ts が `recordResolvers` に渡す）。取り下げ（S3、行を消して回は残す）は画像を回に結んだまま残し、保持の掃除が回を消す時に外れる
 - 写した前のお知らせ: S2 の写しが古い紐付けを写した回（`messaging.dispatch` / 同じ id / `inApp.image`）へ付け替え済み（下の「写した前のお知らせ」）
 
 静かな行: `metadata.silent = true` の行（前のお知らせの `is_silent` を写した行）は、未読の数（`unread-count`）と未読だけの一覧（`unreadOnly`、未読のモーダル）に入れない。ふつうの一覧には出す（規則は `inbox/readState.ts` の `inboxSilentSql` / `isSilent`）。
