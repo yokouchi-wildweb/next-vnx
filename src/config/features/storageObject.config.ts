@@ -3,4 +3,4 @@
 // 値の照合で外して消す: `export default { sweep: { reconcile: { valueCheck: "detach" } } } satisfies StorageObjectOverride;`
 import type { StorageObjectOverride } from "@/features/storageObject/config";
 
-export default {} satisfies StorageObjectOverride;
+export default { sweep: { reconcile: { valueCheck: "detach" } } } satisfies StorageObjectOverride;
