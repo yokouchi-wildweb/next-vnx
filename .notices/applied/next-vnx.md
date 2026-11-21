@@ -363,3 +363,4 @@
 - id:20261109-002639-domain-entry-value-imports | date:2026-11-21T06:19:34Z | commit:293e94e9f | upstream:fa837a26f6de040066efe484a86cfef2a387ae1d | notes:-
 - id:20261109-002053-lib-drizzle-pool-config | date:2026-11-21T06:19:35Z | commit:178f862b5 | upstream:a6086a63bbbc64a447d6f9820278795d31ac81f7 | notes:-
 - id:20261109-003730-appform-submit-reject-boundary | date:2026-11-21T06:19:35Z | commit:62db1cbcc | upstream:88ac0f02a75e52c3f61839c07740faa8ccf7a2e4 | notes:-
+- id:20261109-063805-setting-override-narrow-only | date:2026-11-21T06:19:36Z | commit:49264a612 | upstream:0a26b31f7453d84f31840758eaa3b8fa4643d7eb | notes:behavior.md equals upstream (Director topic behavior-md-tier1)
