@@ -8,14 +8,15 @@ paths:
 > **ROLE**: loaded when writing any .tsx or shared hook | holds COMPONENTS detail
 > Tier1-owned: forks never edit (gap → /order next-starter)
 
-placement: multi-domain → src/components/ | layout frame parts → app/\<route\>/_layout/ (README there; components/AppFrames/ still holds a few shared frame parts, e.g. Kiosk) | ref: src/components/README.md
+placement: multi-domain → src/components/ | layout frame parts → app/\<route\>/_layout/ (README there; components/AppFrames/ holds no parts) | ref: src/components/README.md
+- shelf_units: a category folder of src/components has no first-level entry (no \<Category\>/index) | each part is a unit read as @/components/\<Category\>/\<Unit\> (a folder unit through its own index) | not yet: Form, AppStatusGuard
 - single-domain section container → features/\<domain\>/components/\<Name\> | single-domain shared part → features/\<domain\>/components/common/ | default-Screen-only part → app/\<route\>/_screen/ | fork page-only part of an upstream route it replaces → app/\<route\>/_components/ (a route of its own → _screen/, core/screens.md)
 use_client: a component file that calls a hook starts with "use client" → core/client.md use_client
 wrappers (lint raw-elements): div → Layout/{Block,Flex,Grid,Stack} | main → Layout/Main or UserPage | section → Layout/Section | button → Form/Button | input → Form/Input | p → TextBlocks/Para | h2 → TextBlocks/SecTitle | skeleton → Skeleton/BaseSkeleton | img → Media/AppImage (never next/image directly)
 - spacing: never space-y / space-x classes → Layout/Stack `gap` (spacing scale none..4xl, src/components/Layout/README.md)
 - as_child_interactive: a clickable thing drawn as another part (badge, card) = `asChild` over Form/Button or a link part, never a raw button / a styled to look like it
 - shelf_no_guard: shelf parts (src/components) never import the gate or a guard lib | judgments come in from outside through a provider / port
-- primitives_last: Primitives/* only for what the finished parts cannot build
+- primitives_last: Primitives/* only for what the finished parts cannot build | the UI libraries under them (radix-ui, cmdk, react-day-picker, embla-carousel) are value-read only inside Primitives (lint ui-libs-in-primitives; Primitives card ui_libs_place)
 - primitives_place (recommendation, no check): a raw part worth reusing → src/components/Primitives/\<Part\> (one user today is fine when it reads clearer there) | no reuse value → absorb it into the part that uses it | the writer judges each case
 existing_parts (want → part; check here before building your own | a row = a want where own builds were found, or a choice moved here from CLAUDE.md):
 - loading: inside a button → Form/Button loading prop (+ loadingLabel) | in the flow of a page or card → Overlays/Loading/InlineLoader | over an area or the screen → Overlays/Loading/ScreenLoader
@@ -27,7 +28,7 @@ existing_parts (want → part; check here before building your own | a row = a w
 - overlay: confirm → Overlays/Dialog (third action → extraAction prop) or Overlays/Confirm useConfirm (Promise) | generic → Overlays/Modal (fullscreen, overlayClassName, container props) | from an edge → Overlays/Sheet (side) | tabs → Overlays/TabbedModal | media + rows → Overlays/DetailModal | image → Overlays/ImageViewer (caption prop) | pick N from a large master → Overlays/AsyncPickerModal
   - never a raw Primitives/Dialog on a screen: the finished Overlays carry the layering and nesting rules
 - inline overlay: confirm / prompt / actions / checklist / info → Overlays/Popover | hover → Overlays/Tooltip, Overlays/HoverCard | toast → @/lib/toast
-- stacking and portal: stacking → @/lib/zLayer names via zLayerClass (floating pieces take no layer) | portal → Functional/BodyPortal or a part's container prop
+- stacking and portal: stacking → @/lib/zLayer names via zLayerClass (floating pieces take no layer) | portal → Overlays/BodyPortal or a part's container prop
 - tabs: state → Navigation/StateTabs (variant "underline", listEnd prop) | routes → Navigation/PageTab
 - link → Navigation/Link | image → Media/AppImage (style, data-* pass through)
 - none fits → the part's look props or slots (slots) | a missing behavior → /order <direct parent> | or build your own, never blocked (an instead-of mark is optional, own_mark in core/extensions.md) | the bans elsewhere in this file are misuses of a shared part, not bans on building your own
@@ -54,4 +55,4 @@ async_feedback (MUST): every client background request (mutation / submit / sync
 infinite_scroll: use @/components/Widgets/InfiniteScrollList fed by @/hooks/useInfiniteScrollQuery | never build your own sentinel or an isLoading early return (it blanks the list on load-more)
 - modes: offset (fetcher: page / limit → {results, total}) = small or bounded lists | cursor (cursorFetcher: cursor / limit → CursorPage {items, nextCursor} from @/hooks/cursorPage) = growing lists (notifications, logs, history): no COUNT, rows added during reading never shift the position, removeItems needs no correction | total in cursor mode = loaded count
 action_optimistic: an action that changes list items returns the processed IDs → onSuccess calls updateItems / removeItems | revalidate only when the response cannot describe the change | never reset to refresh (it empties the list)
-kiosk / device hooks: non-scrolling one-screen pages and src/hooks device hooks (wake lock, fullscreen, orientation, useMediaQuery) → read src/components/AppFrames/Kiosk/README.md | hide frame parts / fill per route: frame.ts beside the route (frame.override.ts in a lower repo) → read src/app/_layout/frame/README.md
+kiosk / device hooks: non-scrolling one-screen pages and src/hooks device hooks (wake lock, fullscreen, orientation, useMediaQuery) → read src/components/Layout/README.md KioskFrame と 1 画面に収める画面 | hide frame parts / fill per route: frame.ts beside the route (frame.override.ts in a lower repo) → read src/app/_layout/frame/README.md
