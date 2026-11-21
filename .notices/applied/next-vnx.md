@@ -308,3 +308,4 @@
 - id:20261106-003534-room-socket-token-expiry | date:2026-11-21T05:21:45Z | commit:19574cfee | upstream:58240d120dc59835f4c30ae5b2568478daf7c121 | notes:-
 - id:20261106-011616-create-from-provider | date:2026-11-21T05:21:46Z | commit:f23eef197 | upstream:f48d81e34ef0cdb546d25c71848b3fa742bd6f51 | notes:-
 - id:20261106-094557-shared-shelf-admin-header-band | date:2026-11-21T05:24:24Z | commit:6593afab0 | upstream:a35c7c3ff42112acb24f05524224993fd49ffb06 | notes:admin-header and guarded-router dry-runs 0 changes / 0 stops after regen; routes:map, extensions:generate, registry:generate no diff; test:unsaved-guard 19/19; fork has no playwright.config.ts or own e2e; job check ok on 209d7573e + 9647551da
+- id:20261106-094821-shared-shelf-admin-header-portal | date:2026-11-21T05:26:18Z | commit:61b047ffb | upstream:51cfb0c7bc47133fa09b967ca042dc85a917deeb | notes:routes:map + extensions:generate no diff; test:screens 571/571
