@@ -345,3 +345,5 @@
 - id:20261108-164255-skill-format-rule | date:2026-11-21T06:00:23Z | commit:b827aa097 | upstream:4ae7302c29d8a68f390e884ce5e8e6ccab22aa60 | notes:-; waived: workflow/notices (D22)
 - id:20261108-171427-skill-format-flux | date:2026-11-21T06:00:24Z | commit:e7640823b | upstream:39ecc8d26a3cdc1ec613063349b0f3da9f69d441 | notes:-; waived: workflow/notices (D22)
 - id:20261108-170003-admin-screen-hooks | date:2026-11-21T06:00:24Z | commit:fd4375943 | upstream:4b6a8ade2572e5a943e13275d992e3bb24ed0dd6 | notes:default screens' small behavior changes per notice notes apply as-is; waived: workflow/notices (D22)
+- id:20261108-171814-config-lib-direction | date:2026-11-21T06:04:44Z | commit:7bce84376 | upstream:9831740958d7a0f64578315d411621197633657b | notes:-
+- id:20261108-171854-seed-fork-files-move | date:2026-11-21T06:04:44Z | commit:6aa0542ac | upstream:8bc30930e608260e60e36c00a37a21957045af3b | notes:no change here on purpose; a move to scripts/runner/seed/data/ would recreate a path the registry no longer reads
