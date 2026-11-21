@@ -451,3 +451,4 @@
 - id:20261111-072306-ship-kinds-safe-point-proposal | date:2026-11-21T08:28:37Z | commit:9c14ca814 | upstream:caca07d4127f8c55974a8e2489fdbee5fe2d0b05 | notes:-
 - id:20261111-073037-picked-notice-without-index-row | date:2026-11-21T08:28:37Z | commit:6e958ae64 | upstream:0b9a6784e81e94b22137d89e4f4ed9e5500f415e | notes:the #44 deferral (D17) to #347 still stands; this segment only relaxes pnpm check notices for picked bodies
 - id:20261111-111325-primitives-radix | date:2026-11-21T08:28:39Z | commit:24093f024 | upstream:abb5dcc59ff74fad5e4c246e3136c50f08a5c05b | notes:-
+- id:20261111-122356-district-map-requires-test-core-only | date:2026-11-21T08:28:40Z | commit:571cd1f93 | upstream:706aa39e1e3c810e1f607dd7a3d4d7fd9a1624fb | notes:-
