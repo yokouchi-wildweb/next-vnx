@@ -3,7 +3,7 @@
 
 "use client";
 
-import { useDeleteDomain } from "@/lib/crud/hooks";
+import { useDeleteDomain } from "@/lib/crud";
 import { saveClient } from "../services/client/saveClient";
 
 export const useDeleteSave = () => useDeleteDomain("saves/delete", saveClient.delete, "saves");

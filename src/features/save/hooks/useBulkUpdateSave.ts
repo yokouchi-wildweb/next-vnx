@@ -3,7 +3,7 @@
 
 "use client";
 
-import { useBulkUpdateDomain } from "@/lib/crud/hooks";
+import { useBulkUpdateDomain } from "@/lib/crud";
 import { saveClient } from "../services/client/saveClient";
 import type { Save } from "../entities";
 import type { SaveUpdateFields } from "../entities/form";

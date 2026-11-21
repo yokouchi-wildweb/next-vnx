@@ -3,7 +3,7 @@
 
 "use client";
 
-import { useCreateDomain } from "@/lib/crud/hooks";
+import { useCreateDomain } from "@/lib/crud";
 import { saveClient } from "../services/client/saveClient";
 import type { Save } from "../entities";
 import type { SaveCreateFields } from "../entities/form";

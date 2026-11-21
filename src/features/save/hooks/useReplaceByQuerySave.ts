@@ -3,7 +3,7 @@
 
 "use client";
 
-import { useReplaceByQueryDomain } from "@/lib/crud/hooks";
+import { useReplaceByQueryDomain } from "@/lib/crud";
 import { saveClient } from "../services/client/saveClient";
 import type { Save } from "../entities";
 import type { SaveCreateFields } from "../entities/form";

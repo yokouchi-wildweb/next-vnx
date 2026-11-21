@@ -3,12 +3,12 @@
 
 "use client";
 
-import { useDomain } from "@/lib/crud/hooks";
+import { useDomain } from "@/lib/crud";
 import { saveClient } from "../services/client/saveClient";
 import type { Save } from "../entities";
 
 export const useSave = (id?: string | null) =>
   useDomain<Save | undefined>(
     id ? `save:${id}` : null,
-    () => saveClient.getById(id!) as Promise<Save>,
+    () => saveClient.get(id!) as Promise<Save>,
   );

@@ -10,8 +10,8 @@ import SearchBox from "@/components/Admin/SearchBox";
 import { DataMigrationButton } from "@/lib/dataMigration";
 import { Button } from "@/components/Button/Button";
 import { useSearchParams } from "next/navigation";
-import { CreateButton } from "@/lib/crud/components";
-import { getAdminPaths } from "@/lib/crud/utils";
+import { CreateButton } from "@/lib/crud";
+import { getAdminPaths } from "@/lib/domain";
 import { domainDisplay as saveDisplay } from "@/features/save/entities/display";
 
 const paths = getAdminPaths("saves");

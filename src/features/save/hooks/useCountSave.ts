@@ -3,9 +3,9 @@
 
 "use client";
 
-import { useCountDomain } from "@/lib/crud/hooks";
+import { useCountDomain } from "@/lib/crud";
 import { saveClient } from "../services/client/saveClient";
-import type { CountParams } from "@/lib/crud/types";
+import type { CountParams } from "@/lib/crud";
 
 export const useCountSave = (params: CountParams) => {
   const count = saveClient.count;

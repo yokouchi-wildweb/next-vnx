@@ -3,7 +3,7 @@
 
 "use client";
 
-import { useBulkDeleteByIdsDomain } from "@/lib/crud/hooks";
+import { useBulkDeleteByIdsDomain } from "@/lib/crud";
 import { saveClient } from "../services/client/saveClient";
 
 export const useBulkDeleteByIdsSave = () => {
