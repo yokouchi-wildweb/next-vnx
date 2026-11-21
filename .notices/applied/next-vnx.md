@@ -402,3 +402,4 @@
 - id:20261109-185533-shared-shelf-styles-core-names | date:2026-11-21T07:50:27Z | commit:a89b663f4 | upstream:702c18204d897278d49c8d89c43e37529bdf84fc | notes:git ls-files src/styles/core/*.default.css empty; diff to upstream tip in src/styles/core = later upstream segments only; waived: workflow/notices (D22)
 - id:20261109-201759-shared-shelf-explain-tool | date:2026-11-21T07:52:45Z | commit:a6419f03b | upstream:221fd5e85a460e38a86384c633b2bc8055e70d42 | notes:-; waived: workflow/notices (D22)
 - id:20261109-201343-core-domain-aliases | date:2026-11-21T07:54:48Z | commit:cfd801462 | upstream:2aeb56c4ad2aa93b70e5fce0046e832051fb9953 | notes:-
+- id:20261109-211240-fingerprint-switch-merge | date:2026-11-21T07:54:50Z | commit:6b0bb4e32 | upstream:6279e7a374de83b8c655c476c3722254538409b9 | notes:-
