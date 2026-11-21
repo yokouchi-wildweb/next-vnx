@@ -9,10 +9,11 @@
 | 種類 `kind` | 見つけ方 | 名前 | config | 上書き |
 |---|---|---|---|---|
 | `features`(ドメイン) | `src/features/` と `src/features/core/` の直下の `_` で始まらないフォルダ | フォルダ名(core は `core: true`) | `<dir>/config.ts` | `src/config/features/<名前>.config.ts` |
-| `lib` | `src/lib/` の直下のフォルダ | フォルダ名 | `<dir>/config.ts` | `src/config/lib/<名前>.config.ts` |
+| `lib` | `src/lib/` の直下のフォルダ(見つけ方は `src/lib/libPackage` の `listLibsFrom` と同じ 1 つの決まり) | フォルダ名 | `<dir>/config.ts` | `src/config/lib/<名前>.config.ts` |
 | `frame`(枠) | `src/app/**/_layout/config.ts` の `frame: "<名前>"` の宣言(宣言の無い `_layout` は地区でない) | 宣言の名前 | `<_layout>/config.ts` | `src/config/layout/<名前>.config.ts` |
 | `proxies` | `src/proxies/`(全体で 1 つ) | `proxies` | `src/proxies/config.ts` | `src/config/proxies/proxies.config.ts` |
 
+- 描画専用の値を持つ地区だけ、`config.ts` の隣に `config.ui.ts`、上書きは `<名前>.ui.config.ts`(同じフォルダ)を並べます。上書きの置き方と 1 対 1 の検査: [src/config/README.md](../../config/README.md)・`pnpm check config-overrides`
 - cron task・role・setting の項目・storage の用途などは地区ではなく、どこかの地区の受け口の項目です
 - 門(`src/featureGate/rules/<名前>.ts`)は地区と別の単位です(複数のドメインを束ねる門・ドメインの無い門があります)。地区の `gates` は「features に自分を持つ規則」です
 - 所有(どのリポの物か)はこの地図に載せません。所有の軸は `src/lib/forkOwnership`・`src/lib/folderCatalog`(CATALOG.md)です
@@ -34,8 +35,8 @@ const { districts, problems } = readDistrictMap({ listDir, readText });
 - `listDir(rel)` = フォルダの直下の `{ name, isDir }[]`(無ければ `[]`)、`readText(rel)` = 本文(無ければ `null`)。パスはリポジトリ直下からの相対
 - `problems` が空でなければ、地図は使わずに直します(生成器は書きません)
 - 戻り値には `tableFiles`(features の地区の表と定義ファイル、パス順 → 出現順。schemaRegistry が使う、jsonl には載せない)と `tableProblems`(表名を字面で読めない問題だけ)もあります
-- 使い手: 登録表の生成(ドメインの一覧・表・domain.json・storagePurposes.ts、`scripts/structure/registry`)・門の生成の featureTables(`scripts/structure/extensions/derive/featureTables.mjs`)
-- 字面の読み手 `readTableNames`・`readDomainEntry`・`readRuleFeatures`・`readFrameName` も出しています
+- 使い手: 登録表の生成(ドメインの一覧・表・domain.json・storagePurposes.ts、`scripts/structure/registry`)・門の生成の featureTables(`scripts/structure/extensions/derive/featureTables.mjs`)・上書きと持ち主の 1 対 1 の検査(`scripts/structure/config-overrides`)
+- 字面の読み手 `readTableNames`・`readDomainEntry`・`readRuleFeatures`・`readFrameName`・`readOverrideImports`(持ち主の上書きに許す読み込みの宣言 `overrideImports`、lint `config-overrides/literal-only` が読む。地図には載せない)も出しています
 - 4 種と見つけ方の定数は `kinds.mjs`
 - 受け口の宣言(`extensionPoints.ts`)の唯一の読み手 `declarations.mjs` もここにある(`collectPoints`・`readDeclaration`・`literalOf`。生成器・所有の検査の単位名・配線のテストが読む)。古い置き場 `src/lib/forkOwnership/declarations.mjs` は再 export だけで、予告の後に消す
 - 点つきの名前の分類 `dottedNames.mjs` もここにある: 受け口のファイル名の点つきの形の唯一の分類。印なし `<名前>` / 既定 `<名前>.default` / 丸ごと置き換え `<名前>.replace` / 一部の上書き `<対象>.override`(`<対象>` は `user.role` のように `.` を含んでよい)/ client の口 `<名前>.client` / テスト `.test`・`.spec`・`.d` / それ以外 = 旧い fork の名前の印。生成器・タスク・常時実行の例外・`src/wiring` の目録・screens の検査・所有の検査が使い、旧い印は止めて共有の棚の印の移行の notice を案内する(`oldMarkerProblem`)。古い置き場 `src/lib/forkOwnership/dottedNames.mjs` は再 export だけで、予告の後に消す
@@ -45,7 +46,7 @@ const { districts, problems } = readDistrictMap({ listDir, readText });
 
 ## 各地区の欄(`District`)
 
-`kind`・`name`・`core`(features だけ true / false、ほかは null)・`dir`・`config` と `override`(`{ path, exists }`)・`apiKeys`(domainEntry のキー)・`tables`(地区の中の `pgTable` の表名、テストを除く)・`requires`(domainEntry の requires)・`gates`(features に自分を持つ規則の名前)・`receptacles`(地区の中の extensionPoints.ts の点の名前)・`frame`(枠だけ)。
+`kind`・`name`・`core`(features だけ true / false、ほかは null)・`dir`・`config` と `override`(`{ path, exists }`)・`uiConfig` と `uiOverride`(描画専用の `config.ui.ts` と `<名前>.ui.config.ts`、同じ形)・`apiKeys`(domainEntry のキー)・`tables`(地区の中の `pgTable` の表名、テストを除く)・`requires`(domainEntry の requires)・`gates`(features に自分を持つ規則の名前)・`receptacles`(地区の中の extensionPoints.ts の点の名前)・`frame`(枠だけ)。
 
 載せない物: 値・access・関数・門の pathPatterns と enabled・受け口の項目の一覧・所有。
 
