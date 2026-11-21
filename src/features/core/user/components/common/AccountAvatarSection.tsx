@@ -3,10 +3,16 @@
 
 "use client";
 
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useRef, useState } from "react";
 import { CameraIcon, ImageIcon, Trash2Icon, UserIcon } from "lucide-react";
 
+import { Button } from "@/components/Form/Button";
+import { Input } from "@/components/Form/Input/Manual";
+import { Flex } from "@/components/Layout/Flex";
+import { InBlock } from "@/components/Layout/InBlock";
 import { Stack } from "@/components/Layout/Stack";
+import { Para } from "@/components/TextBlocks";
+import { ActionPopover } from "@/components/Overlays/Popover";
 import { Spinner } from "@/components/Overlays/Loading/Spinner";
 import { AppImage } from "@/components/Media/AppImage";
 import {
@@ -38,70 +44,11 @@ type AccountAvatarSectionProps = {
 function DefaultFallback({ size, children }: { size: number; children?: ReactNode }) {
   const iconSize = size * 0.45;
   return (
-    <span
-      className="flex items-center justify-center rounded-full bg-primary/10"
-      style={{ width: size, height: size }}
-    >
+    <InBlock className="flex items-center justify-center rounded-full bg-primary/10" style={{ width: size, height: size }}>
       {children ?? (
-        <UserIcon
-          className="text-primary"
-          style={{ width: iconSize, height: iconSize }}
-          strokeWidth={1.5}
-        />
+        <UserIcon className="text-primary" style={{ width: iconSize, height: iconSize }} strokeWidth={1.5} />
       )}
-    </span>
-  );
-}
-
-// --- アバターメニュー ---
-
-type AvatarMenuProps = {
-  onChangeImage: () => void;
-  onRemoveImage: () => void;
-  onClose: () => void;
-};
-
-function AvatarMenu({ onChangeImage, onRemoveImage, onClose }: AvatarMenuProps) {
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    function handleClickOutside(e: MouseEvent) {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        onClose();
-      }
-    }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [onClose]);
-
-  return (
-    <div
-      ref={menuRef}
-      className="absolute top-full left-1/2 z-50 mt-2 w-40 -translate-x-1/2 overflow-hidden rounded-lg border border-border bg-popover shadow-md"
-    >
-      <button
-        type="button"
-        className="flex w-full items-center gap-2.5 px-3 py-2.5 text-sm text-popover-foreground transition-colors hover:bg-muted"
-        onClick={() => {
-          onChangeImage();
-          onClose();
-        }}
-      >
-        <ImageIcon className="h-4 w-4 text-muted-foreground" />
-        画像を変更
-      </button>
-      <button
-        type="button"
-        className="flex w-full items-center gap-2.5 px-3 py-2.5 text-sm text-destructive-text transition-colors hover:bg-muted"
-        onClick={() => {
-          onRemoveImage();
-          onClose();
-        }}
-      >
-        <Trash2Icon className="h-4 w-4" />
-        画像を削除
-      </button>
-    </div>
+    </InBlock>
   );
 }
 
@@ -132,17 +79,19 @@ export function AccountAvatarSection({
     fileInputRef.current?.click();
   }, []);
 
-  const handleClick = useCallback(() => {
-    if (isBusy) return;
-
-    if (currentAvatarUrl) {
-      // 画像設定済み → メニュー表示
-      setMenuOpen((prev) => !prev);
-    } else {
-      // 画像未設定 → 直接ファイル選択
-      openFileSelector();
-    }
-  }, [isBusy, currentAvatarUrl, openFileSelector]);
+  // 丸を押した時: 画像設定済み → メニュー(ActionPopover)を開く / 未設定 → メニューを出さずにファイル選択 / 処理中 → 何もしない
+  const handleMenuOpenChange = useCallback(
+    (next: boolean) => {
+      if (!next) {
+        setMenuOpen(false);
+        return;
+      }
+      if (isBusy) return;
+      if (currentAvatarUrl) setMenuOpen(true);
+      else openFileSelector();
+    },
+    [isBusy, currentAvatarUrl, openFileSelector],
+  );
 
   const handleRemoveImage = useCallback(() => {
     void remove();
@@ -163,68 +112,63 @@ export function AccountAvatarSection({
 
   return (
     <Stack gap="2xs">
-      <div className="flex flex-col items-center gap-2 py-2">
+      <Flex direction="column" align="center" className="gap-2 py-2">
         {/* アバター */}
-        <div className="relative">
-          <button
-            type="button"
-            className="group relative cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-            onClick={handleClick}
-            disabled={isBusy}
-            aria-label="アバター画像を変更"
-          >
-            {currentAvatarUrl ? (
-              <span className="block overflow-hidden rounded-full" style={{ width: size, height: size }}>
-                <AppImage
-                  src={currentAvatarUrl}
-                  alt={user.name ?? "アバター"}
-                  sizes={`${size}px`}
-                  className="h-full w-full"
-                />
-              </span>
-            ) : (
-              <DefaultFallback size={size}>{children}</DefaultFallback>
-            )}
-
-            {/* オーバーレイ */}
-            <span className="absolute inset-0 flex items-center justify-center rounded-full bg-overlay/0 transition-colors group-hover:bg-overlay/40">
-              {isBusy ? (
-                <Spinner className="h-6 w-6 text-overlay-foreground opacity-0 group-hover:opacity-100" />
+        <ActionPopover
+          open={menuOpen}
+          onOpenChange={handleMenuOpenChange}
+          side="bottom"
+          align="center"
+          actions={[
+            { label: "画像を変更", icon: ImageIcon, onClick: openFileSelector },
+            { label: "画像を削除", icon: Trash2Icon, onClick: handleRemoveImage, variant: "destructive" },
+          ]}
+          trigger={
+            <Button
+              type="button"
+              variant="none"
+              size="none"
+              iconSizing="none"
+              propagateClick
+              // Button の土台の transition・disabled の薄さと止めた矢印を生の button と同じに戻す(処理中も乗るとスピナーが出る)
+              className="group relative cursor-pointer rounded-full transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-pointer disabled:opacity-100"
+              disabled={isBusy}
+              aria-label="アバター画像を変更"
+            >
+              {currentAvatarUrl ? (
+                <InBlock className="block overflow-hidden rounded-full" style={{ width: size, height: size }}>
+                  <AppImage
+                    src={currentAvatarUrl}
+                    alt={user.name ?? "アバター"}
+                    sizes={`${size}px`}
+                    className="h-full w-full"
+                  />
+                </InBlock>
               ) : (
-                <CameraIcon className="h-6 w-6 text-overlay-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+                <DefaultFallback size={size}>{children}</DefaultFallback>
               )}
-            </span>
-          </button>
 
-          {/* メニュー */}
-          {menuOpen && (
-            <AvatarMenu
-              onChangeImage={openFileSelector}
-              onRemoveImage={handleRemoveImage}
-              onClose={() => setMenuOpen(false)}
-            />
-          )}
-        </div>
+              {/* オーバーレイ */}
+              <InBlock className="absolute inset-0 flex items-center justify-center rounded-full bg-overlay/0 transition-colors group-hover:bg-overlay/40">
+                {isBusy ? (
+                  <Spinner className="h-6 w-6 text-overlay-foreground opacity-0 group-hover:opacity-100" />
+                ) : (
+                  <CameraIcon className="h-6 w-6 text-overlay-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+                )}
+              </InBlock>
+            </Button>
+          }
+        />
 
         {/* ユーザー名 */}
-        <p className="text-base font-medium text-foreground">
-          {user.name ?? "未設定"}
-        </p>
+        <Para className="my-0 text-base font-medium text-foreground">{user.name ?? "未設定"}</Para>
 
         {/* エラー表示 */}
-        {error && (
-          <p className="text-xs text-destructive-text">{error}</p>
-        )}
-      </div>
+        {error && <Para className="my-0 text-xs text-destructive-text">{error}</Para>}
+      </Flex>
 
       {/* 非表示ファイル入力 */}
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept={acceptTypes}
-        className="hidden"
-        onChange={handleFileChange}
-      />
+      <Input ref={fileInputRef} type="file" accept={acceptTypes} hidden onChange={handleFileChange} />
     </Stack>
   );
 }

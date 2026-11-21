@@ -1,11 +1,12 @@
 # ワークツリー (worktree)
 
-同じリポジトリを別フォルダにもう 1 つ展開し、別ブランチの作業を並行して進めるための道具です。
-`git worktree add` だけでは gitignore 対象 (env / node_modules 等) が入らず DB 操作などが動かないため、それを埋めます。
+## Overview
 
-Claude に任せるときは worktree スキル (`.claude/skills/worktree/`) が同じコマンドを使います。処理の本体はここだけに置きます。
+- 同じリポジトリを別フォルダにもう 1 つ展開し、別ブランチの作業を並行して進めるための道具です。
+- `git worktree add` だけでは gitignore 対象 (env / node_modules 等) が入らず DB 操作などが動かないため、それを埋めます。
+- Claude に任せるときは worktree スキル (`.claude/skills/worktree/`) が同じコマンドを使います。処理の本体はここだけに置きます。
 
-## コマンド
+## Usage
 
 ```bash
 pnpm workflow worktree new <branch> [--from <base>] [--path <dir>]
@@ -36,7 +37,17 @@ pnpm workflow worktree remove <path>
 - gitignore 対象 (env / node_modules) はフォルダごと消える
 - ブランチとコミットは残る。不要ならマージ済みを確かめて `git branch -d <branch>`
 
-## 持ち込み一覧 (`include`)
+### 注意
+
+- **DB は本体と共有**: env を複製するので同じ DB を指す。ワークツリーで `db:push` すると本体の開発 DB も変わる
+- **同じブランチは 2 か所で同時にチェックアウトできない** (git が拒否する)
+- **dev サーバーを同時に立てるとき**: `pnpm workflow dev-tab run` で立てる (空いているポートを選び、`APP_BASE_URL` もそのポートに合わせる。[dev-tab/README.md](../dev-tab/README.md))
+- **Claude Code の自動メモリはフォルダごとに別**: ワークツリーで起動したセッションからは本体のメモリが見えない。`CLAUDE.md` と `.claude/rules/` は git 管理なのでどちらでも読まれる
+- `servers/room/` は独立した package なので、使うならワークツリー側で別途 install する
+
+## Extension
+
+### 持ち込み一覧 (`include`)
 
 - 書式は `.gitignore` と同じ。パスはリポジトリのルートから
 - 複製されるのは「一覧に一致し、かつ gitignore 対象」のファイルだけ。git 管理のファイルは対象外 (ブランチから展開されるため)
@@ -45,28 +56,22 @@ pnpm workflow worktree remove <path>
 - `node_modules` は入れない (`pnpm workflow worktree new` が `pnpm install` する)
 - fork が足すものは `# --- fork entries below ---` より下に書く (merge で衝突しにくくするため)
 
+## Internals
+
 ### Claude Code の `.worktreeinclude` との関係
 
 Claude Code は、自分で作るワークツリー (`claude --worktree` / サブエージェントの worktree 分離 / デスクトップ版の並列セッション) に、リポジトリ直下の `.worktreeinclude` を同じ規則で読んで複製します。
 
-このリポジトリでは直下にファイルを増やさないため、一覧を `scripts/workflow/worktree/include` に置き、Claude Code の仕組みには乗せていません。ワークツリーは明示したときだけ `pnpm workflow worktree new` で作る運用のためです。Claude Code 側のワークツリーを常用するようになったら、一覧を直下の `.worktreeinclude` に移し、`lib.ts` の `INCLUDE_FILE` を書き換えます。
+このリポジトリでは直下にファイルを増やさないため、一覧を `scripts/workflow/worktree/include`(`lib.ts` の `INCLUDE_FILE`)に置き、Claude Code の仕組みには乗せていません。ワークツリーは明示したときだけ `pnpm workflow worktree new` で作る運用のためです。直下に `.worktreeinclude` は無いので、Claude Code が自分で作るワークツリーには env などが複製されません。
 
 Claude Code のワークツリーは `.claude/worktrees/` (リポジトリの内側) にできるため、`eslint.config.mjs` で除外しています (tsc はドットで始まるフォルダを拾わないので不要)。
 
-## 共有されるもの・別々になるもの
+### 共有されるもの・別々になるもの
 
 - 共有: コミット・ブランチ・stash・git の設定 (片方でコミットすると、もう片方から `git log <branch>` ですぐ見える)
 - 別々: 作業中のファイル・ステージング・チェックアウト中のブランチ・gitignore 対象のファイル
 
-## 注意
-
-- **DB は本体と共有**: env を複製するので同じ DB を指す。ワークツリーで `db:push` すると本体の開発 DB も変わる
-- **同じブランチは 2 か所で同時にチェックアウトできない** (git が拒否する)
-- **dev サーバーを同時に立てるとき**: `pnpm workflow dev-tab run` で立てる (空いているポートを選び、`APP_BASE_URL` もそのポートに合わせる。[dev-tab/README.md](../dev-tab/README.md))
-- **Claude Code の自動メモリはフォルダごとに別**: ワークツリーで起動したセッションからは本体のメモリが見えない。`CLAUDE.md` と `.claude/rules/` は git 管理なのでどちらでも読まれる
-- `servers/room/` は独立した package なので、使うならワークツリー側で別途 install する
-
-## テスト
+## Verification
 
 ```bash
 pnpm test scripts/workflow/worktree/worktree.test.ts

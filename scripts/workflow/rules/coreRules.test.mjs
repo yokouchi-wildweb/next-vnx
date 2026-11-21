@@ -7,31 +7,22 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, matchesGlob } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parsePaths, staticPrefix } from "./lib.rulePaths.mjs";
+import { nestedBrace, parsePaths, staticPrefix } from "./lib.rulePaths.mjs";
+import { isForkPlace, parseIntakeRows } from "./lib.ruleCoverage.mjs";
+import { INTAKE_PATH } from "../../../src/lib/forkOwnership/check.mjs";
 import { formatProblems, LINEAGE_FILE, parseLineage } from "../../../src/lib/forkOwnership/lineage.mjs";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 const coreDir = ".claude/rules/core";
-const MAX_CLAUDE_MD_LINES = 200;
-const MAX_CLAUDE_MD_LINE_CHARS = 400;
 
 const claudeMd = readFileSync(join(repoRoot, "CLAUDE.md"), "utf8");
+const designPath = join(repoRoot, coreDir, "design.md");
+const designMd = existsSync(designPath) ? readFileSync(designPath, "utf8") : "";
 const ruleFiles = readdirSync(join(repoRoot, coreDir)).filter((f) => f.endsWith(".md")).sort();
+const intake = parseIntakeRows(readFileSync(join(repoRoot, INTAKE_PATH), "utf8"));
 const tracked = execFileSync("git", ["ls-files"], { cwd: repoRoot, encoding: "utf8" }).split("\n").filter(Boolean);
 
-test(`CLAUDE.md は ${MAX_CLAUDE_MD_LINES} 行未満`, () => {
-  const lines = claudeMd.split("\n").length - (claudeMd.endsWith("\n") ? 1 : 0);
-  assert.ok(lines < MAX_CLAUDE_MD_LINES, `CLAUDE.md が ${lines} 行です。細部は README か ${coreDir}/ へ移してください`);
-});
-
-test(`CLAUDE.md の各行は ${MAX_CLAUDE_MD_LINE_CHARS} 字以内`, () => {
-  // FORMAT_RULE: 長い行は sub-bullet に割る(字数は JS の文字列長 = UTF-16 単位で数える)
-  const long = claudeMd
-    .split("\n")
-    .map((text, index) => ({ line: index + 1, length: text.length }))
-    .filter((item) => item.length > MAX_CLAUDE_MD_LINE_CHARS);
-  assert.deepEqual(long, [], `${MAX_CLAUDE_MD_LINE_CHARS} 字を超える行: ${long.map((item) => `${item.line} 行目(${item.length} 字)`).join(", ")}。sub-bullet に割ってください`);
-});
+// 大きさ(字数の線)と 1 行 400 字は size.mjs(lib.ruleSize.mjs)が見る
 
 test(`${coreDir}/ のファイルが 1 つ以上ある`, () => {
   assert.ok(ruleFiles.length > 0);
@@ -45,8 +36,9 @@ for (const file of ruleFiles) {
     for (const p of paths) {
       const prefix = staticPrefix(p);
       if (prefix === null) {
-        if (!tracked.includes(p)) problems.push(`${p}: ファイルが存在しません`);
-      } else if (prefix !== "" && !existsSync(join(repoRoot, prefix))) {
+        if (!tracked.includes(p) && !isForkPlace(p, intake)) problems.push(`${p}: ファイルが存在しません`);
+      } else if (prefix !== "" && !existsSync(join(repoRoot, prefix)) && !isForkPlace(p, intake)) {
+        // fork にだけある場所(.fork-ownership/ 等)と書き場所の一覧の場所は、上流の木に無くてよい
         problems.push(`${p}: ${prefix} が存在しません(移動・改名?)`);
       }
     }
@@ -57,13 +49,15 @@ for (const file of ruleFiles) {
     );
   });
 
-  test(`${coreDir}/${file}: CLAUDE.md から参照されている`, () => {
-    assert.ok(claudeMd.includes(`${coreDir}/${file}`), `CLAUDE.md に ${coreDir}/${file} への案内行がありません`);
+  test(`${coreDir}/${file}: CLAUDE.md か ${coreDir}/design.md の地図から参照されている`, () => {
+    // core のファイルの地図の持ち手は design.md(CLAUDE.md は設計の時に要る物だけを指す)
+    const ref = `${coreDir}/${file}`;
+    assert.ok(claudeMd.includes(ref) || designMd.includes(ref), `CLAUDE.md にも ${coreDir}/design.md の地図にも ${ref} がありません`);
   });
 }
 
-test(`CLAUDE.md が参照する ${coreDir}/*.md が実在する`, () => {
-  const refs = [...claudeMd.matchAll(/\.claude\/rules\/core\/([\w-]+\.md)/g)].map((m) => m[1]);
+test(`CLAUDE.md と ${coreDir}/design.md の地図が参照する ${coreDir}/*.md が実在する`, () => {
+  const refs = [...`${claudeMd}\n${designMd}`.matchAll(/\.claude\/rules\/core\/([\w-]+\.md)/g)].map((m) => m[1]);
   const missing = [...new Set(refs)].filter((f) => !ruleFiles.includes(f));
   assert.deepEqual(missing, []);
 });
@@ -74,6 +68,16 @@ test("staticPrefix / parsePaths の部品", () => {
   assert.equal(staticPrefix("src/proxy.ts"), null);
   assert.deepEqual(parsePaths('---\npaths:\n  - "a/**"\n  - "b.ts"\n---\n# x\n'), ["a/**", "b.ts"]);
   assert.equal(parsePaths("# no frontmatter\n"), null);
+});
+
+test("nestedBrace: 入れ子の波かっこだけを見分ける(Claude Code の paths は入れ子を当てない)", () => {
+  assert.equal(nestedBrace("src/features/*/{*.ts,{components,hooks}/**}"), true);
+  assert.equal(nestedBrace("src/{a,{b,c}}/**"), true);
+  assert.equal(nestedBrace("src/features/**/{domain.json,entities/**,messages/*.ts}"), false);
+  assert.equal(nestedBrace("src/styles/{**/gradient,z-layer}.css"), false);
+  assert.equal(nestedBrace("src/{a,b}/{c,d}.ts"), false);
+  assert.equal(nestedBrace("src/**/*.tsx"), false);
+  assert.equal(nestedBrace("src/\\{a,{b}}.ts"), false);
 });
 
 test(`${LINEAGE_FILE}: 書式(frontmatter なし・区切り行がちょうど 1 つ・各節は fork の名前の ## 見出しで区切り行で閉じる)`, () => {

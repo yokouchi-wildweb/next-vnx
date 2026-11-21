@@ -4,9 +4,11 @@ paths:
   - "src/proxies/**"
   - "scripts/structure/proxies/**"
   - "src/featureGate/**"
+  - "src/config/featureGate/**"
 ---
-# PROXY
-> part of the CLAUDE.md contract (see CORE_RULES): upstream-owned, never edit downstream (gap → /order <upstream>) | FORMAT_RULE applies
+# proxy
+> **ROLE**: loaded when writing the proxy, its items or the feature gate | holds PROXY detail
+> Tier1-owned: forks never edit (gap → /order <direct parent>)
 
 entry: src/proxy.ts builds one ctx per request and runs src/proxies/index.ts | handler returns Response (intercept) or void (pass) → fallback NextResponse.next() + decorators (skipped when a handler intercepts) | x-pathname: proxy.ts sets it on request headers → server components read headers().get("x-pathname")
 chain: skeleton (upstream, hand-written in index.ts) maintenance → demoMode → featureGate → redirect, decorators attribution → inviteLink | then the frame: items in file-name order (no Tier order), independent of each other | never before the skeleton (need → ask upstream)
@@ -14,3 +16,8 @@ add: item = src/proxies/\<name\>.ts (upstream and fork alike, no fork-name marke
 - generator: declaration src/proxies/extensionPoints.ts → lists src/proxies/extensions/ (never hand-edit; pnpm check extensions runs at build) | ref: scripts/structure/extensions/README.md
 user: `await ctx.user()` = DB-synced user, lazy + memoized per request, null unless an available status (or DB unconfigured) | resolver = auth createProxyUser, built only in src/proxy.ts | items never resolve the session themselves (lint page-authz/session-api-callsite on src/proxies/**)
 gate: the proxy item featureGate.ts only calls gate.path and builds the response | rules, always-on entries, fork exceptions, guards → src/featureGate/README.md
+
+feature_gate (MANDATORY): feature = human-toggled unit = rule src/featureGate/rules/\<name\>.ts = FeatureName (pathPatterns, domains, dependsOn AND, anyOf OR, defaultEnabled; fork values src/config/featureGate/switches.config.ts) | domain = no switch of its own, open if any open feature lists it (none = base) | closed → paths 404, tables / generic API / cron closed | ref: src/featureGate/README.md
+- read: gate.enabled/assert/path/filter, client useGate(), node.ts = scripts/tests | links = shelf Link | 1 URL = 1 feature (nested → dependsOn parent) | new route/feature → its rule | always-on entries close themselves | pnpm ops features list|set | test: FEATURE_GATE_CHECK=all pnpm test src/featureGate scripts/structure/proxies
+- outside: code outside a gated domain that uses it → wrap with the gate (requires / gate / required/) | unused upstream page → close its feature
+gate_values_in_range: a range's gate values (e.g. the admin frame's) are computed inside that range's guard layout, never at the root (no admin addresses in public HTML)
