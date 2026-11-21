@@ -427,3 +427,5 @@
 - id:20261110-162433-demo-domain-config | date:2026-11-21T08:11:40Z | commit:f77bd4c23 | upstream:1368f76cb3825fde988f2d8f4b059eded01b85fb | notes:intake merge clean; generate district-map no diff; check config-overrides / check proxies pass; waived: workflow/notices (D22)
 - id:20261110-153418-feature-gate-l3-switch-write | date:2026-11-21T08:15:07Z | commit:d4b53ca28 | upstream:1a43e5afc4872dc21e78282ee00cd859b884b827 | notes:checked on rr2/summit/depot (this parallel branch predates J261's switch)
 - id:20261110-153751-purchase-complete-no-milestone-ui | date:2026-11-21T08:15:08Z | commit:168a42786 | upstream:7ddc9fd30840d73105526a6b235dbb35ba152783 | notes:-
+- id:20261110-153659-user-layout-readme-config-path | date:2026-11-21T08:15:09Z | commit:ef0be060d | upstream:7f23af6c662641ae791cef707e03ca26f4c6e0a1 | notes:-
+- id:20261110-154000-user-frame-test-tier1-only | date:2026-11-21T08:15:09Z | commit:b74300822 | upstream:9ea8195efc817a2d4cfecd92fe2b643d9ac7a925 | notes:-
