@@ -10,9 +10,11 @@ import { basename, join, posix } from "node:path";
 import { classifyDottedName, oldMarkerProblem } from "../../../src/lib/districtMap/dottedNames.mjs";
 import { readForkIdentity } from "../../../src/lib/forkOwnership/forkIds.mjs";
 
-import { DECLARATION_NAME, EXTENSIONS_DIR_NAME, SEARCH_ROOT, collectPoints } from "../../../src/lib/districtMap/declarations.mjs";
+import { DECLARATION_NAME, EXTENSIONS_DIR_NAME, SEARCH_ROOT, collectPoints, isListPoint } from "../../../src/lib/districtMap/declarations.mjs";
 import { createFeatureTables } from "./derive/featureTables.mjs";
 import { checkSettingRoles } from "./derive/settingRoles.mjs";
+import { checkOverrideKeys } from "./overrideKeys.mjs";
+import { checkOrphans, targetOf } from "./orphans.mjs";
 import { checkOverrides, isBlankSource } from "./overrides.mjs";
 import { checkPureImports, overrideKeys } from "./pureImports.mjs";
 import { planFrames } from "./frames.mjs";
@@ -272,8 +274,8 @@ export function planExtensions(repoRoot) {
   const identity = readForkIdentity(repoRoot);
   const { points: declared, problems } = collectPoints(repoRoot);
   problems.unshift(...identity.errors);
-  // writer の点の一覧は別の生成器が書く: ここでは探さず書かない(宣言の数にだけ入る)
-  const points = declared.filter((p) => !p.spec.writer);
+  // writer の点の一覧は別の生成器が書く・overrides の点は一覧を持たない: ここでは探さず書かない(宣言の数にだけ入る)
+  const points = declared.filter((p) => isListPoint(p.spec));
   const dirOf = (p) => posix.normalize(posix.join(p.owner, p.spec.dir));
   const allDirs = new Set(points.map(dirOf));
   const groups = new Map();
@@ -315,8 +317,10 @@ export function planExtensions(repoRoot) {
   }
   const { isTier1 } = identity;
   const switchCheck = checkSwitches(repoRoot, { isTier1 });
-  const overrideCheck = checkOverrides(repoRoot, { isTier1, receptacleDirs: allDirs });
-  problems.push(...switchCheck.problems, ...overrideCheck.problems);
+  const overrideCheck = checkOverrides(repoRoot, { isTier1 });
+  // 孤立の検査は 1 つ(.override・.replace、D165)。上書きの対象の点が受けた上書きの鍵は宣言と照らす
+  const orphanCheck = checkOrphans(repoRoot, { points: declared, receptacleDirs: allDirs });
+  problems.push(...switchCheck.problems, ...overrideCheck.problems, ...orphanCheck.problems, ...checkOverrideKeys(repoRoot, orphanCheck.overrides, targetOf));
   const intakePlan = planIntake(repoRoot, declared, switchCheck.switches);
   if (intakePlan && "problem" in intakePlan) problems.push(intakePlan.problem);
   const intake = intakePlan && !("problem" in intakePlan) ? intakePlan : null;
@@ -351,7 +355,7 @@ export function staleOutputs(repoRoot, outputs) {
 export function strayExtensionFiles(repoRoot, outputs, points) {
   const strays = [];
   const writerOutputs = new Set(points.filter((p) => p.spec.writer).map(outputOf));
-  const listPoints = points.filter((p) => !p.spec.writer);
+  const listPoints = points.filter((p) => isListPoint(p.spec));
   const walk = (dir, inside) => {
     if (!existsSync(join(repoRoot, dir))) return;
     for (const entry of readdirSync(join(repoRoot, dir), { withFileTypes: true })) {
