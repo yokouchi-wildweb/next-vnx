@@ -288,3 +288,4 @@
 - id:20261105-122620-media-upload-failure-blocks-submit | date:2026-11-21T05:16:02Z | commit:6fc12b3ad | upstream:b27ffd6d429ed2aafb97d6cdaf7bd15097f06753 | notes:-
 - id:20261105-123320-coin-issuance-ledger-source | date:2026-11-21T05:16:03Z | commit:6cc55a8e9 | upstream:1324eedb33db4d01e2577470a3a5840028ee8db8 | notes:no DB change
 - id:20261105-125702-mid-tier-lineage-downstream | date:2026-11-21T05:17:02Z | commit:1aaed1aa4 | upstream:1a565cf97dfebece77fb8147a99a4b05abc19efe | notes:readForkIdentity('.') prints none; job check (incl. ownership) passed on junction 678b373d9 + 7fcc80696
+- id:20261105-130531-wallet-reason-key | date:2026-11-21T05:17:02Z | commit:d85c77d96 | upstream:5ad77db8c00906e6571a8d096e008d4acb961517 | notes:-
