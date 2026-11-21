@@ -1,4 +1,4 @@
-// 管理画面の枠(AdminLayout・AdminProtectedLayout・InsaneProtectedLayout・AdminHeaderSlots)とページ枠部品(AdminPage・PageTitle)の
+// 管理画面の枠(AdminLayout・AdminProtectedLayout・InsaneProtectedLayout)とページ枠部品(AdminPage・AdminHeader)の
 // slot / props と、props なしの描画が slot 化の前(a77da63d)と同じことの検査(足したのは枠の根の data-frame-root・部位の data-slot="admin-*"・
 // insane の data-admin-main-wrapper だけ。data-slot の一覧と枠の表の結線は ./AdminFrame.test.tsx)。
 // 実行: pnpm test:admin-layout(test:user-layout と同じ方式: tsx + node:test のモジュールモック + react-dom/server の静的描画)
@@ -14,12 +14,6 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createElement, type ReactNode } from "react";
 
-import {
-  ADMIN_HEADER_CENTER_SLOT_ID,
-  ADMIN_HEADER_RIGHT_SLOT_ID,
-  ADMIN_HEADER_TITLE_SLOT_ID,
-  APP_HEADER_ELEMENT_ID,
-} from "@/components/AppFrames/constants";
 import { businessConfig } from "@/config/business.config";
 import { logoPath } from "@/utils/assets";
 
@@ -32,9 +26,31 @@ const marker = (name: string) => {
 const here = (path: string) => pathToFileURL(join(__dirname, path)).href;
 
 // ヘッダーの高さ: 既定は測った値 0(前の DOM の --app-header-height:0px)。null = 測る前
-const headerHeight: { current: number | null } = { current: 0 };
-mock.module("@/hooks/useHeaderHeight", { namedExports: { useHeaderHeight: () => headerHeight.current } });
-mock.module("@/components/Fanctional/DarkModeSwitch", { namedExports: { DarkModeSwitch: marker("darkmode") } });
+// AdminLayout はもうヘッダーの高さを測らない(呼ばれたら失敗させる)
+mock.module("@/hooks/useHeaderHeight", {
+  namedExports: {
+    useHeaderHeight: () => {
+      throw new Error("AdminLayout はヘッダーの高さを測らない");
+    },
+  },
+});
+// 明暗の切り替えの目印は受けた className を class に写す(行のはみ出しの決まり = shrink-0 を見る)
+mock.module("@/components/Fanctional/DarkModeSwitch", {
+  namedExports: { DarkModeSwitch: ({ className }: { className?: string }) => createElement("x-darkmode", className ? { class: className } : null) },
+});
+// 編集画面の「前後の項目へ移る」のデータ: 名前がとても長い今の項目 1 件(SP で行の幅を超える名前)
+const LONG_LABEL = "z".repeat(400);
+mock.module("@/lib/crud/hooks", {
+  namedExports: {
+    useDomainItemNavigation: () => ({
+      items: [{ id: "a", name: LONG_LABEL }],
+      currentId: "a",
+      getPath: (id: string) => `/admin/samples/${id}/edit`,
+      getLabel: (item: { name: string }) => item.name,
+      isLoading: false,
+    }),
+  },
+});
 mock.module("@/features/core/auth/hooks/useAuthSession", { namedExports: { useAuthSession: () => ({ isAuthenticated: false }) } });
 mock.module("@/components/Form/Button/Button", {
   namedExports: {
@@ -48,23 +64,21 @@ mock.module(here("../insane/_layout/InsaneSidebar.tsx"), { namedExports: { Insan
 
 let renderToStaticMarkup: typeof import("react-dom/server").renderToStaticMarkup;
 let AdminLayout: typeof import("./AdminLayout").AdminLayout;
-let AdminHeaderSlots: typeof import("./HeaderSlots").AdminHeaderSlots;
-let Header: typeof import("./Header").Header;
+let AdminHeader: typeof import("./AdminHeader").AdminHeader;
 let useAdminSidebarFrame: typeof import("./Sidebar/AdminSidebarFrame").useAdminSidebarFrame;
 let AdminProtectedLayout: typeof import("../(protected)/_layout/AdminProtectedLayout").AdminProtectedLayout;
 let InsaneProtectedLayout: typeof import("../insane/_layout").InsaneProtectedLayout;
 let AdminPage: typeof import("./AdminPage").default;
-let PageTitle: typeof import("./PageTitle").default;
+let AdminEditItemNavigator: typeof import("./AdminEditItemNavigator").AdminEditItemNavigator;
 before(async () => {
+  ({ AdminEditItemNavigator } = await import("./AdminEditItemNavigator"));
   ({ renderToStaticMarkup } = await import("react-dom/server"));
   ({ AdminLayout } = await import("./AdminLayout"));
-  ({ AdminHeaderSlots } = await import("./HeaderSlots"));
-  ({ Header } = await import("./Header"));
+  ({ AdminHeader } = await import("./AdminHeader"));
   ({ useAdminSidebarFrame } = await import("./Sidebar/AdminSidebarFrame"));
   ({ AdminProtectedLayout } = await import("../(protected)/_layout/AdminProtectedLayout"));
   ({ InsaneProtectedLayout } = await import("../insane/_layout"));
   AdminPage = (await import("./AdminPage")).default;
-  PageTitle = (await import("./PageTitle")).default;
 });
 
 const render = (node: ReactNode) => renderToStaticMarkup(node);
@@ -84,7 +98,7 @@ const LOGO_IMG = (variant: "dark" | "light", alt: string, className: string) =>
 const LOGO_PRELOAD = (variant: "dark" | "light") => `<link rel="preload" as="image" imageSrcSet="${logoSrcSet(variant)}"/>`;
 
 /** slot 化の前の旧 admin/layout.tsx が描いていた物のヘッダー(ロゴだけ AppImage 化で差し替え) */
-const BEFORE_HEADER = `<header id="header" data-slot="admin-header" class="flex items-center justify-between gap-3 px-4 py-[var(--admin-header-padding-y)] text-base bg-muted text-muted-foreground shadow-sm font-bold sm:px-6 sm:text-lg"><a class="block shrink-0 p-1 sm:p-2" href="/admin">${LOGO_IMG("dark", "管理画面ロゴ（ライトモード）", "block h-auto w-auto max-h-6 max-w-[120px] dark:hidden sm:max-h-12 sm:max-w-[300px]")}${LOGO_IMG("light", "管理画面ロゴ（ダークモード）", "hidden h-auto w-auto max-h-6 max-w-[120px] dark:block sm:max-h-12 sm:max-w-[300px]")}</a><div id="admin-header-title-slot" data-slot="admin-header-title" class="hidden min-w-0 shrink items-center border-l border-border/40 pl-4 sm:flex"></div><div id="admin-header-center-slot" data-slot="admin-header-center" class="flex min-w-0 flex-1 items-center justify-center"></div><div class="flex shrink-0 items-center gap-3"><div id="admin-header-right-slot" data-slot="admin-header-right" class="flex items-center gap-3"></div><x-darkmode></x-darkmode></div></header>`;
+const BEFORE_HEADER = `<header id="header" data-slot="admin-header" class="flex items-center justify-between gap-3 px-4 py-[var(--admin-header-padding-y)] text-base bg-muted text-muted-foreground shadow-sm font-bold sm:px-6 sm:text-lg"><a class="block shrink-0 p-1 sm:p-2" href="/admin">${LOGO_IMG("dark", "管理画面ロゴ（ライトモード）", "block h-auto w-auto max-h-6 max-w-[120px] dark:hidden sm:max-h-12 sm:max-w-[300px]")}${LOGO_IMG("light", "管理画面ロゴ（ダークモード）", "hidden h-auto w-auto max-h-6 max-w-[120px] dark:block sm:max-h-12 sm:max-w-[300px]")}</a><div data-slot="admin-header-title" class="hidden min-w-0 shrink items-center border-l border-border/40 pl-4 sm:flex"></div><div data-slot="admin-header-center" class="flex min-w-0 flex-1 items-center justify-center"></div><div class="flex shrink-0 items-center gap-3"><div data-slot="admin-header-right" class="flex items-center gap-3"></div><x-darkmode></x-darkmode></div></header>`;
 /** 既定の Header のロゴ画像が文書の先頭に出す preload(Header を描かないときは出ない) */
 const BEFORE_LOGO_PRELOAD = LOGO_PRELOAD("dark") + LOGO_PRELOAD("light");
 /** 同じく外枠全体 */
@@ -99,60 +113,47 @@ const BEFORE_PAGE = `<main data-component="Main" id="main" class="max-w-screen o
 const BEFORE_TITLE_PAGE = `<h1 class="tracking-tight text-2xl font-normal text-left relative px-4 py-2 text-foreground bg-gradient-to-tr from-secondary/15 via-secondary/5 to-transparent dark:from-secondary/30 dark:via-secondary/15 dark:to-transparent after:absolute after:left-4 after:-bottom-1 after:h-1 after:w-12 after:rounded-full after:bg-primary after:content-[&#x27;&#x27;] mb-8 sm:text-3xl">T</h1>`;
 const BEFORE_TITLE_HEADER = `<h1 class="tracking-tight text-2xl font-normal text-left relative px-4 py-2 text-foreground bg-gradient-to-tr from-secondary/15 via-secondary/5 to-transparent dark:from-secondary/30 dark:via-secondary/15 dark:to-transparent after:absolute after:left-4 after:-bottom-1 after:h-1 after:w-12 after:rounded-full after:bg-primary after:content-[&#x27;&#x27;] mb-8 sm:text-3xl sm:hidden">T</h1>`;
 
-// ---- AdminLayout(外枠)と header slot ----
+// ---- AdminLayout(外枠)と AdminHeader(行の部品・1 行スイッチ) ----
 
 /** 器になった後の外枠: ヘッダーを描かず、子の領域が上の余白で AdminPage の固定の行の高さを空ける(利用者の枠と同じ形) */
 const CONTAINER_OUTER = BEFORE_OUTER.replace(BEFORE_LOGO_PRELOAD, "")
   .replace(BEFORE_HEADER, "")
+  .replace(' style="--app-header-height:0px"', "")
   .replace('<div class="flex-1 min-h-0 flex flex-col overflow-clip">', '<div class="flex-1 min-h-0 flex flex-col overflow-clip pt-[var(--app-header-height,0px)]">');
-/** AdminPage の行 = 前の Header と同じ DOM + 置き方のクラス(上端に固定・全幅・header-layer) */
-const PAGE_HEADER = BEFORE_HEADER.replace(' sm:px-6 sm:text-lg">', ' sm:px-6 sm:text-lg fixed inset-x-0 top-0 header-layer">');
+/**
+ * 今の AdminHeader の行 = 前の Header の DOM から受け口の id 3 つを除き、行の高さを決まった値(--admin-header-row-height)に固定し
+ * (はみ出しは切る)、ロゴの箱の大きさを読み込みの前から決めた物(高さ + 縦横比。仕上がりの大きさは前と同じ)
+ */
+const HEADER = BEFORE_HEADER.replace(/ id="admin-header-(?:title|center|right)-slot"/g, "")
+  .replace('class="flex items-center justify-between gap-3 px-4 ', 'class="flex h-[var(--admin-header-row-height)] items-center justify-between gap-3 overflow-clip px-4 ')
+  .replace('class="block h-auto w-auto max-h-6 max-w-[120px] dark:hidden sm:max-h-12 sm:max-w-[300px]"', 'class="block aspect-[300/61] h-6 w-auto dark:hidden sm:h-12"')
+  .replace('class="hidden h-auto w-auto max-h-6 max-w-[120px] dark:block sm:max-h-12 sm:max-w-[300px]"', 'class="hidden aspect-[300/61] h-6 w-auto dark:block sm:h-12"')
+  // 横幅のはみ出しの決まり: 中央は中で切る、右の操作は SP だけ縮む(PC は縮めない)、明暗の切り替えは縮めない
+  .replace('class="flex min-w-0 flex-1 items-center justify-center"', 'class="flex min-w-0 flex-1 items-center justify-center overflow-hidden"')
+  .replace('<div class="flex shrink-0 items-center gap-3"><div data-slot="admin-header-right" class="flex items-center gap-3"></div><x-darkmode></x-darkmode>', '<div class="flex min-w-0 shrink-0 items-center gap-3 max-sm:shrink"><div data-slot="admin-header-right" class="flex min-w-0 items-center gap-3"></div><x-darkmode class="shrink-0"></x-darkmode>');
+/** AdminPage の行 = HEADER + 置き方のクラス(上端に固定・全幅・header-layer) */
+const PAGE_HEADER = HEADER.replace(' sm:px-6 sm:text-lg">', ' sm:px-6 sm:text-lg fixed inset-x-0 top-0 header-layer">');
 
 test("props なしの AdminLayout はヘッダーを描かない器: 前の外枠からヘッダーを除き、子の領域に上の余白だけを足した DOM", () => {
   assert.equal(render(<AdminLayout>CHILD</AdminLayout>), CONTAINER_OUTER);
 });
 
-test("header slot(指令 17 までの差し替えの口): 要素 = 前と同じ位置(流れの中、上の余白なし)に描く / null = 描かない", () => {
-  const replaced = render(<AdminLayout header={<header id="h" />}>CHILD</AdminLayout>);
-  assert.equal(replaced, BEFORE_OUTER.replace(BEFORE_LOGO_PRELOAD, "").replace(BEFORE_HEADER, '<header id="h"></header>'));
-  const none = render(<AdminLayout header={null}>CHILD</AdminLayout>);
-  assert.equal(none, BEFORE_OUTER.replace(BEFORE_LOGO_PRELOAD, "").replace(BEFORE_HEADER, ""));
-});
-
-test("--app-header-height は測れた時だけ外枠の inline に書く(null = 測る前 = 書かず、frame.css の初期値が効く)", () => {
-  try {
-    headerHeight.current = null;
-    const before = render(<AdminLayout>CHILD</AdminLayout>);
-    assert.equal(before.includes("style="), false, before);
-    assert.equal(before, CONTAINER_OUTER.replace(' style="--app-header-height:0px"', ""));
-    headerHeight.current = 88;
-    assert.ok(render(<AdminLayout>CHILD</AdminLayout>).includes('style="--app-header-height:88px"'));
-  } finally {
-    headerHeight.current = 0;
+test("ヘッダーの行の高さは決まった値で中身に依らない: 外枠は --app-header-height を inline に書かず(frame.css の初期値 = 行の高さ)、行は actions の有無で同じクラス", () => {
+  assert.equal(render(<AdminLayout>CHILD</AdminLayout>).includes("style="), false);
+  const plain = page(<AdminPage>CHILD</AdminPage>);
+  const withActions = page(<AdminPage actions={<b id="pa" />}>CHILD</AdminPage>);
+  const headerOpen = (html: string) => /<header [^>]*>/.exec(html)?.[0];
+  assert.equal(headerOpen(withActions), headerOpen(plain));
+  assert.match(headerOpen(plain) ?? "", /class="flex h-\[var\(--admin-header-row-height\)\] [^"]*overflow-clip/);
+  // ロゴの箱は読み込みの前から大きさを持つ(明示の高さ + 縦横比。自動の高さ・幅の上限だけで決めない)
+  for (const img of plain.match(/<img [^>]*>/g) ?? []) {
+    assert.match(img, /class="[^"]*aspect-\[300\/61\] h-6 w-auto[^"]* sm:h-12"/, img);
+    assert.equal(/h-auto|max-h-/.test(img), false, img);
   }
 });
 
 test("className は外枠に足される(slot 化の前と同じ)", () => {
   assert.match(render(<AdminLayout className="invert">CHILD</AdminLayout>), /text-foreground invert"/);
-});
-
-// ---- 受け口(DOM id の約束) ----
-
-test("既定の Header はヘッダーの id と受け口 3 つの id を描き、受け口は AdminHeaderSlots と同じ DOM", () => {
-  for (const id of [APP_HEADER_ELEMENT_ID, ADMIN_HEADER_TITLE_SLOT_ID, ADMIN_HEADER_CENTER_SLOT_ID, ADMIN_HEADER_RIGHT_SLOT_ID]) {
-    assert.ok(BEFORE_HEADER.includes(`id="${id}"`), `既定の Header に id="${id}" が無い`);
-  }
-  const slots = render(<AdminHeaderSlots trailing={<i id="t" />} />);
-  const slotsInHeader = render(<AdminHeaderSlots trailing={createElement("x-darkmode")} />);
-  assert.ok(BEFORE_HEADER.includes(slotsInHeader), "既定の Header の受け口部分 = AdminHeaderSlots(trailing = DarkModeSwitch)");
-  assert.ok(slots.endsWith(`<div id="${ADMIN_HEADER_RIGHT_SLOT_ID}" data-slot="admin-header-right" class="flex items-center gap-3"></div><i id="t"></i></div>`), "trailing は右の受け口の後ろ");
-});
-
-test("受け口の id = AdminHeaderPortal と PageTitle placement=header が探す id(AppFrames/constants の値)", () => {
-  const html = render(<AdminHeaderSlots />);
-  const ids = [...html.matchAll(/id="([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(ids, ["admin-header-title-slot", "admin-header-center-slot", "admin-header-right-slot"]);
-  assert.deepEqual(ids, [ADMIN_HEADER_TITLE_SLOT_ID, ADMIN_HEADER_CENTER_SLOT_ID, ADMIN_HEADER_RIGHT_SLOT_ID]);
 });
 
 // ---- (protected)・insane の sidebar / footer ----
@@ -223,25 +224,25 @@ test("props なしの AdminPage = ヘッダーの行(前の Header と同じ DOM
 /** title="T" の本文側(h1 1 つ。SP で見え、PC は sm:sr-only)= 前の PageTitle の本文の大見出しの見た目 + sm:sr-only */
 const TITLE_BODY = BEFORE_TITLE_PAGE.replace("mb-8 sm:text-3xl", "mb-8 sm:text-3xl sm:sr-only");
 /** title="T" のヘッダー側 = 前の PageTitle の圧縮の題と同じクラスの飾りの文字(h1 ではない、aria-hidden) */
-const TITLE_COMPACT = `<p title="T" aria-hidden="true" class="relative text-base font-semibold tracking-tight text-foreground sm:text-lg after:absolute after:-bottom-1 after:left-0 after:h-1 after:w-12 after:rounded-full after:bg-primary after:content-[&#x27;&#x27;] animate-in fade-in slide-in-from-left-2 duration-200"><span class="block max-w-[40vw] truncate">T</span></p>`;
+const TITLE_COMPACT = `<p title="T" aria-hidden="true" class="relative min-w-0 text-base font-semibold tracking-tight text-foreground sm:text-lg after:absolute after:-bottom-1 after:left-0 after:h-1 after:w-12 after:rounded-full after:bg-primary after:content-[&#x27;&#x27;] animate-in fade-in slide-in-from-left-2 duration-200"><span class="block max-w-[40vw] truncate">T</span></p>`;
 
 test("AdminPage title = ページの題: h1 は本文の先頭の 1 つ(SP は大見出し、PC は sm:sr-only)、PC で見える圧縮の題はヘッダーの題の受け口の中の飾りの文字", () => {
   const html = page(<AdminPage title="T" tabs={<i id="t" />}>CHILD</AdminPage>);
   assert.equal((html.match(/<h1\b/g) ?? []).length, 1, "h1 は 1 つ");
-  assert.ok(html.includes(`<div id="admin-header-title-slot" data-slot="admin-header-title" class="hidden min-w-0 shrink items-center border-l border-border/40 pl-4 sm:flex">${TITLE_COMPACT}</div>`), html);
+  assert.ok(html.includes(`<div data-slot="admin-header-title" class="hidden min-w-0 shrink items-center border-l border-border/40 pl-4 sm:flex">${TITLE_COMPACT}</div>`), html);
   assert.ok(html.includes(`<main data-component="Main" id="main" class="max-w-screen overflow-hidden mx-auto w-full p-4 sm:p-6 py-6 sm:py-10">${TITLE_BODY}<div class="mb-6"><i id="t"></i></div>CHILD</main>`), "題は本文の先頭(タブの前)");
   // 見た目の元: 前の PageTitle placement="header" の本文側(sm:hidden)と同じクラスに、PC で消す手段だけ sm:sr-only に替えた物
   assert.equal(TITLE_BODY.replace(" sm:sr-only", " sm:hidden"), BEFORE_TITLE_HEADER);
 });
 
-test("AdminPage の center / actions は行の中央・右の受け口の中(今の id・data-slot の要素)に描く", () => {
+test("AdminPage の center / actions は行の中央・右の位置(data-slot admin-header-center / -right の要素)に描く", () => {
   const html = page(
     <AdminPage center={<b id="pc" />} actions={<b id="pa" />}>
       CHILD
     </AdminPage>,
   );
-  assert.ok(html.includes('<div id="admin-header-center-slot" data-slot="admin-header-center" class="flex min-w-0 flex-1 items-center justify-center"><b id="pc"></b></div>'));
-  assert.ok(html.includes('<div id="admin-header-right-slot" data-slot="admin-header-right" class="flex items-center gap-3"><b id="pa"></b></div><x-darkmode></x-darkmode>'));
+  assert.ok(html.includes('<div data-slot="admin-header-center" class="flex min-w-0 flex-1 items-center justify-center overflow-hidden"><b id="pc"></b></div>'));
+  assert.ok(html.includes('<div data-slot="admin-header-right" class="flex min-w-0 items-center gap-3"><b id="pa"></b></div><x-darkmode class="shrink-0"></x-darkmode>'));
   const withoutProps = html.replace('<b id="pc"></b>', "").replace('<b id="pa"></b>', "");
   assert.equal(withoutProps, BEFORE_LOGO_PRELOAD + PAGE_HEADER + BEFORE_PAGE, "props の中身のほかは props なしと同じ DOM");
 });
@@ -252,54 +253,74 @@ test("main={false} + title: ヘッダーの題に加え、本文の大見出し�
   assert.equal((html.match(/<h1\b/g) ?? []).length, 1);
 });
 
-test("portal の着地(帯を足す段の互換): AdminPage の行の中に受け口の id が題・中央・右の順で 1 つずつあり、AdminHeaderPortal(互換の useItemNavigator の slot も)が探す id と同じ", () => {
-  const html = page(<AdminPage>CHILD</AdminPage>);
-  const header = /<header id="header" data-slot="admin-header"[^>]*>[\s\S]*<\/header>/.exec(html)?.[0] ?? "";
-  const ids = [...header.matchAll(/id="([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(ids, ["header", ADMIN_HEADER_TITLE_SLOT_ID, ADMIN_HEADER_CENTER_SLOT_ID, ADMIN_HEADER_RIGHT_SLOT_ID]);
-  assert.equal(html.split('id="admin-header-title-slot"').length - 1, 1);
-  const portal = readFileSync(join(__dirname, "../../../components/AppFrames/Admin/Elements/AdminHeaderPortal.tsx"), "utf8");
-  for (const [slot, constant] of [["title", "ADMIN_HEADER_TITLE_SLOT_ID"], ["center", "ADMIN_HEADER_CENTER_SLOT_ID"], ["right", "ADMIN_HEADER_RIGHT_SLOT_ID"]]) {
-    assert.ok(portal.includes(`${slot}: ${constant},`), `AdminHeaderPortal の ${slot} が ${constant} を探していない`);
-  }
-  // 互換の useItemNavigator(指令 17 まで)の差し込み先も center / right の受け口
-  const compat = readFileSync(join(__dirname, "../../../components/AppFrames/Admin/Elements/ItemNavigator/useItemNavigator.tsx"), "utf8");
-  assert.match(compat, /slot\?: "center" \| "right"/, "互換の useItemNavigator の slot は AdminHeaderPortal の center / right");
-});
-
 test("main={false} はヘッダーの行だけを描き、children をそのまま続ける(login・setup 用)", () => {
   assert.equal(page(<AdminPage main={false}>CHILD</AdminPage>), BEFORE_LOGO_PRELOAD + PAGE_HEADER + "CHILD");
 });
 
-test("AdminLayout の header の prop(差し替え)がある間、AdminPage は行を描かない / 無ければ器の子の AdminPage が行を 1 つ描く", () => {
-  const replaced = page(
-    <AdminLayout header={<header id="h" />}>
-      <AdminPage>CHILD</AdminPage>
-    </AdminLayout>,
-  );
-  assert.equal(replaced.includes('data-slot="admin-header"'), false);
-  assert.ok(replaced.includes('<header id="h"></header>') && replaced.includes(BEFORE_PAGE));
-  const nothing = page(
-    <AdminLayout header={null}>
-      <AdminPage>CHILD</AdminPage>
-    </AdminLayout>,
-  );
-  assert.equal(nothing.includes("<header"), false);
-  const own = page(
-    <AdminLayout>
-      <AdminPage>CHILD</AdminPage>
-    </AdminLayout>,
-  );
-  assert.equal(own.split('data-slot="admin-header"').length - 1, 1);
-  assert.ok(own.includes(PAGE_HEADER + BEFORE_PAGE));
+test("AdminHeader は 1 行スイッチ(./AdminHeader.default を指す re-export 1 文)。行は data-slot admin-header・-title・-center・-right を持ち、受け口の id は無い", () => {
+  const sw = readFileSync(join(__dirname, "AdminHeader.tsx"), "utf8").replace(/^\s*\/\/.*$/gm, "").trim();
+  assert.equal(sw, 'export { AdminHeader, type AdminHeaderProps } from "./AdminHeader.default";');
+  const html = render(<AdminHeader />);
+  assert.equal(html, BEFORE_LOGO_PRELOAD + HEADER);
+  for (const slot of ["admin-header", "admin-header-title", "admin-header-center", "admin-header-right"]) {
+    assert.ok(html.includes(`data-slot="${slot}"`), slot);
+  }
+  assert.equal(/-slot"/.test(html), false, "受け口の id が残っている");
+  // AdminLayout に header の prop は無い(差し替えの口は AdminHeader のスイッチだけ)
+  assert.equal(/\bheader\?:/.test(readFileSync(join(__dirname, "AdminLayout.tsx"), "utf8")), false);
 });
 
-test("互換の Header(props なし)は前の Header と同じ DOM(流れの中に置く形、固定のクラスなし)", () => {
-  assert.equal(render(<Header />), BEFORE_LOGO_PRELOAD + BEFORE_HEADER);
+// ---- 行の横幅のはみ出しの決まり(order 22 AMENDMENT 1 (2)。画面ごとの対応はしない) ----
+
+/** class 属性の中身を語の集まりで返す(data-slot で要素を探す) */
+const classesOf = (html: string, pattern: RegExp) => {
+  const m = html.match(pattern);
+  assert.ok(m, `見つからない: ${pattern}`);
+  return new Set(m[1].split(/\s+/));
+};
+const hasAll = (set: Set<string>, words: string[]) => {
+  for (const w of words) assert.ok(set.has(w), `${w} が無い: ${[...set].join(" ")}`);
+};
+
+test("行のはみ出しの決まり: ロゴと明暗の切り替えは縮めない / 題・中央は縮む(題は … で省く)/ 右の操作は SP だけ縮み PC は縮めない", () => {
+  const html = page(<AdminPage title="T" center={<b id="pc" />} actions={<b id="pa" />}>CHILD</AdminPage>);
+  hasAll(classesOf(html, /<a class="([^"]*)" href="\/admin">/), ["shrink-0"]);
+  hasAll(classesOf(html, /data-slot="admin-header-title" class="([^"]*)"/), ["min-w-0", "shrink"]);
+  hasAll(classesOf(html, /<p title="T" aria-hidden="true" class="([^"]*)"/), ["min-w-0"]);
+  hasAll(classesOf(html, /<span class="([^"]*)">T<\/span>/), ["truncate", "block"]);
+  hasAll(classesOf(html, /data-slot="admin-header-center" class="([^"]*)"/), ["min-w-0", "flex-1", "overflow-hidden"]);
+  const right = classesOf(html, /<div class="([^"]*)"><div data-slot="admin-header-right"/);
+  hasAll(right, ["min-w-0", "shrink-0", "max-sm:shrink"]);
+  assert.equal(right.has("sm:shrink"), false, "PC で右の操作が縮む");
+  hasAll(classesOf(html, /data-slot="admin-header-right" class="([^"]*)"/), ["min-w-0"]);
+  hasAll(classesOf(html, /<x-darkmode class="([^"]*)">/), ["shrink-0"]);
 });
 
-test("PageTitle の既定は placement=header。placement=page は前の既定と同じ DOM", () => {
-  assert.equal(render(<PageTitle>T</PageTitle>), BEFORE_TITLE_HEADER);
-  assert.equal(render(<PageTitle placement="header">T</PageTitle>), BEFORE_TITLE_HEADER);
-  assert.equal(render(<PageTitle placement="page">T</PageTitle>), BEFORE_TITLE_PAGE);
+test("名前のとても長い項目の編集: 明暗の切り替えは行の中・操作の後に描き、選択欄は SP だけ最小幅を外して … で省く(ラベルは SP で見た目だけ隠す)、PC の大きさは前のまま", () => {
+  const html = page(
+    <AdminPage title="T" actions={<AdminEditItemNavigator domain={{ singular: "sample", plural: "samples" } as never} current={{ id: "a" }} />}>
+      CHILD
+    </AdminPage>,
+  );
+  const header = html.slice(html.indexOf("<header"), html.indexOf("</header>") + "</header>".length);
+  // 切り替えは行の中、右の操作の後(行の外や操作の前に押し出されない)
+  const right = header.indexOf('data-slot="admin-header-right"');
+  const sw = header.indexOf("<x-darkmode");
+  assert.ok(right > 0 && sw > right, header);
+  assert.ok(header.indexOf("<button", right) < sw, "選択欄は切り替えの前");
+  // 選択欄(SelectTrigger): PC の幅(160〜240px)は前のまま、SP だけ縮んで値を … で省く
+  const trigger = classesOf(header, /<button[^>]* class="([^"]*)"/);
+  hasAll(trigger, [
+    "min-w-[160px]",
+    "max-w-[240px]",
+    "max-sm:!h-8",
+    "max-sm:py-0",
+    "max-sm:min-w-0",
+    "max-sm:max-w-none",
+    "max-sm:*:data-[slot=select-value]:block",
+    "max-sm:*:data-[slot=select-value]:min-w-0",
+    "max-sm:*:data-[slot=select-value]:truncate",
+  ]);
+  // ラベル「切り替え」は SP で見た目だけ隠す(読み上げには残る)。PC は出す
+  hasAll(classesOf(header, /<span class="([^"]*)">切り替え<\/span>/), ["shrink-0", "max-sm:sr-only"]);
 });
