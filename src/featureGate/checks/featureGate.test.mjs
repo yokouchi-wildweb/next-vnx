@@ -269,6 +269,41 @@ test(
   },
 );
 
+// 汎用 API の住所(/api/<domain>)は生成器が features のフォルダの domainEntry.ts から導いて pathPatterns に足す(domainApiPaths)。
+// 設定の節の住所(/admin/settings/<key>)も節の feature から導く(settingPaths、L1.17)。
+// 規則に同じ住所を手書きすると重なる: 上流の規則は不可、fork の規則は表示だけ
+test(
+  "汎用 API と設定の節の住所は規則に手書きしない(生成器が domainApiPaths・settingPaths として pathPatterns に足す)",
+  { skip: forkAdded.status === "unverified" ? `fork の規則を見分けられない(${forkAdded.reason})` : false },
+  () => {
+    const { rules: files } = gateRuleFiles();
+    const upstream = [];
+    featureGateRules.forEach((rule, i) => {
+      const derived = [...rule.domainApiPaths, ...rule.settingPaths];
+      const handWritten = rule.pathPatterns.slice(0, rule.pathPatterns.length - derived.length);
+      const dup = handWritten.filter((pattern) => derived.includes(pattern));
+      if (dup.length === 0) return;
+      const line = `${files[i].path}: ${dup.join(", ")}`;
+      if (forkAdded.added.has(files[i].path)) console.log(`[feature-gate] 生成器が導く住所を手書きしている(fork、消してよい): ${line}`);
+      else upstream.push(line);
+    });
+    assert.deepEqual(upstream, [], `汎用 API・設定の節の住所は生成器が導く。規則から消す:\n${upstream.join("\n")}`);
+  },
+);
+
+test("上流の規則の汎用 API の住所(導出の固定。domainEntry のキー・規則の features が変わったら見直す)", { skip: forkAdded.status !== "tier1" ? "Tier1 だけ(fork は自分の規則が足される)" : false }, () => {
+  const derived = Object.fromEntries(featureGateRules.filter((rule) => rule.domainApiPaths.length > 0).map((rule) => [rule.name, rule.domainApiPaths]));
+  assert.deepEqual(derived, {
+    coupon: ["/api/coupon", "/api/couponHistory", "/api/couponAttributionReward", "/api/couponIssuerGrant"],
+    pairedDevice: ["/api/pairedDevice"],
+    payment: ["/api/purchaseRequest", "/api/bankTransferReview"],
+    sampleDomain: ["/api/sample", "/api/sampleCategory", "/api/sampleTag", "/api/sampleImage"],
+    wallet: ["/api/wallet", "/api/walletHistory"],
+  });
+  // 上流の設定の節は feature を持たない
+  assert.deepEqual(featureGateRules.filter((rule) => rule.settingPaths.length > 0).map((rule) => rule.name), []);
+});
+
 // 常時実行の入口の閉じ漏れ(D17・D30・D20 K4)
 // 後片付け・照合など常に読まれる項目は、宣言の alwaysOn: true の点(項目ごとに enabled で閉じる)。手書きの登録表は fork の口だけ
 // 常に読み込まれる結線のうち、表を持つ機能のフォルダを import してよいもの(path → 理由)。縮む表。
@@ -278,7 +313,7 @@ const ALWAYS_ON_EXCEPTIONS = {
     "pairedDevice の apiRouteDeviceDeps を Factory に結ぶだけ。端末の解決(表の読み取り)は createDeviceRoute の route が呼ばれたときだけ走り、その route は pairedDevice の規則で閉じる",
 };
 
-test("常時実行の入口: 表を持つ規則の機能を import するなら閉じられる(cron と alwaysOn の点の項目は enabled、手書きの登録表は条件つき spread、結線は例外表)", async () => {
+test("常時実行の入口: 表を持つ規則の機能を import するなら閉じられる(cron は住所が規則の pathPatterns に入る、alwaysOn の点の項目は enabled、手書きの登録表は条件つき spread、結線は例外表)", async () => {
   const oldDir = join(ROOT, "scripts/proxies", ALWAYS_ON_DIR);
   const stale = staleAlwaysOnFiles(
     existsSync(join(ROOT, "scripts/proxies")) ? readdirSync(join(ROOT, "scripts/proxies")) : [],
@@ -293,15 +328,14 @@ test("常時実行の入口: 表を持つ規則の機能を import するなら�
   const alwaysOnItems = plan.points.filter((p) => p.spec.alwaysOn).flatMap((p) => plan.itemsByPoint.get(p).map((item) => item.itemFile));
   assert.ok(alwaysOnItems.length > 0, "alwaysOn の点の項目が無い(宣言の読み取りを確認)");
   const entries = [
-    ...walk(join(APP_DIR, "api/cron")).filter((f) => /[\\/]task\.ts$/.test(f)).map((f) => ({ path: rel(f), kind: "cron" })),
-    ...alwaysOnItems.map((path) => ({ path, kind: "cron" })),
+    ...walk(join(APP_DIR, "api/cron")).filter((f) => /[\\/]task\.ts$/.test(f)).map((f) => ({ path: rel(f), kind: "cronTask" })),
+    ...alwaysOnItems.map((path) => ({ path, kind: "alwaysOnItem" })),
     ...fork.registries.map((path) => ({ path, kind: "registry" })),
     ...[join(APP_DIR, "layout.tsx"), ...walk(join(ROOT, "src/wiring")), ...walk(join(ROOT, "src/proxies")), ...walk(join(ROOT, "src/featureGate"))]
       .filter(code)
       .map((f) => ({ path: rel(f), kind: "wiring" })),
   ].map((entry) => ({ ...entry, text: readFileSync(join(ROOT, entry.path), "utf8") }));
-  const folders = [...new Set(featureGateRules.flatMap((rule) => rule.features ?? []))];
-  assert.ok(folders.length > 0, "表を持つ規則が無い(features の読み取りを確認)");
-  const { problems, hits } = judgeAlwaysOnEntries(entries, folders, { ...ALWAYS_ON_EXCEPTIONS, ...fork.exceptions });
+  assert.ok(featureGateRules.some((rule) => (rule.features ?? []).length > 0), "表を持つ規則が無い(features の読み取りを確認)");
+  const { problems, hits } = judgeAlwaysOnEntries(entries, featureGateRules, { ...ALWAYS_ON_EXCEPTIONS, ...fork.exceptions });
   assert.deepEqual(problems, [], `常時実行の入口の閉じ漏れ:\n${problems.join("\n")}\n該当: ${hits.join(" / ")}`);
 });

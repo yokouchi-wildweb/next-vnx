@@ -33,8 +33,12 @@ export type FeatureGateRule = {
   redirectTo?: string;
 };
 
-/** 生成一覧の要素: 規則 + 生成器が付ける名前(ファイル名)と features から導いた表名(features を書かない規則は空) */
-export type GatedFeatureRule = FeatureGateRule & { name: FeatureName; tables: string[] };
+/**
+ * 生成一覧の要素: 規則 + 生成器が付ける名前(ファイル名)と features から導いた表名・汎用 API の住所(features を書かない規則は空)。
+ * domainApiPaths(/api/<features のフォルダの domainEntry のキー>)と settingPaths(/admin/settings/<この規則を feature に持つ設定の節の key>)は
+ * 生成器が pathPatterns の後ろにも足す(規則に手書きしない)
+ */
+export type GatedFeatureRule = FeatureGateRule & { name: FeatureName; tables: string[]; domainApiPaths: string[]; settingPaths: string[] };
 
 /**
  * 常時実行の入口の例外(1 項目 1 ファイル: src/featureGate/alwaysOnExceptions/<名前>.ts)。
@@ -63,7 +67,7 @@ export type DependencyException = {
 
 /**
  * この fork が必ず使う機能(1 機能 1 ファイル: src/featureGate/required/<機能名>.ts の `export const required`)。
- * 依存の検査は「この機能のフォルダを外から読むこと」を依存を書いたとみなして通す(features:set / list での働きは次の計画書)
+ * 依存の検査は「この機能のフォルダを外から読むこと」を依存を書いたとみなして通す。features:list は必須と出し、features:set は off にしない
  */
 export type RequiredFeature = {
   /** 必ず使う理由 */
