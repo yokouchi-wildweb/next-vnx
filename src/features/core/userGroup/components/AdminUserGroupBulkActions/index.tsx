@@ -15,7 +15,7 @@ import { Input, SelectInput, Textarea } from "@/components/Form/Input/Manual";
 import { Label } from "@/components/Form/Label";
 import { Flex } from "@/components/Layout/Flex";
 import { Stack } from "@/components/Layout/Stack";
-import { Spinner } from "@/components/Overlays/Loading/Spinner";
+import { InlineLoader } from "@/components/Overlays/Loading/InlineLoader";
 import Modal from "@/components/Overlays/Modal";
 import { Para } from "@/components/TextBlocks/Para";
 import { err } from "@/lib/errors";
@@ -76,8 +76,7 @@ function CreateFromSelection({ selection, onDone, label }: BulkActionProps<unkno
         confirmOnClose={{ enabled: freeze.running, message: "メンバーを登録しています。閉じると登録が中断されます。閉じてもよろしいですか？" }}
         footer={
           <Flex justify="end" gap="xs">
-            <Button type="button" size="sm" variant="primary" disabled={freeze.running || name.trim() === "" || ids.length === 0} onClick={() => void start()}>
-              {freeze.running ? <Spinner className="size-4" /> : null}
+            <Button type="button" size="sm" variant="primary" disabled={name.trim() === "" || ids.length === 0} loading={freeze.running} onClick={() => void start()}>
               作成
             </Button>
           </Flex>
@@ -144,8 +143,7 @@ function AddSelection({ selection, onDone, label }: BulkActionProps<unknown> & {
         maxWidth="560px"
         footer={
           <Flex justify="end" gap="xs">
-            <Button type="button" size="sm" variant="primary" disabled={adding.isAdding || groupId === "" || ids.length === 0} onClick={() => void add()}>
-              {adding.isAdding ? <Spinner className="size-4" /> : null}
+            <Button type="button" size="sm" variant="primary" disabled={groupId === "" || ids.length === 0} loading={adding.isAdding} onClick={() => void add()}>
               追加
             </Button>
           </Flex>
@@ -160,9 +158,7 @@ function AddSelection({ selection, onDone, label }: BulkActionProps<unknown> & {
               {err(catalogError, "固定グループの一覧を取得できませんでした")}
             </Para>
           ) : !catalog ? (
-            <Flex justify="center" className="py-4">
-              <Spinner className="size-5" />
-            </Flex>
+            <InlineLoader />
           ) : groups.length === 0 ? (
             <Para size="sm" tone="muted" className="my-0">
               追加できる固定グループがありません(「選択したユーザーでグループを作成」で作れます)
