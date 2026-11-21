@@ -371,3 +371,4 @@
 - id:20261109-071953-rate-limit-config-home | date:2026-11-21T06:29:27Z | commit:712c7f752 | upstream:dc21df5cbd266e7f46269f7e8be11e535799c558 | notes:intake merge clean; git grep rate-limit.config in src/scripts/tests = 0 hits; waived: workflow/notices (D22)
 - id:20261109-073132-features-set-override | date:2026-11-21T06:31:52Z | commit:95463faef | upstream:3235b7ff697232b6e5d02ca28b767c78909690b8 | notes:verify (features set sampleDomain off/on) not run: it rewrites the fork's sample.config.ts and only exercises upstream's tool; waived: workflow/notices (D22)
 - id:20261109-073800-domain-delete-gate-override | date:2026-11-21T06:31:53Z | commit:e8643673b | upstream:005547e8e1a29712bd83ed2b6f1321a1d53ee724 | notes:-; waived: workflow/notices (D22)
+- id:20261109-080201-notification-templates-admin-off | date:2026-11-21T06:33:49Z | commit:e6175b500 | upstream:cce70d90aabad833dc38f114e63c8f431f6ae043 | notes:-
