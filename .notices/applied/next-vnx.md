@@ -506,3 +506,5 @@
 - id:20261114-224029-user-group-evaluation | date:2026-11-21T10:01:22Z | commit:1c272ff8a | upstream:834788db49f4a9c8d08449cae26b1818bd752627 | notes:messaging all/role sends now exclude demo users (upstream behaviour)
 - id:20261114-234356-user-group-writes | date:2026-11-21T10:01:25Z | commit:1fe80a16a | upstream:5714062705399a2e41f3fdb320354e15d6f22439 | notes:-
 - id:20261115-003837-user-group-admin-api | date:2026-11-21T10:01:25Z | commit:4b3be88e2 | upstream:6ebfbeab94618391bff7affe62d3786e18cd6866 | notes:-
+- id:20261115-013345-user-group-admin-screens | date:2026-11-21T10:01:28Z | commit:b296e781e | upstream:9d7167b154330c6b33c41b60b94cf32c2cc65567 | notes:-
+- id:20261115-122000-audit-action-lint-injected | date:2026-11-21T10:01:28Z | commit:c362dcebc | upstream:e039c242a2305daa0fb253cdde97b66dcc4b7186 | notes:-
