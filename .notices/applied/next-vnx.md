@@ -512,3 +512,4 @@
 - id:20261115-115409-admin-dashboard-receptacle | date:2026-11-21T10:01:32Z | commit:c19aa6e0d | upstream:2035cc3518f8485da3aed3a58bd40cd00255056d | notes:-
 - id:20261115-120151-messaging-group-target | date:2026-11-21T10:01:35Z | commit:172f2e3f9 | upstream:a146423c18b190c61536127cb5627fe6d42de8be | notes:dev DB (read-only inspect) has message_dispatches.audience today (D14: dev and prod share one DB) -> the rename must run before the push or drizzle-kit drops the column; not run here (DB steps after departure)
 - id:20261115-152748-user-group-readme-finish | date:2026-11-21T10:01:39Z | commit:f09d71cef | upstream:e6e44ddaaad0c8fdd342a26f28794f930fb34f31 | notes:generate extensions / registry: only the 9 known fork intake rows (on junction since J258, reverted)
+- id:20261117-062227-restore-skipped-tests | date:2026-11-21T10:01:43Z | commit:f24d1771e | upstream:c9adbb975d42a0c974c56ef5202d9abbe1e45747 | notes:-
