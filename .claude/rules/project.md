@@ -8,8 +8,6 @@
 
 ## TIER (multi-tier hierarchy)
 this_repo: Tier2 (direct fork of next-starter = Tier1). no Tier3 downstream planned for now
-fork_id: next-vnx
-downstream: none
 rule: generic/foundational capabilities (domain-independent infra, UI primitives, CRUD base, auth) live in Tier1. do NOT hardcode them here — file /order next-starter instead. VN engine / studio features live HERE
 request_protocol (shared mailbox: ~/.team/orders/, one inbox per receiving repo):
 - file a one-off order into any repo's inbox, or into this repo as a next task, with /order <self|repo>. generic → Tier1, VN engine / studio-specific → the tier that owns it
