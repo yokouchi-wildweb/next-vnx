@@ -9,7 +9,7 @@
 //   選んだ利用者に送った回は同じ利用者を選んだ形)。テンプレートの回はそのテンプレートを今の公開版で呼び出す(送るのは今の公開版だけ、
 //   古い版は 409)。直して送った回は直した文言を写す。公開中でないテンプレートはその場で書く形にして sameAsNote で知らせる
 // - bulk: 管理一覧の一括操作。宛先 = 選んだ記録(target + recordIds)、POST /api/admin/messaging/bulk-send(門の外)。予約は無い
-// 流れ: テンプレートを呼び出す(門 messagingTemplates が開の時だけ)→ 文言が書く欄に写る → 直す → 宛先 → カテゴリー(宛先で選べる物、D80)
+// 流れ(D47): 宛先 → テンプレートから読み込む(任意、門 messagingTemplates が開の時だけ。カテゴリー・経路・欄・画像が写り、全部直せる)→ カテゴリー(宛先で選べる物、D80)
 // → 経路の絞り(カテゴリーの経路の中、既定は全部オン)→ 文言の無い経路は空欄で見せ、送る前に止める(D85、サーバーの 400 と同じ線)
 // → 予約(bulk 以外)→ プレビュー・自分へのテスト送信 → 見込み → 確認 → 送る → 結果。
 // - 見込み → 確認の段・予約の検査・二重送信を防ぐ鍵(開くたびに 1 つ、送った後に作り直す)はこの hook の中
@@ -50,16 +50,14 @@ import { ADMIN_DISPATCHES_KEY, ADMIN_MESSAGING_KEY } from "./adminMessagingKeys"
 import { ADMIN_SEND_KEY } from "./sendKeys";
 import { useAdminBulkSendOptions } from "./useAdminBulkSend";
 import { useAdminSendOptions } from "./useAdminSendOptions";
+import { contentForInput } from "./useMessageTemplateForm";
 
 /** 一覧の一括操作の既定のカテゴリー(種別 direct、D81) */
 export const ADMIN_BULK_SEND_DEFAULT_CATEGORY = "operatorDirect";
 
-/** 書く欄の初期値(bulk) */
+/** 書く欄の初期値(bulk)。content = 送る中身と同じ形(経路の鍵 → 経路の欄。例 { inApp: { title, body } }) */
 export type MessageSendDefaults = {
-  emailSubject?: string;
-  emailBody?: string;
-  inAppTitle?: string;
-  inAppBody?: string;
+  content?: Record<string, Record<string, unknown>>;
 };
 
 export type MessageSendMode =
@@ -89,7 +87,7 @@ export type MessageSendDraft = {
   source: "adhoc" | "template";
   /** 呼び出したテンプレート(source template の時) */
   template: { id: string; version: number } | null;
-  /** 経路ごとの欄。adhoc = { email: { subject, body }, inApp: { title, body } } / template = 版の欄の写し */
+  /** 経路ごとの欄(経路の欄の形。その場で書く時もテンプレートの時も同じ。例 email { subject, preheader?, heading?, paragraphs, cta?, footer? }) */
   content: Record<string, Record<string, unknown>>;
   /** テンプレートの変数の値(回に 1 組、入力は文字) */
   vars: Record<string, string>;
@@ -104,8 +102,7 @@ export type MessageSendResult =
 /** 送り先の経路 1 つ(カテゴリーの経路) */
 export type MessageSendChannel = { key: string; label: string; on: boolean; blank: boolean };
 
-const ADHOC_CHANNELS = ["email", "inApp"];
-
+/** その場で書く欄の今の部品が書ける経路(欄の作り直しは画面の指令。サーバーは全部の経路の文面を受ける) */
 const newKey = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
 
 const str = (value: unknown) => (typeof value === "string" ? value : "");
@@ -136,32 +133,21 @@ export function templateVarsForInput(template: MessageSendTemplate | null, value
   return out;
 }
 
-/** 経路の欄が空か(送れない) */
+/** 経路の欄が空か(送れない。要る欄 = email 件名・inApp 題・line 本文、fork の経路は欄が 1 つでもあるか。その場で書く時もテンプレートの時も同じ) */
 export function isBlankChannel(draft: MessageSendDraft, channel: string): boolean {
   const fields = draft.content[channel];
   if (!fields) return true;
-  if (draft.source === "adhoc") {
-    if (channel === "email") return !str(fields.subject).trim() || !str(fields.body).trim();
-    if (channel === "inApp") return !str(fields.title).trim() || !str(fields.body).trim();
-    return true;
-  }
   if (channel === "email") return !str(fields.subject).trim();
   if (channel === "inApp") return !str(fields.title).trim();
   if (channel === "line") return !str(fields.text).trim();
   return Object.keys(fields).length === 0;
 }
 
-/** その場で書く中身の空の欄 */
+const clone = (content: Record<string, unknown>) => JSON.parse(JSON.stringify(content)) as MessageSendDraft["content"];
+
+/** その場で書く中身の初め(欄は経路ごとに書いた時にできる。bulk は既定の中身の写し) */
 function emptyAdhoc(defaults: MessageSendDefaults = {}): MessageSendDraft {
-  return {
-    source: "adhoc",
-    template: null,
-    content: {
-      email: { subject: defaults.emailSubject ?? "", body: defaults.emailBody ?? "" },
-      inApp: { title: defaults.inAppTitle ?? "", body: defaults.inAppBody ?? "" },
-    },
-    vars: {},
-  };
+  return { source: "adhoc", template: null, content: clone(defaults.content ?? {}), vars: {} };
 }
 
 /** 回の本文の欄から文を取る(段落は空行で結ぶ) */
@@ -179,24 +165,15 @@ export function draftFromTemplate(template: MessageSendTemplate): MessageSendDra
   return {
     source: "template",
     template: { id: template.id, version: template.currentVersion },
-    content: JSON.parse(JSON.stringify(template.content ?? {})) as Record<string, Record<string, unknown>>,
+    // 版の欄をそのまま写す(画像の storage:// の参照も。欄で替える・外せる)
+    content: clone(template.content ?? {}),
     vars: {},
   };
 }
 
-/** 写す文言(経路ごとの欄)をその場で書く欄(email 件名・本文 / inApp 題・本文)へ。件名・題は回の headings を先に見る */
-function adhocFromContent(content: Record<string, unknown>, headings: Record<string, string | undefined> = {}): MessageSendDraft {
-  const email = record(content.email);
-  const inApp = record(content.inApp);
-  return {
-    source: "adhoc",
-    template: null,
-    content: {
-      email: { subject: headings.email ?? textOf(email, "subject"), body: textOf(email, "body", "paragraphs") },
-      inApp: { title: headings.inApp ?? textOf(inApp, "title"), body: textOf(inApp, "body") },
-    },
-    vars: {},
-  };
+/** 写す文面(経路ごとの欄)をその場で書く中身へ(欄の形はそのまま) */
+function adhocFromContent(content: Record<string, unknown>): MessageSendDraft {
+  return { source: "adhoc", template: null, content: clone(content), vars: {} };
 }
 
 /**
@@ -204,13 +181,15 @@ function adhocFromContent(content: Record<string, unknown>, headings: Record<str
  * - テンプレートの回で、そのテンプレートが今も公開中: 呼び出しの形。直して送った回(templateEdited)は直した文言、ほかは今の版の文言
  *   (送る口は今の公開中の版だけを受けるので、版はいつも今の版。直した文言はサーバーがその版に対する template_edited として残す)
  * - 公開中でない(取り下げ・門 messagingTemplates が閉): その場で書く形。直した文言があればそれを、無ければ回の本文を欄へ写す
- * - その場で書いた回: 回の本文(記録の段が vars / full の時だけ DTO に載る)。無ければ件名・題だけ写し、本文は空(書くまで送れない)
+ * - その場で書いた回: 回が持つ書いた文面(content、欄の形のまま)。無い回(前の送る口)は件名・題と記録の段の本文だけ
  */
 export function initialDraftOf(mode: MessageSendMode, templates: readonly MessageSendTemplate[]): MessageSendDraft {
   if (mode.type === "bulk") return emptyAdhoc(mode.defaults);
   if (mode.type === "new") return emptyAdhoc();
   const { dispatch } = mode;
-  const edited = dispatch.templateEdited && dispatch.templateContent ? dispatch.templateContent : null;
+  // 書いて送った文面(テンプレートの回は版から直した時だけ写す。ほかは今の版の文面)
+  const edited = dispatch.content && (!dispatch.templateId || dispatch.templateEdited) ? dispatch.content : null;
+  if (!dispatch.templateId && edited) return adhocFromContent(edited);
   if (dispatch.templateId) {
     const template = templates.find((item) => item.id === dispatch.templateId);
     if (template) {
@@ -219,18 +198,25 @@ export function initialDraftOf(mode: MessageSendMode, templates: readonly Messag
     }
     if (edited) return adhocFromContent(edited);
   }
+  // 書いた文面を持たない回: 件名・題(headings)と、記録の段が vars / full の時だけ載る本文
   const body = record(dispatch.body);
   const email = record(body.email);
   const inApp = record(body.inApp);
-  return {
-    source: "adhoc",
-    template: null,
-    content: {
-      email: { subject: dispatch.headings.email ?? textOf(email, "subject"), body: textOf(email, "body", "paragraphs") },
-      inApp: { title: dispatch.headings.inApp ?? textOf(inApp, "title"), body: textOf(inApp, "body") },
-    },
-    vars: {},
-  };
+  const emailText = textOf(email, "paragraphs", "body");
+  const content: MessageSendDraft["content"] = {};
+  const subject = dispatch.headings.email ?? textOf(email, "subject");
+  if (subject || emailText) content.email = { subject, paragraphs: splitParagraphs(emailText) };
+  const title = dispatch.headings.inApp ?? textOf(inApp, "title");
+  if (title || textOf(inApp, "body")) content.inApp = { title, body: textOf(inApp, "body") };
+  return { source: "adhoc", template: null, content, vars: {} };
+}
+
+/** 空行で区切った文 → 段落の並び */
+function splitParagraphs(text: string): string[] {
+  return text
+    .split(/\n\s*\n/)
+    .map((paragraph) => paragraph.trim())
+    .filter((paragraph) => paragraph !== "");
 }
 
 /**
@@ -240,7 +226,9 @@ export function initialDraftOf(mode: MessageSendMode, templates: readonly Messag
 export function sameAsNoteOf(mode: MessageSendMode, templates: readonly MessageSendTemplate[], draft: MessageSendDraft): string | null {
   if (mode.type !== "sameAs" || !mode.dispatch.templateId) return null;
   if (templates.some((item) => item.id === mode.dispatch.templateId)) return null;
-  const copied = ADHOC_CHANNELS.some((channel) => Object.values(record(draft.content[channel])).some((v) => str(v).trim() !== ""));
+  const hasText = (value: unknown): boolean =>
+    typeof value === "string" ? value.trim() !== "" : Array.isArray(value) ? value.some(hasText) : value && typeof value === "object" ? Object.values(value).some(hasText) : false;
+  const copied = Object.values(draft.content).some(hasText);
   return copied
     ? "この回のテンプレートは今は公開されていないため、文言をその場で書く欄へ写しました"
     : "この回のテンプレートは今は公開されていないため、その場で書く欄で書き直してください(写せる文言がありませんでした)";
@@ -270,6 +258,12 @@ export function useMessageSendModal({ mode, onSent }: UseMessageSendModalOptions
   const [open, setOpenState] = useState(false);
   const [step, setStep] = useState<MessageSendStep>("edit");
   const [draftState, setDraftState] = useState<MessageSendDraft | null>(null);
+  /** 開いた後・直前の読み込みの後に手で直したか(読み込みの上書きを確かめるのはこの時だけ) */
+  const [handEdited, setHandEdited] = useState(false);
+  /** 上書きを確かめている読み込み(テンプレートの id) */
+  const [pendingLoad, setPendingLoad] = useState<string | null>(null);
+  /** 読み込みの知らせ(テンプレートのカテゴリーがこの宛先で使えない時) */
+  const [loadNote, setLoadNote] = useState<string | null>(null);
   const [audienceState, setAudienceState] = useState<MessageSendAudience | null>(null);
   const [chosenCategory, setChosenCategory] = useState<string | null>(null);
   const [channelsOff, setChannelsOff] = useState<string[]>([]);
@@ -312,7 +306,7 @@ export function useMessageSendModal({ mode, onSent }: UseMessageSendModalOptions
   );
   const initialAudience = useMemo(() => initialAudienceOf(mode), [mode]);
   const audience = audienceState ?? initialAudience;
-  const calledTemplate = useMemo(
+  const loadedTemplate = useMemo(
     () => (draft.template ? (templates.find((item) => item.id === draft.template!.id) ?? null) : null),
     [draft.template, templates],
   );
@@ -321,9 +315,10 @@ export function useMessageSendModal({ mode, onSent }: UseMessageSendModalOptions
   const allowedCategories = useMemo(
     () =>
       allCategories.filter(
-        (option) => option.audiences.includes(isBulk ? "bulk" : audience.type) && (draft.source !== "adhoc" || option.adhoc),
+        (option) =>
+          option.audiences.includes(isBulk ? "bulk" : audience.type),
       ),
-    [allCategories, isBulk, audience.type, draft.source],
+    [allCategories, isBulk, audience.type],
   );
   const preferredCategory =
     chosenCategory ??
@@ -332,11 +327,8 @@ export function useMessageSendModal({ mode, onSent }: UseMessageSendModalOptions
     ? (preferredCategory as string)
     : (allowedCategories[0]?.key ?? "");
   const categoryOption = allowedCategories.find((option) => option.key === category) ?? null;
-  /** 選んだカテゴリーの経路(その場で書く時は email・inApp だけ) */
-  const categoryChannels = useMemo(
-    () => (categoryOption?.channels ?? []).filter((key) => draft.source !== "adhoc" || ADHOC_CHANNELS.includes(key)),
-    [categoryOption, draft.source],
-  );
+  /** 選んだカテゴリーの経路(その場で書く時もテンプレートの時も全部。LINE・fork の経路も文面があれば送れる) */
+  const categoryChannels = useMemo(() => categoryOption?.channels ?? [], [categoryOption]);
   /** 送る経路 = カテゴリーの経路 − 外した経路(既定は全部オン) */
   const sendChannels = useMemo(() => categoryChannels.filter((key) => !channelsOff.includes(key)), [categoryChannels, channelsOff]);
   const channels: MessageSendChannel[] = useMemo(
@@ -353,6 +345,7 @@ export function useMessageSendModal({ mode, onSent }: UseMessageSendModalOptions
   // ---- 欄の操作 ----
   const editDraft = useCallback((next: (current: MessageSendDraft) => MessageSendDraft) => {
     setDraftState((prev) => next(prev ?? initialDraft));
+    setHandEdited(true);
     setPreview(null);
   }, [initialDraft]);
   const setChannelFields = useCallback(
@@ -363,23 +356,50 @@ export function useMessageSendModal({ mode, onSent }: UseMessageSendModalOptions
     (key: string, value: string) => editDraft((current) => ({ ...current, vars: { ...current.vars, [key]: value } })),
     [editDraft],
   );
-  /** テンプレートを呼び出す(文言を書く欄に写す。前に書いた物は置き換わる) */
-  const callTemplate = useCallback(
+  /**
+   * テンプレートを読み込む(D47)。版の欄と画像を全部書く欄に写し、カテゴリーをテンプレートの物に(この宛先で使えなければ今のまま + loadNote)、
+   * 経路はカテゴリーの経路のうちテンプレートに文がある物だけをオン(ほかはオフ、オンにすれば空欄で出る)。読み込んだ後も全部直せる
+   */
+  const applyLoad = useCallback(
     (templateId: string) => {
       const template = templates.find((item) => item.id === templateId);
+      setPendingLoad(null);
       if (!template) return;
-      setDraftState(draftFromTemplate(template));
-      setChannelsOff([]);
+      const next = draftFromTemplate(template);
+      const allowed = allowedCategories.find((option) => option.key === template.category) ?? null;
+      const target = allowed ?? categoryOption;
+      if (allowed) {
+        setChosenCategory(allowed.key);
+        setLoadNote(null);
+      } else {
+        const label = allCategories.find((option) => option.key === template.category)?.label ?? "(今は無いカテゴリー)";
+        setLoadNote(`テンプレートのカテゴリー「${label}」はこの宛先では選べないため、カテゴリーは今のままです`);
+      }
+      setDraftState(next);
+      setChannelsOff((target?.channels ?? []).filter((key) => isBlankChannel(next, key)));
+      setHandEdited(false);
       setPreview(null);
     },
-    [templates],
+    [templates, allowedCategories, categoryOption, allCategories],
   );
-  /** 呼び出しをやめて、その場で書く */
-  const clearTemplate = useCallback(() => {
-    setDraftState(emptyAdhoc(mode.type === "bulk" ? mode.defaults : undefined));
-    setChannelsOff([]);
+  /** 読み込む。手で直した書きかけがあれば上書きを確かめる(pendingLoad → confirmLoad / cancelLoad) */
+  const loadTemplate = useCallback(
+    (templateId: string) => {
+      if (handEdited) setPendingLoad(templateId);
+      else applyLoad(templateId);
+    },
+    [handEdited, applyLoad],
+  );
+  const confirmLoad = useCallback(() => {
+    if (pendingLoad) applyLoad(pendingLoad);
+  }, [pendingLoad, applyLoad]);
+  const cancelLoad = useCallback(() => setPendingLoad(null), []);
+  /** テンプレートを外す: 今の文はその場で書いた文として残す(変数の値は捨てる) */
+  const unloadTemplate = useCallback(() => {
+    setDraftState({ source: "adhoc", template: null, content: draft.content, vars: {} });
+    setLoadNote(null);
     setPreview(null);
-  }, [mode]);
+  }, [draft.content]);
   const setAudience = useCallback(
     (patch: Partial<MessageSendAudience>) => setAudienceState((prev) => ({ ...(prev ?? initialAudience), ...patch })),
     [initialAudience],
@@ -409,32 +429,21 @@ export function useMessageSendModal({ mode, onSent }: UseMessageSendModalOptions
   );
 
   // ---- 入力を組む ----
+  // 送る中身 = 送る経路の欄(その場で書く時もテンプレートの時も同じ形)。空の任意の欄は落とす(テンプレートの保存と同じ contentForInput)。
+  // 送る・プレビュー・テスト送信・見込み・一括送信がこの 1 つを使う
   const buildContent = useCallback((): AdminSendPreviewInput => {
+    const content = contentForInput(draft.content, sendChannels) as AdminSendPreviewInput["content"];
     if (draft.source === "template" && draft.template) {
       return {
-        message: {
-          type: "template",
-          templateId: draft.template.id,
-          version: draft.template.version,
-          content: draft.content,
-          vars: templateVarsForInput(calledTemplate, draft.vars),
-        },
+        content,
+        template: { templateId: draft.template.id, version: draft.template.version },
+        vars: templateVarsForInput(loadedTemplate, draft.vars),
         category,
         channels: sendChannels,
       };
     }
-    const email = draft.content.email ?? {};
-    const inApp = draft.content.inApp ?? {};
-    return {
-      message: {
-        type: "adhoc",
-        ...(sendChannels.includes("email") ? { email: { subject: str(email.subject).trim(), body: str(email.body).trim() } } : {}),
-        ...(sendChannels.includes("inApp") ? { inApp: { title: str(inApp.title).trim(), body: str(inApp.body).trim() } } : {}),
-      },
-      category,
-      channels: sendChannels,
-    };
-  }, [draft, calledTemplate, category, sendChannels]);
+    return { content, category, channels: sendChannels };
+  }, [draft, loadedTemplate, category, sendChannels]);
 
   const buildAudience = useCallback((): AdminSendInput["audience"] => {
     if (audience.type === "role") return { type: "role", roles: audience.roles };
@@ -467,7 +476,7 @@ export function useMessageSendModal({ mode, onSent }: UseMessageSendModalOptions
   // ---- 誤り ----
   const contentError = useMemo(() => {
     if (draft.source === "template") {
-      const missing = (calledTemplate?.variables ?? []).filter(
+      const missing = (loadedTemplate?.variables ?? []).filter(
         (variable) => variable.source === "dispatch" && variable.required && variable.default === undefined && !draft.vars[variable.key]?.trim(),
       );
       if (missing.length > 0) return `変数 ${missing.map((v) => v.label || v.key).join("・")} を入れてください`;
@@ -476,7 +485,7 @@ export function useMessageSendModal({ mode, onSent }: UseMessageSendModalOptions
     const blank = sendChannels.filter((key) => isBlankChannel(draft, key));
     if (blank.length > 0) return `経路 ${blank.map((key) => channelLabels[key] ?? key).join("・")} の文言がありません(書くか経路を外してください)`;
     return null;
-  }, [draft, calledTemplate, sendChannels, channelLabels]);
+  }, [draft, loadedTemplate, sendChannels, channelLabels]);
 
   const audienceError = useMemo(() => {
     if (!isBulk) {
@@ -564,6 +573,9 @@ export function useMessageSendModal({ mode, onSent }: UseMessageSendModalOptions
   const reset = useCallback(() => {
     setStep("edit");
     setDraftState(null);
+    setHandEdited(false);
+    setPendingLoad(null);
+    setLoadNote(null);
     setAudienceState(null);
     setChosenCategory(null);
     setChannelsOff([]);
@@ -601,7 +613,7 @@ export function useMessageSendModal({ mode, onSent }: UseMessageSendModalOptions
     /** テンプレートを呼び出せるか(門 messagingTemplates が開で公開中のテンプレートがある) */
     templatesAvailable: templates.length > 0,
     templates,
-    calledTemplate,
+    loadedTemplate,
     draft,
     audience,
     roles: sendOptions.options?.roles ?? [],
@@ -627,8 +639,14 @@ export function useMessageSendModal({ mode, onSent }: UseMessageSendModalOptions
     buildContent,
     buildSendInput,
     buildBulkInput,
-    callTemplate,
-    clearTemplate,
+    loadTemplate,
+    unloadTemplate,
+    /** 上書きを確かめている読み込み(入れ物が確かめの Dialog を出す) */
+    pendingLoad,
+    confirmLoad,
+    cancelLoad,
+    /** 読み込みの知らせ(カテゴリーをそのままにした理由) */
+    loadNote,
     setChannelFields,
     setVar,
     setAudience,
