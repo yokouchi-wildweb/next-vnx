@@ -31,7 +31,7 @@
 
 ```bash
 pnpm db:push:check                          # .env.development（ENV_FILE 未指定時の既定）
-ENV_FILE=.env.production pnpm db:push:check # 任意の env ファイル（drizzle.config.ts と同じ規約）
+pnpm db:push:check -- --env production     # 本番を読むだけ(向き先と段階の印は scripts/runner/guard)
 pnpm db:push:check -- --allow-defaults      # SET/DROP DEFAULT 行だけ無視（fork 固有の default 事情向け退避口）
 ```
 
@@ -43,7 +43,7 @@ pnpm db:push:check -- --allow-defaults      # SET/DROP DEFAULT 行だけ無視�
 ### いつ実行するか
 
 - **index を追加・変更したとき（必須）**: `pnpm db:push` → `pnpm db:push:check` が差分ゼロになることを確認してからコミットする。
-- **本番 push の前（任意）**: `ENV_FILE=.env.production pnpm db:push:check` で、実行される SQL を事前に見られる。
+- **本番 push の前（任意）**: `pnpm db:push:check -- --env production` で、実行される SQL を事前に見られる。
 - 日常の列追加・テーブル追加では不要。
 
 ### なぜ重要か
@@ -91,10 +91,12 @@ drizzle-kit push の index 比較キーは `名前; 列ごとに (式なら "" /
 
 ### drizzle-kit を更新するとき
 
-パッチは `drizzle-kit@0.31.8` に紐づく。バージョンを上げる場合:
+パッチは `drizzle-kit@0.31.8` に紐づく。package.json の `drizzle-kit` は範囲でなく `"0.31.8"` ぴったりに固定する(範囲だと別の版が入りパッチが外れる)。`pnpm check registry`(門 build / ship)が package.json の値とパッチのキーの版を比べ、違えば止める(`drizzleKitPin.mjs`)。**fork は版を変えない**(上げるのは上流で、下の手順)。
+
+バージョンを上げる場合(上流):
 
 1. `pnpm patch drizzle-kit@<new>` → 表示された編集ディレクトリの api.js / api.mjs / bin.cjs に同じ 4 修正を当て直す（`[next-starter patch]` コメントで検索）→ `pnpm patch-commit <dir>`。
-2. package.json の `patchedDependencies` キーを新バージョンに差し替え、旧 patch ファイルを削除。
+2. package.json の `drizzle-kit` の値と `patchedDependencies` キーを新バージョンに差し替え、旧 patch ファイルを削除。`drizzleKitPin.mjs` の `DRIZZLE_KIT_VERSION` も同じ版に。
 3. `pnpm db:push` → `pnpm db:push:check` で差分ゼロを確認。
 
 上流で修正済みのバージョンなら該当項目のパッチを落とす。0.31.11 時点では 4 点とも未修正。4 は 1.0 系（1.0.0-rc.4 で確認）で読み取り処理が作り直され解消済み（conkey 順）。1.0 へ移るときは 4 を落とせる。

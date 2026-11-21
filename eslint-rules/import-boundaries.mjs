@@ -59,9 +59,13 @@
 // ── tools-no-db-write(D75・D90) ──
 // DB を直接書く部品(@/lib/drizzle の db、表の定義 **/entities/drizzle、drizzle-orm の生 SQL sql・接続のドライバ、postgres 等)を
 // import しない(どの形も): src/features/**/scripts/tasks/**・scripts/operations/**(scripts/operations/db/** を除く)・
-// src/features/**/seed.ts。書くのはドメインのサービスを通す。移行 src/features/**/scripts/migrations/**(.local.ts を含む)は例外(直接の SQL・db を許す)。
+// src/features/**/seed.ts・scripts/workflow/dev-admin/**(DB に書く開発の道具)。書くのはドメインのサービスを通す。移行 src/features/**/scripts/migrations/**(.local.ts を含む)は例外(直接の SQL・db を許す)。
 
 // 限界: 直接の import だけを見る(値を変数に入れて別ファイルへ渡す形は追わない)。
+//
+// ── seed-reader(D52) ──
+// ドメインのシード src/features/**/seed.ts(データだけ)を読むのはシードのランナー scripts/runner/seed/** だけ(静的・動的とも)。
+// アプリ・ほかの道具はシードを読まない(デモのデータが本番の経路に混ざらないため)。
 
 // ── link-via-shelf(D14、L1.9) ──
 // next/link を直接 import しない。リンクは棚の Link(src/components/Navigation/Link、閉じた機能の住所を自動で隠す)を使う。
@@ -340,6 +344,8 @@ export function isDbWriteGuardedFile(rel) {
   if (/^src\/features\/.+\/scripts\/migrations\//.test(rel)) return false;
   if (/^src\/features\/.+\/scripts\/tasks\//.test(rel)) return true;
   if (/^src\/features\/.+\/seed\.ts$/.test(rel)) return true;
+  // DB に書く開発の道具(利用者を userService で作る。L1.30)
+  if (isUnder(rel, "scripts/workflow/dev-admin")) return true;
   return isUnder(rel, "scripts/operations") && !isUnder(rel, "scripts/operations/db");
 }
 
@@ -353,6 +359,28 @@ export function classifyDbWriteImport(source, resolved, specifiers) {
   if (source === "drizzle-orm" && (specifiers === null || specifiers.some((sp) => sp.name === "sql" && !sp.typeOnly))) return { what: "生 SQL(drizzle-orm の sql)" };
   return null;
 }
+
+/** ドメインのシード(src/features/<ドメイン>/seed.ts)を、シードのランナーの外から読む import か */
+export const isSeedReaderViolation = (importerRel, resolved) =>
+  Boolean(resolved) && /^src\/features\/(?:.+\/)?seed(?:\.ts)?$/.test(resolved) && !isUnder(importerRel, "scripts/runner/seed");
+
+const seedReader = {
+  meta: {
+    type: "problem",
+    docs: { description: "ドメインのシード(seed.ts)を読むのはシードのランナーだけ(D52)" },
+    messages: {
+      seedReader: '"{{source}}" はドメインのシード(データだけ)です。読むのはシードのランナー scripts/runner/seed だけです(pnpm ops db seed、src/lib/seed/README.md)',
+    },
+    schema: [],
+  },
+  create(context) {
+    const repoRoot = repoRootOf(context);
+    const importerRel = repoRelative(context.filename, repoRoot);
+    return moduleVisitors(({ node, source }) => {
+      if (isSeedReaderViolation(importerRel, resolveImport(source, context.filename, repoRoot))) context.report({ node, messageId: "seedReader", data: { source } });
+    });
+  },
+};
 
 const srcNoScripts = {
   meta: {
@@ -581,6 +609,7 @@ const plugin = {
     "link-via-shelf": linkViaShelf,
     "router-via-guard": routerViaGuard,
     "src-no-scripts": srcNoScripts,
+    "seed-reader": seedReader,
     "scripts-no-static-wiring": scriptsNoStaticWiring,
     "tools-no-db-write": toolsNoDbWrite,
   },

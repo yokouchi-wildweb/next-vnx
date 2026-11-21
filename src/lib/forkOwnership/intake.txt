@@ -135,7 +135,6 @@ add src/features/core/wallet/services/server/notification/adjustmentNotification
 add src/app/**/_layout/**/*.replace.{ts,tsx}  # 枠の部品の丸ごと置き換え(_layout の隣の <名前>.replace)
 add src/app/**/_screen/**/*.replace.{ts,tsx}  # Screen の丸ごと置き換え(_screen の隣の <名前>.replace)
 add src/app/**/frame.ts  # 枠の宣言(上流のルートの隣でも自分のルートでも。ルートを作ったリポの既定は frame.default.ts、src/app/_layout/frame/README.md)
-add scripts/tasks/*.ts  # ワンショット・任意タスク(scripts/tasks/README.md)
 # === AUTO-GENERATED intake END ===
 
 # ドメインと定期タスクの上書き
@@ -150,9 +149,6 @@ add src/features/core/userProfile/profiles/*.profile.json  # fork が足すプ�
 # 登録(fork entries の対の中だけ)
 region src/registry/**/*.ts  # .claude/rules/core/code-generation.md fork_region
 region servers/room/src/registry.ts  # ルーム定義の登録点(【下流編集点】)
-region scripts/runner/seed/data/registry.ts  # seed の登録点
-region scripts/runner/seed/data/index.ts  # seed の export
-edit scripts/runner/seed/data/demoUser.ts  # デモの利用者の値
 edit servers/room/wrangler.toml  # pnpm ops room init が作る fork の Worker の設定(upstream には無い。.example だけ)
 
 # 規則(PER_PROJECT)
