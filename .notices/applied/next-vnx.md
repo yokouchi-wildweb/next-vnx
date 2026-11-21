@@ -444,3 +444,7 @@
 - id:20261110-185533-mail-frame-no-context | date:2026-11-21T08:28:34Z | commit:8fc621c13 | upstream:68be9773561dc072fefb9ed80db7d810944d0cde | notes:-
 - id:20261110-185623-messaging-lib-foundation | date:2026-11-21T08:28:34Z | commit:ca7842e69 | upstream:9c159e14b30b9b8f6c6744872d3309efa5fc6cc0 | notes:-
 - id:20261110-200011-flow-copies-split | date:2026-11-21T08:28:34Z | commit:3a4c4338e | upstream:92648a42fb8814a4429b08aa161747cea757a5c6 | notes:-
+- id:20261110-143000-frames-move-merge-head | date:2026-11-21T08:28:36Z | commit:1c9b31fcd | upstream:6388f12f0cad3656eaf05247739f1670ec15d143 | notes:fork package.json no longer has deploy:all / room:deploy (upstream live / live:all / live:room replace them)
+- id:20261111-051718-quest-skill-caravan-route | date:2026-11-21T08:28:36Z | commit:2c68a575b | upstream:e72ec0799acd181add5b1bda127e7fc044014d9e | notes:/ship in a linked worktree now pushes HEAD:main when branch has no own upstream
+- id:20261111-054517-e2e-sidebar-label | date:2026-11-21T08:28:36Z | commit:e21538bfb | upstream:7f80d30a2505991a9257d148fa6f878db67918b0 | notes:-
+- id:20261111-060737-heading-slots | date:2026-11-21T08:28:36Z | commit:058b2fb8a | upstream:b693c232e695b3f488201aa37b0aea37ab3b30d9 | notes:-
