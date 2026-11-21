@@ -99,8 +99,6 @@ export function ImageViewerProvider({ children }: ImageViewerProviderProps) {
             maxWidth: dialogMaxWidth,
             maxHeight: DEFAULT_MAX_HEIGHT,
           }}
-          overlayLayer="super"
-          layer="super"
           showCloseButton={false}
         >
           <DialogTitle className="sr-only">

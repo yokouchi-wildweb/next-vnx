@@ -170,7 +170,6 @@ export function ComboboxInput({
         <PopoverContent
           align="start"
           side={side}
-          layer="surface-ui"
           {...popoverContentProps}
           className={cn(
             "w-[--radix-popover-trigger-width] p-0",

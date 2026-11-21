@@ -36,17 +36,17 @@ export function GlobalScreenLoader() {
     return null;
   }
 
-  const { zIndex, className, spinnerClassName, spinnerVariant = "default", message, messageClassName } = options;
+  const { className, spinnerClassName, spinnerVariant = "default", message, messageClassName } = options;
   const Icon = LOADER_SPINNER_ICONS[spinnerVariant];
 
   const content = (
     <div
       className={cn(
         "flex items-center justify-center bg-background/80 backdrop-blur-sm",
-        `fixed inset-0 ${zLayerClass("overlay")}`,
+        // cover の全画面。pointer-events-auto = モーダルが開いていても押しを受け止める(ScreenLoader の fullscreen と同じ)
+        `fixed inset-0 pointer-events-auto ${zLayerClass("cover")}`,
         className,
       )}
-      style={zIndex ? { zIndex } : undefined}
       role="status"
       aria-live="polite"
       aria-busy
