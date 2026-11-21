@@ -1,5 +1,8 @@
 // mailbox.mjs の resolve（指令に答える共通の書き手）と from（発行元の書き方・読み方）の契約テスト。
 // 実行: pnpm test .claude/skills/order/mailbox.test.mjs （node:test。一時ディレクトリに受信箱と git リポジトリを作って確かめる。追加依存なし）
+// 本物の受け箱（~/.team/orders・~/.local/state/next-starter/orders）には決して触らない: HOME・XDG_STATE_HOME・ORDER_STATE_DIR を
+// 一時の置き場に向けてから mailbox.mjs を読み込む（読み込み時に根を決めるため）。CLI の子プロセスもこの env を受け継ぐ
+// （ORDER_ を除いた env でも HOME・XDG_STATE_HOME は一時のまま）
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -9,7 +12,14 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { addItem, parseSheet, readSheet, renderSheet, setResult, shotsDirOf, startRun, summarize } from "./checkSheet.mjs";
-import { actorOf, attachSheet, fileCheckOrder, fileOrder, forkIdOf, fromLine, kindOf, nameProblems, orderStatus, releaseOrder, requester, resolveOrder, routeOrder, routedMatches, sameActor, settleBox, slugOf, takeOrder, unrouteOrder } from "./mailbox.mjs";
+
+const SANDBOX = mkdtempSync(join(tmpdir(), "mailbox-home-"));
+process.env.HOME = join(SANDBOX, "home");
+process.env.XDG_STATE_HOME = join(SANDBOX, "state");
+process.env.ORDER_STATE_DIR = join(SANDBOX, "orders");
+mkdirSync(process.env.HOME, { recursive: true });
+
+const { actorOf, attachSheet, fileCheckOrder, fileOrder, forkIdOf, fromLine, kindOf, nameProblems, orderStatus, ordersRoot, releaseOrder, requester, resolveOrder, routeOrder, routedMatches, sameActor, settleBox, settleRoot, slugOf, takeOrder, unrouteOrder } = await import("./mailbox.mjs");
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "mailbox.mjs");
 const BY = { repoId: "acme--app", origin: "git@x:Acme/App.git", branch: "main", commit: "abc1234", pushed: "yes" };
@@ -123,6 +133,8 @@ test("requester: 先頭が発行元。名前（repo: 欄あり）/ repo を見�
   assert.deepEqual(requester("git@x:Acme/App.git | branch:main | cwd:/w/app"), { kind: "repo", label: "git@x:Acme/App.git", repo: "git@x:Acme/App.git" });
   assert.deepEqual(requester("lead l1 | role:Lead | repo:git@x:Acme/App.git | branch:main | cwd:/w/app"), { kind: "actor", label: "lead l1 Lead", repo: "git@x:Acme/App.git" });
   assert.deepEqual(requester("tool t1 | repo:git@x:Acme/App.git"), { kind: "actor", label: "tool t1", repo: "git@x:Acme/App.git" });
+  // --from で手書きした名前（role: 欄だけ、repo: 欄なし）も名前。リポは分からない
+  assert.deepEqual(requester("lead c1 | role:Lead"), { kind: "actor", label: "lead c1 Lead", repo: null });
 });
 
 test("CLI: from は ORDER_ACTOR を読み、inbox の一覧は発行元の名前を出す", () => {
@@ -137,7 +149,7 @@ test("CLI: from は ORDER_ACTOR を読み、inbox の一覧は発行元の名前
   assert.equal(cli({ ORDER_ACTOR: "lead l1 | role:Lead" }, "from"),
     `from: lead l1 | role:Lead | repo:git@github.com:Acme/App.git | branch:main | cwd:${repo}\n`);
   const { dir } = box("lead f1 | role:Lead | repo:git@github.com:Acme/App.git | branch:main | cwd:/w/app");
-  const out = cli({ TEAM_ORDERS: dirname(dir) }, "inbox");
+  const out = cli({ ORDER_STATE_DIR: dirname(dir) }, "inbox");
   assert.match(out, /\n  from: lead f1 Lead\n  need: do x\n/);
 });
 
@@ -151,7 +163,7 @@ test("CLI: inbox の一覧は title:（日本語の短い題）があれば need
   const { dir, file } = box();
   writeFileSync(file, "# ORDER id:20260101-000000-x\nfrom: git@x:Acme/App.git | branch:main\nstatus: open\ntitle: 題を出す\nneed: do x\n");
   writeFileSync(join(dir, "20260101-000001-y.md"), "# ORDER id:20260101-000001-y\nfrom: git@x:Acme/App.git | branch:main\nstatus: open\nneed: do y\n\n## BODY\ntitle: not the title\n");
-  const out = execFileSync("node", [SCRIPT, "inbox"], { cwd: repo, encoding: "utf8", env: { ...clean, TEAM_ORDERS: dirname(dir) } });
+  const out = execFileSync("node", [SCRIPT, "inbox"], { cwd: repo, encoding: "utf8", env: { ...clean, ORDER_STATE_DIR: dirname(dir) } });
   assert.match(out, /\n  from: .*\n  title: 題を出す\n  need: do x\n/);
   assert.match(out, /000001-y\.md\n  from: .*\n  need: do y\n/);
 });
@@ -172,7 +184,7 @@ test("CLI: inbox は kind: の行を出し、--kind=<値> でその値だけに�
   const { dir, file } = box();
   writeFileSync(file, "# ORDER id:20260101-000000-x\nfrom: lead c1 | role:Lead\nstatus: open\nkind: special\ntitle: 題\nneed: do x\n");
   writeFileSync(join(dir, "20260101-000001-y.md"), "# ORDER id:20260101-000001-y\nfrom: git@x:Acme/App.git | branch:main\nstatus: open\nneed: do y\n");
-  const env = { ...clean, TEAM_ORDERS: dirname(dir) };
+  const env = { ...clean, ORDER_STATE_DIR: dirname(dir) };
   const all = execFileSync("node", [SCRIPT, "inbox"], { cwd: repo, encoding: "utf8", env });
   assert.match(all, /000000-x\.md\n  from: lead c1 Lead\n  kind: special\n  title: 題\n  need: do x\n/);
   assert.match(all, /000001-y\.md\n  from: .*\n  need: do y\n/);
@@ -324,7 +336,7 @@ test("CLI: take / route と inbox の状態・担当・(you)", () => {
   run("commit", "-q", "--allow-empty", "-m", "x");
   const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("ORDER_")));
   const { dir, file } = box();
-  const env = { ...clean, TEAM_ORDERS: dirname(dir) };
+  const env = { ...clean, ORDER_STATE_DIR: dirname(dir) };
   const cli = (e, ...args) => execFileSync("node", [SCRIPT, ...args], { cwd: repo, encoding: "utf8", env: { ...env, ...e }, stdio: "pipe" });
   assert.equal(cli({}, "me"), "me: git@github.com:Acme/App.git | branch:main\n");
   assert.match(cli({}, "take", file), /^take: open → taken /);
@@ -358,6 +370,32 @@ test("forkIdOf: 宣言があればそれ、未宣言（行なし・旧い -）�
   assert.deepEqual(forkIdOf(checkout("some-app"), url, { ORDER_REPO_ID_STRICT: "1" }), { id: "some-app", declared: true });
 });
 
+test("ordersRoot / settleRoot: 根の並び。古い実のフォルダは移してリンクを残す、既にリンクならその先、何も無ければ根（一時の置き場だけ）", () => {
+  const t = mkdtempSync(join(tmpdir(), "mailbox-root-"));
+  assert.deepEqual(ordersRoot({ ORDER_STATE_DIR: join(t, "x"), HOME: join(t, "h") }), { root: join(t, "x"), explicit: true });
+  assert.deepEqual(ordersRoot({ XDG_STATE_HOME: join(t, "s"), HOME: join(t, "h") }), { root: join(t, "s", "next-starter", "orders"), explicit: false });
+  assert.deepEqual(ordersRoot({ HOME: join(t, "h") }), { root: join(t, "h", ".local", "state", "next-starter", "orders"), explicit: false });
+  // 古い実のフォルダ → 根へ移し、古い場所は根へのリンク
+  const old = join(t, "team", "orders");
+  mkdirSync(join(old, "app"), { recursive: true });
+  writeFileSync(join(old, "app", "o1.md"), "o");
+  const root = join(t, "state", "next-starter", "orders");
+  assert.deepEqual(settleRoot(root, old), { root, moved: old });
+  assert.equal(readFileSync(join(root, "app", "o1.md"), "utf8"), "o");
+  assert.ok(lstatSync(old).isSymbolicLink());
+  assert.equal(readlinkSync(old), root);
+  // 根が既にある → そのまま
+  assert.deepEqual(settleRoot(root, old), { root });
+  // 根が無く古い場所が既にリンク → その先
+  const root2 = join(t, "other", "orders");
+  assert.deepEqual(settleRoot(root2, old), { root });
+  assert.ok(!existsSync(root2));
+  // どちらも無い → 根（何も作らない）
+  const root3 = join(t, "none", "orders");
+  assert.deepEqual(settleRoot(root3, join(t, "missing", "orders")), { root: root3 });
+  assert.ok(!existsSync(root3));
+});
+
 test("settleBox: 旧い箱を fork-id の名前へ移し、旧い名前は新しい箱へのリンクに（分裂のマージ・同名は上書きしない・どちらもない）", () => {
   const root = mkdtempSync(join(tmpdir(), "mailbox-settle-"));
   mkdirSync(join(root, "acme--app", "done"), { recursive: true });
@@ -388,12 +426,12 @@ test("settleBox: 旧い箱を fork-id の名前へ移し、旧い名前は新し
   assert.ok(existsSync(join(r2, "app")) && readlinkSync(join(r2, "acme--app")) === "app");
 });
 
-test("nameProblems: 形・fleet.conf の別のパス・手元の別のリポ・持ち主が別の既存の受信箱と重なれば不可", () => {
+test("nameProblems: 形・リポの一覧の別のパス・手元の別のリポ・持ち主が別の既存の受信箱と重なれば不可", () => {
   const root = mkdtempSync(join(tmpdir(), "mailbox-names-"));
   const self = { top: "/w/app", repoId: "acme--app", oldId: "acme--app" };
   assert.deepEqual(nameProblems("app", self, [], [], root), []);
   assert.match(nameProblems("App_1", self, [], [], root)[0], /形が違います/);
-  assert.match(nameProblems("shop", self, [], [{ name: "shop", path: "/w/shop" }], root)[0], /fleet.conf で \/w\/shop の名前/);
+  assert.match(nameProblems("shop", self, [], [{ name: "shop", path: "/w/shop" }], root)[0], /リポの一覧で \/w\/shop の名前/);
   assert.deepEqual(nameProblems("app", self, [], [{ name: "app", path: "/w/app" }], root), []);
   assert.match(nameProblems("shop", self, [{ top: "/w/shop", repoId: "shop" }], [], root)[0], /手元の別のリポ/);
   mkdirSync(join(root, "shop"));
@@ -471,7 +509,7 @@ test("fileOrder: /order の形で 1 件書く（省いた欄は -、kind / tried
   assert.equal(again, join(dir, "20260102-030405-fix-the-login-button-2.md"));
   assert.doesNotMatch(readFileSync(again, "utf8"), /\nkind:|\ntried:/);
   assert.deepEqual(readdirSync(dir).filter((f) => !f.endsWith(".md")), []);
-  assert.throws(() => fileOrder({ box: dir, to: "-", from: "-", title: "題", need: "x", kind: "other" }), /--kind/);
+  assert.throws(() => fileOrder({ box: dir, to: "-", from: "-", title: "題", need: "x", kind: "Bad Kind" }), /--kind/);
   assert.throws(() => fileOrder({ box: dir, to: "-", from: "-", need: "x" }), /--title/);
   assert.throws(() => fileOrder({ box: dir, to: "-", from: "-", title: "題" }), /--need/);
   assert.throws(() => fileOrder({ box: dir, to: "-", from: "-", title: "題", need: "x", slug: "../x" }), /--slug/);
@@ -488,7 +526,7 @@ test("CLI: file は self / checkout のパスの受信箱に書いてパスだ�
   run("commit", "-q", "-m", "x");
   const root = mkdtempSync(join(tmpdir(), "mailbox-root-"));
   const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("ORDER_")));
-  const cli = (...args) => execFileSync("node", [SCRIPT, ...args], { cwd: repo, encoding: "utf8", env: { ...clean, TEAM_ORDERS: root } });
+  const cli = (...args) => execFileSync("node", [SCRIPT, ...args], { cwd: repo, encoding: "utf8", env: { ...clean, ORDER_STATE_DIR: root } });
   const bodyFile = join(root, "body.txt");
   writeFileSync(bodyFile, "## DETAIL\nx\n");
   const out = cli("file", "--to=self", "--title=題", "--need=do the thing", "--slug=do-it", `--body=${bodyFile}`).trim();
@@ -498,7 +536,7 @@ test("CLI: file は self / checkout のパスの受信箱に書いてパスだ�
   assert.match(text, /\nnotes: -\n\n## DETAIL\nx\n$/);
   const out2 = cli("file", `--to=${repo}`, "--title=題", "--need=other", "--kind=special", "--from=lead c1 | role:Lead").trim();
   assert.match(readFileSync(out2, "utf8"), /\nfrom: lead c1 \| role:Lead\n[\s\S]*\nkind: special\n/);
-  assert.throws(() => execFileSync("node", [SCRIPT, "file", "--to=self", "--title=題"], { cwd: repo, encoding: "utf8", stdio: "pipe", env: { ...clean, TEAM_ORDERS: root } }), /usage/);
+  assert.throws(() => execFileSync("node", [SCRIPT, "file", "--to=self", "--title=題"], { cwd: repo, encoding: "utf8", stdio: "pipe", env: { ...clean, ORDER_STATE_DIR: root } }), /usage/);
 });
 
 test("指令とシート: attach --only は ng の項目だけを C1.. に写し、結果を消して was: に前の結果を残す。題は指令の題", () => {
@@ -533,7 +571,7 @@ test("CLI: inbox はシートを指令に数えず、kind と check_sheet の数
   const boxName = execFileSync("node", [SCRIPT, "self"], { cwd: repo, encoding: "utf8", env: clean }).match(/^self: (\S+)/m)[1];
   const mine = join(dirname(dir), boxName);
   fileCheckOrder({ box: mine, to: "-", from: "x", src, title: "確認" });
-  const out = execFileSync("node", [SCRIPT, "inbox"], { cwd: repo, encoding: "utf8", env: { ...clean, TEAM_ORDERS: dirname(dir) } });
+  const out = execFileSync("node", [SCRIPT, "inbox"], { cwd: repo, encoding: "utf8", env: { ...clean, ORDER_STATE_DIR: dirname(dir) } });
   assert.match(out, /browser-check\.md\n  from: x\n  kind: browser-check\n  title: 確認\n  need: .*\n  check_sheet: .*\.check\.md \| 1 items \| ok 0 ng 0 skip 0 pending 1\n/);
   assert.equal(out.match(/^open /gm).length, 1);
 });
