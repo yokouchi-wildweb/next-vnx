@@ -414,3 +414,9 @@
 - id:20261110-101020-gate-client-test-fork-menu | date:2026-11-21T08:05:46Z | commit:31532b6b0 | upstream:84525a2f321c426752efc4c6c81852794f7fdf5b | notes:-; waived: workflow/notices (D22)
 - id:20261110-101356-analytics-exclusion-test-fork-items | date:2026-11-21T08:05:48Z | commit:7c4f844cb | upstream:b6009f0b4e731d7669e660435ccd43ffe5bcdffe | notes:-; waived: workflow/notices (D22)
 - id:20261110-121312-viewport-fit-caveat | date:2026-11-21T08:05:48Z | commit:abf2e50d0 | upstream:a6a0f7ea7987042b256b1442625d7dc7dec2c651 | notes:job check typecheck/eslint ok, workflow/notices waived W1 D22; waived: workflow/notices (D22); waived: workflow/notices (D22)
+- id:20261110-121337-featuregate-switches-write | date:2026-11-21T08:08:22Z | commit:4778acefd | upstream:fdd81195d63d97470c353430050605de6c5cde32 | notes:-
+- id:20261110-121637-core-domain-aliases-slash-only | date:2026-11-21T08:08:22Z | commit:397b961be | upstream:ff0a162f2e19c80454b7cfc252160f9c70b1a4d7 | notes:-
+- id:20261110-132753-shared-shelf-four-types-rules | date:2026-11-21T08:08:22Z | commit:70092667f | upstream:c58af306c1d5f2affb47b04a226290fb89ab0f77 | notes:-
+- id:20261110-134545-rule-merge-admin-children | date:2026-11-21T08:08:22Z | commit:74a2da2c4 | upstream:73f4bde753a7cf5b5e436e308950084395fc15a5 | notes:/admin/notification-templates reopens with notification (next-vnx only took upstream's false at #165, no own choice); D15 open idea (gate off unused chat-room admin) stays for after the line
+- id:20261110-135737-shared-shelf-frame-guard-fixes | date:2026-11-21T08:08:22Z | commit:c5d376a52 | upstream:c0fac2a1a4205562358517c2a65f48593b82b505 | notes:-
+- id:20261110-142446-peer-cwd | date:2026-11-21T08:08:22Z | commit:f8b8d941f | upstream:1a404ef31cc6549ebafd616d0ed4c8f188089d3a | notes:-; waived: workflow/notices (D22);waived: workflow/notices (D22)
