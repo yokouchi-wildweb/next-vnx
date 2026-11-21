@@ -524,3 +524,4 @@
 - id:20261117-104950-overlay-parts | date:2026-11-21T10:23:56Z | commit:ba7daacca | upstream:88608848b6ebd7b6e33b6ff616636ffebbca7820 | notes:-
 - id:20261117-115305-input-parts | date:2026-11-21T10:23:58Z | commit:18a9fa5b3 | upstream:d2105db4117f8dffdeebca4a75b6aba37409b913 | notes:-
 - id:20261117-120558-admin-manage-tabs | date:2026-11-21T10:23:58Z | commit:946d566cb | upstream:19b7efffd2cf8fdccec0a49585fd4050992e7922 | notes:-
+- id:20261116-114820-agent-terminal-explicit-values | date:2026-11-21T10:23:59Z | commit:22044951b | upstream:46569f0245815d33ef8dfc60db8ba45da240c975 | notes:-
