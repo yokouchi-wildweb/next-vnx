@@ -520,3 +520,5 @@
 - id:20261117-173914-test-file-time-limit | date:2026-11-21T10:23:52Z | commit:a3f7a4d14 | upstream:e1728fbbc9fd146b03b210ad0a50b98b1e373066 | notes:this segment holds the upstream fix the tool named for J414's deferred typecheck (clears:113)
 - id:20261117-181158-test-force-exit | date:2026-11-21T10:23:54Z | commit:507cc075c | upstream:d59dcba44d73c580b4b556172def144f09feaa02 | notes:-
 - id:20261117-060703-loading-parts | date:2026-11-21T10:23:54Z | commit:a95e155d2 | upstream:bc36839cbf2a43c0422e8e01a8d75257316ba42a | notes:-
+- id:20261117-094059-list-parts | date:2026-11-21T10:23:56Z | commit:c96268445 | upstream:be65b79a1cbac5cdf06fdefe4e9f9311770c1ff4 | notes:-
+- id:20261117-104950-overlay-parts | date:2026-11-21T10:23:56Z | commit:ba7daacca | upstream:88608848b6ebd7b6e33b6ff616636ffebbca7820 | notes:-
