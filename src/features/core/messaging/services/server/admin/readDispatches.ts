@@ -13,7 +13,7 @@ import { MESSAGE_DELIVERY_STATUSES, MESSAGE_DISPATCH_STATUSES } from "../../../e
 import { assertAdminActor, type AdminCheckDeps } from "./assertAdmin";
 import { operationFlags, type DispatchPolicy } from "./operations";
 import { ADMIN_SEND_MAX_USERS } from "./send";
-import { toDeliveryRow, toDispatchDetail, toDispatchSummary, type AdminDeliveryRow, type AdminDispatchDetail, type AdminDispatchSummary } from "./dispatchDto";
+import { targetGroupIdOf, toDeliveryRow, toDispatchDetail, toDispatchSummary, type AdminDeliveryRow, type AdminDispatchDetail, type AdminDispatchSummary } from "./dispatchDto";
 
 /** keyset の印(時刻 + id。中身は組み立てずに次の呼び出しへそのまま渡す) */
 export type AdminCursor = { createdAt: Date; id: string };
@@ -80,7 +80,16 @@ export type AdminReadDeps = AdminCheckDeps & {
   sourceLabel: (source: string) => Promise<string | null>;
   /** 回の操作の判定に要る値(連絡の性質と失敗の数) */
   operationInputs: (row: MessageDispatch) => Promise<{ policy: DispatchPolicy; counts: { failed: number; unknown: number } }>;
+  /** ユーザーグループの名前(id → 名前、しまったグループも。門 userGroups が閉なら空。無い = 名前を出さない) */
+  groupNames?: (groupIds: readonly string[]) => Promise<Map<string, string>>;
 };
+
+/** 回の宛先のグループの名前(1 頁に 1 回) */
+async function groupNamesOf(deps: AdminReadDeps, rows: readonly MessageDispatch[]): Promise<Map<string, string>> {
+  const ids = [...new Set(rows.map(targetGroupIdOf).filter((id): id is string => id !== null))];
+  if (ids.length === 0 || !deps.groupNames) return new Map();
+  return deps.groupNames(ids);
+}
 
 export type AdminPage<T> = { items: T[]; nextCursor: string | null };
 
@@ -100,7 +109,8 @@ export async function listDispatches(deps: AdminReadDeps, query: ListDispatchesQ
   await assertAdminActor(deps);
   const { cursor, limit, ...filter } = parseQuery(ListDispatchesQuerySchema, query);
   const rows = await deps.dispatchStore.listDispatches(filter, cursor ? decodeCursor(cursor) : null, limit + 1);
-  return page(rows, limit, toDispatchSummary);
+  const groupNames = await groupNamesOf(deps, rows.slice(0, limit));
+  return page(rows, limit, (row) => toDispatchSummary(row, groupNames));
 }
 
 /** @throws DomainError(404) */
@@ -109,15 +119,17 @@ export async function findDispatch(deps: AdminReadDeps, id: string): Promise<Adm
   const row = await deps.dispatchStore.findDispatch(id);
   if (!row) throw new DomainError("送信記録が見つかりません", { status: 404 });
   const { policy, counts } = await deps.operationInputs(row);
-  const [audienceUserIds, sourceLabel, names] = await Promise.all([
-    audienceUserIdsOf(deps, row),
+  const [targetUserIds, sourceLabel, names, groupNames] = await Promise.all([
+    targetUserIdsOf(deps, row),
     deps.sourceLabel(row.source),
     row.actor_id ? deps.dispatchStore.userNames([row.actor_id]) : Promise.resolve(new Map<string, string>()),
+    groupNamesOf(deps, [row]),
   ]);
   return toDispatchDetail(row, operationFlags(row, policy, counts), {
-    audienceUserIds,
+    targetUserIds,
     sourceLabel,
     actorName: row.actor_id ? (names.get(row.actor_id) ?? null) : null,
+    groupNames,
   });
 }
 
@@ -132,17 +144,17 @@ export async function dispatchCategoryOptions(
 }
 
 /**
- * 選んだ利用者に送った回(audience.type = "recipients")の利用者 id(「同じ内容で送る」が同じ利用者を選んだ形で開くため)。
+ * 選んだ利用者に送った回(target.type = "recipients")の利用者 id(「同じ内容で送る」が同じ利用者を選んだ形で開くため)。
  * 回が宛先の一覧を持つ(予約・大きな送信)ならそこから、数だけの回(小さな送信)は配達の行から。
  * ADMIN_SEND_MAX_USERS を超える回・ほかの宛先の形は null(選び直し)
  */
-export async function audienceUserIdsOf(deps: Pick<AdminReadDeps, "dispatchStore">, row: MessageDispatch): Promise<string[] | null> {
-  const audience = (row.audience ?? null) as { type?: unknown; recipients?: unknown } | null;
-  if (!audience || audience.type !== "recipients") return null;
-  if (Array.isArray(audience.recipients)) {
+export async function targetUserIdsOf(deps: Pick<AdminReadDeps, "dispatchStore">, row: MessageDispatch): Promise<string[] | null> {
+  const target = (row.target ?? null) as { type?: unknown; recipients?: unknown } | null;
+  if (!target || target.type !== "recipients") return null;
+  if (Array.isArray(target.recipients)) {
     const ids = [
       ...new Set(
-        audience.recipients.flatMap((recipient) => {
+        target.recipients.flatMap((recipient) => {
           const userId = (recipient as { userId?: unknown } | null)?.userId;
           return typeof userId === "string" && userId !== "" ? [userId] : [];
         }),

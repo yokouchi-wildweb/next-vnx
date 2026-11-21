@@ -1,17 +1,22 @@
 // src/features/core/messaging/services/server/sweep/expandStep.ts
 //
-// 大きな送信・audience の回を 1 束だけ展開する(cron と「続きを送る」が呼ぶ)。
+// 大きな送信・全員・ロール・グループ宛ての回を 1 束だけ展開する(cron と「続きを送る」が呼ぶ)。
 // 再開の位置は message_dispatches.expand_cursor(null = まだ / keyset の印か "i:<番号>" = 途中 / MESSAGE_EXPAND_DONE = 終えた)。
-// - audience(全員・ロール・audiences): 宛先の無い利用者は行を作らず skipped_no_address に数える。recipient_count に束の人数を足す
-// - 選んだ宛先の一覧(audience.type = "recipients"): 宛先の無い受信者は suppressed + no_address の行。見つからない利用者は recipient_count から引く
-// - 配信停止(好み・宛先の停止)を当てる: 選んだ宛先は理由つきの suppressed の行、全員・ロール・audiences は行を作らず suppressed に数える
+// - 全員・ロール・グループ: 宛先の無い利用者は行を作らず skipped_no_address に数える。recipient_count に束の人数を足す
+// - 選んだ宛先の一覧(target.type = "recipients"): 宛先の無い受信者は suppressed + no_address の行。見つからない利用者は recipient_count から引く
+// - 配信停止(好み・宛先の停止)を当てる: 選んだ宛先は理由つきの suppressed の行、全員・ロール・グループは行を作らず suppressed に数える
 // - 全員・ロール宛てのお知らせ(inApp)は、中身が受信者に依らなければ受信者ごとの行を作らず、最初の束で回に 1 行の共有の
 //   message_inbox_items(user_id null、target_roles = ロールか null)を書き、数は束ごとに targeted・sent へ足す(D32)。
 //   共有の行は利用者ごとの inApp の好みを書く時には当てない(受け取り箱の利用者の API が回の category で見る人の好みを当てる)
+// - 送り始めの線(D58): 全員・ロールは回の scheduled_at ?? createdAt 以前に登録した利用者だけ(それより後の登録は入らない)
+// - グループ宛て(D58): 最初の 1 回で 1 文の INSERT … SELECT により 1 つの時点の一員(利用できる利用者・線以前の登録)を
+//   回の受信者の一覧へ書く(配達の行は作らない)。その後は一覧だけから束ごとに配達の行を作る(お知らせは受信者ごと、共有の行は作らない)。
+//   固定の時にグループが使えない(門が閉・しまった・壊れた・版が無い・人数の上限・時間の上限)→ 回を cancelled にし metadata.cancelReason に理由
 
+import { DomainError } from "@/lib/errors";
 import { listVariables } from "@/lib/structuredDocument/shared";
 
-import type { MessageDispatch, MessageInboxItemInsert } from "../../../entities/model";
+import type { MessageDispatch, MessageDispatchInsert, MessageInboxItemInsert } from "../../../entities/model";
 import { MESSAGE_EXPAND_DONE, type MessageChannelCounts } from "../../../entities/schema";
 import { channelContent, renderValue, toVariableMap } from "../sendMessage/context";
 import { definitionOfDispatch } from "../sendMessage/dispatchDefinition";
@@ -21,16 +26,17 @@ import {
   activeChannel,
   expandBroadcastChunk,
   expandExplicit,
-  resolveAudienceChunk,
+  resolveTargetChunk,
   toDeliveryInsert,
   type ExpansionCounts,
   type PlannedDelivery,
 } from "../sendMessage/expand";
-import type { MessageAudienceSpec, MessageRecipient, MessageSendDeps } from "../sendMessage/types";
+import type { MessageRecipient, MessageSendDeps, MessageTargetSpec } from "../sendMessage/types";
 import type { ExpansionWrite } from "./types";
 
-type StoredAudience =
-  | MessageAudienceSpec
+type StoredTarget =
+  | Exclude<MessageTargetSpec, { type: "group" }>
+  | { type: "group"; groupId: string; version?: number | null }
   | {
       type: "recipients";
       recipients?: MessageRecipient[];
@@ -38,6 +44,53 @@ type StoredAudience =
     };
 
 const INDEX_PREFIX = "i:";
+/** グループ宛ての一覧の段の再開の位置("l:" = 一覧の最初から、"l:<利用者 id>" = その次から) */
+const LIST_PREFIX = "l:";
+const GROUPS_CLOSED = "ユーザーグループの機能が閉じています";
+const FREEZE_TIMEOUT = "グループの一員の書き出しが時間内に終わりませんでした(条件を絞るか定期計算にしてください)";
+
+/** 送り始めの線(予約は予約の時刻、他は回を作った時刻) */
+function sendStartOf(dispatch: MessageDispatch): Date {
+  return dispatch.scheduled_at ?? dispatch.createdAt;
+}
+
+/** 配達の行を 1 つも作る前に回を止める(グループの固定ができない時) */
+function cancelPatch(dispatch: MessageDispatch, reason: string, now: Date): Partial<MessageDispatchInsert> {
+  return {
+    status: "cancelled",
+    expand_cursor: MESSAGE_EXPAND_DONE,
+    completed_at: now,
+    metadata: { ...(dispatch.metadata ?? {}), cancelReason: reason },
+    updatedAt: now,
+  };
+}
+
+/** グループ宛ての最初の 1 回: 一員を回の受信者の一覧へ 1 文で書く書き込み(書けなければ回を止める) */
+async function freezeGroup(
+  deps: MessageSendDeps,
+  dispatch: MessageDispatch,
+  group: { groupId: string; version?: number | null },
+  now: Date,
+): Promise<ExpansionWrite> {
+  try {
+    if (!deps.groups || !deps.groups.enabled()) throw new DomainError(GROUPS_CLOSED, { status: 404 });
+    const member = await deps.groups.memberWhere(group.groupId, { version: group.version ?? null });
+    return {
+      rows: [],
+      freeze: {
+        groupId: group.groupId,
+        where: member.where,
+        createdBefore: sendStartOf(dispatch),
+        timeoutMs: member.timeoutMs,
+        timeoutPatch: cancelPatch(dispatch, FREEZE_TIMEOUT, now),
+      },
+      patch: { expand_cursor: LIST_PREFIX, updatedAt: now },
+    };
+  } catch (error) {
+    if (error instanceof DomainError) return { rows: [], patch: cancelPatch(dispatch, error.message, now) };
+    throw error;
+  }
+}
 const IN_APP = "inApp";
 /** 受信者に依らない差し込みの鍵(回の vars の鍵とこれだけなら共有の行にできる) */
 const RECIPIENT_INDEPENDENT_CONTEXT = ["serviceName", "appBaseUrl"];
@@ -104,13 +157,13 @@ function mergeCounts(
 /** 回の展開の 1 束(書き込みの中身を返す。書くのは store の expandOne) */
 export async function expandDispatchChunk(deps: MessageSendDeps, dispatch: MessageDispatch): Promise<ExpansionWrite> {
   const now = deps.now();
-  const audience = dispatch.audience as StoredAudience | null;
+  const target = dispatch.target as StoredTarget | null;
   const channels = dispatch.channels;
-  if (!audience) {
+  if (!target) {
     return { rows: [], patch: { expand_cursor: MESSAGE_EXPAND_DONE, updatedAt: now } };
   }
 
-  // 大きな送信・audience に required は来ない(送る口が拒む)
+  // 大きな送信・全員・ロール・グループ宛てに required は来ない(送る口が拒む)
   const stops: StopContext = { kind: dispatch.kind, required: false, category: dispatch.category };
   let planned: PlannedDelivery[];
   let counts: ExpansionCounts;
@@ -120,9 +173,11 @@ export async function expandDispatchChunk(deps: MessageSendDeps, dispatch: Messa
   let inboxItem: MessageInboxItemInsert | undefined;
   let sharedSent = 0;
 
-  if (audience.type === "recipients") {
-    const list = audience.recipients ?? [];
-    recipientVars = audience.recipientVars ?? null;
+  if (target.type === "group" && dispatch.expand_cursor === null) return freezeGroup(deps, dispatch, target, now);
+
+  if (target.type === "recipients") {
+    const list = target.recipients ?? [];
+    recipientVars = target.recipientVars ?? null;
     const cursor = dispatch.expand_cursor;
     const start = cursor?.startsWith(INDEX_PREFIX) ? Number(cursor.slice(INDEX_PREFIX.length)) || 0 : 0;
     const slice = list.slice(start, start + deps.config.expandChunkSize);
@@ -134,11 +189,15 @@ export async function expandDispatchChunk(deps: MessageSendDeps, dispatch: Messa
     const end = start + slice.length;
     nextCursor = end >= list.length ? MESSAGE_EXPAND_DONE : `${INDEX_PREFIX}${end}`;
   } else {
-    const chunk = await resolveAudienceChunk(deps, audience, dispatch.expand_cursor);
+    // グループは回の受信者の一覧から、全員・ロールは送り始めの線以前の登録から
+    const chunk =
+      target.type === "group"
+        ? await deps.store.listRecipientIds(dispatch.id, dispatch.expand_cursor?.slice(LIST_PREFIX.length) || null, deps.config.expandChunkSize)
+        : await resolveTargetChunk(deps, target, dispatch.expand_cursor, { createdBefore: sendStartOf(dispatch) });
     const userCount = new Set(chunk.userIds).size;
     // 全員・ロール宛てのお知らせは共有の 1 行にできるか(中身が受信者に依らない)
     const shared =
-      (audience.type === "all" || audience.type === "role") &&
+      (target.type === "all" || target.type === "role") &&
       channels.includes(IN_APP) &&
       activeChannel(deps.channels, IN_APP)
         ? await sharedInAppContent(deps, dispatch)
@@ -154,7 +213,7 @@ export async function expandDispatchChunk(deps: MessageSendDeps, dispatch: Messa
         inboxItem = {
           dispatch_id: dispatch.id,
           user_id: null,
-          target_roles: audience.type === "role" ? [...audience.roles] : null,
+          target_roles: target.type === "role" ? [...target.roles] : null,
           title: typeof shared.title === "string" ? shared.title : null,
           body: typeof shared.body === "string" ? shared.body : "",
           link: typeof shared.link === "string" ? shared.link : null,
@@ -165,7 +224,7 @@ export async function expandDispatchChunk(deps: MessageSendDeps, dispatch: Messa
     }
     // どの経路でも止められた利用者は数えない(共有のお知らせが届く送信では全員に届くので引かない、D31)
     recipientCount += userCount - (shared ? 0 : result.stoppedUserIds.size);
-    nextCursor = chunk.nextCursor ?? MESSAGE_EXPAND_DONE;
+    nextCursor = chunk.nextCursor === null ? MESSAGE_EXPAND_DONE : target.type === "group" ? `${LIST_PREFIX}${chunk.nextCursor}` : chunk.nextCursor;
   }
 
   const channelCounts = mergeCounts(channels, dispatch.channel_counts, counts);
