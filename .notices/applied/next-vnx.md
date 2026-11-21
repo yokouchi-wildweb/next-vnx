@@ -343,3 +343,5 @@
 - id:20261108-160045-enabled-rollup-tabs | date:2026-11-21T06:00:22Z | commit:a3af71328 | upstream:c4cf22b1f9c5a08f95a6d586c52f6bf8b0fbaf05 | notes:-
 - id:20261108-155553-image-shrink | date:2026-11-21T06:00:23Z | commit:ec20acd53 | upstream:54707609ec31817a436deddc20363e27bc061654 | notes:fork storage.config.ts edit sits apart from the upstream hunk (merged clean)
 - id:20261108-164255-skill-format-rule | date:2026-11-21T06:00:23Z | commit:b827aa097 | upstream:4ae7302c29d8a68f390e884ce5e8e6ccab22aa60 | notes:-
+- id:20261108-171427-skill-format-flux | date:2026-11-21T06:00:24Z | commit:e7640823b | upstream:39ecc8d26a3cdc1ec613063349b0f3da9f69d441 | notes:-
+- id:20261108-170003-admin-screen-hooks | date:2026-11-21T06:00:24Z | commit:fd4375943 | upstream:4b6a8ade2572e5a943e13275d992e3bb24ed0dd6 | notes:default screens' small behavior changes per notice notes apply as-is
