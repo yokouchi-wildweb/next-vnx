@@ -319,3 +319,4 @@
 - id:20261106-085035-line-oauth-state | date:2026-11-21T05:27:53Z | commit:8a7bf20c0 | upstream:daba500089e5a124ce34f99c87105704f6d2a5b1 | notes:-
 - id:20261106-133656-local-login-without-firebase | date:2026-11-21T05:27:53Z | commit:fd4792c9e | upstream:75e56104befe0fd698a6110f781cc4950a833652 | notes:-
 - id:20261106-142215-tablesuite-commit-once-reorder-guard | date:2026-11-21T05:27:53Z | commit:d3e05d57b | upstream:233dcb06204b89b584b2106d25d47908cc252e51 | notes:-
+- id:20261106-143026-exchange-auth-time-invalidation | date:2026-11-21T05:28:53Z | commit:c618e16a2 | upstream:938f2e3c530747d6b1970e18cc804c799c05e52b | notes:-
