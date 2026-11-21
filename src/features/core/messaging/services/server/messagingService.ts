@@ -7,10 +7,11 @@ import {
   adminBulkSendOptions,
   adminBulkSendPreview,
   adminBulkSendTest,
-  adminCancelScheduled,
+  adminBulkDeleteDispatches,
   adminContinueSending,
+  adminDeleteDispatch,
+  adminDispatchDeleteSummary,
   adminResendFailed,
-  adminRetract,
   adminSend,
   adminSendEstimate,
   adminSendOptions,
@@ -24,7 +25,7 @@ import {
 import { listEndpoints, registerEndpoint, removeEndpoint } from "./endpoints";
 import { listUserMessageHistory } from "./history";
 import { inboxUnreadCount, listInbox, markAllInboxRead, markInboxRead } from "./inbox";
-import { getMessageOverrides, listMessageOverrides, resetMessageOverride, saveMessageOverride } from "./overrides";
+import { getMessageOverrides, listMessageOverrides, previewMessageOverride, resetMessageOverride, saveMessageOverride } from "./overrides";
 import { getMessagePreferences, setMessagePreference } from "./preferences";
 import {
   archiveMessageTemplate,
@@ -69,9 +70,10 @@ export const messagingService = {
   adminSendEstimate,
   adminSendTest,
   adminSendOptions,
-  /** 管理の回の操作(/api/admin/messaging/dispatches/[id]/{cancel, retract, resend}): 予約の取り消し・取り下げ・失敗の再送 */
-  adminCancelScheduled,
-  adminRetract,
+  /** 管理の回の操作(D88): 削除(DELETE dispatches/[id])・まとめて削除(bulk-delete)・削除の見込み(delete-summary)・失敗の再送([id]/resend) */
+  adminDeleteDispatch,
+  adminBulkDeleteDispatches,
+  adminDispatchDeleteSummary,
   adminResendFailed,
   /** 管理の「続きを送る」(監査ログに 1 行) */
   adminContinueSending,
@@ -101,6 +103,8 @@ export const messagingService = {
   /** 管理画面の文言の上書き(/api/admin/messaging/overrides が呼ぶ。service でも管理者を確かめる): 一覧・1 件・欄の保存・既定に戻す */
   listMessageOverrides,
   getMessageOverrides,
+  /** 文言の編集のプレビュー(未保存の値を重ね、欄に data-field の印、D86) */
+  previewMessageOverride,
   saveMessageOverride,
   resetMessageOverride,
   /** 保存されたテンプレート(/api/admin/messaging/templates が呼ぶ。service でも管理者を確かめる) */

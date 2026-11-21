@@ -624,7 +624,7 @@ export function ProfileCard({ user }: { user: User }) {
 | `canAdjustWallet` | ポイント操作を出すか（gate `wallet` が開いていて `walletConfig.enableAdminBalanceAdjust`） |
 | `canManage` | 管理モーダルを使うか（`userConfig.enableUserManagement`）。false = 削除の確認ダイアログ |
 | `canMemo` | メモの列を出すか（`userConfig.enableUserMemo`） |
-| `selection` | `{ enabled, behavior, bulkActionsAlwaysVisible }`（`userConfig.userListPage`。`enabled` = `enableSelectionTable.general`） |
+| `selection` | `{ enabled, behavior, selectionMode }`（`userConfig.userListPage`。`enabled` = `enableSelectionTable.general`） |
 | `bulkActions` / `onBulkDone` | 一括操作の項目（受け口 `adminBulkActions` の `"general"`）と、`BulkActionItems` の `onDone` に渡す再読み込み |
 | `adjust` | `{ target, open(user), close, onAdjusted }`。`onAdjusted` は `AdminWalletAdjustModal` の `onSuccess` に渡す再読み込み |
 | `manage` | `{ target, open(user), close }`（`AdminUserManageModal` 用） |
@@ -677,7 +677,7 @@ export function GeneralUserListTable({ users, coinBalanceMap }: { users: User[];
       getKey={(u) => u.id}
       onRowClick={setHistoryUser}
       selectionBehavior={t.selection.behavior}
-      bulkActionsAlwaysVisible={t.selection.bulkActionsAlwaysVisible}
+      selectionMode={t.selection.selectionMode}
       bulkActions={(selection) => <BulkActionItems items={t.bulkActions} selection={selection} onDone={t.onBulkDone} />}
     />
   ) : (
@@ -798,7 +798,7 @@ export async function cleanupOnWithdraw(userId: string, tx: DbTransaction): Prom
 
 ## システムの連絡（登録の完了のメール）
 
-本登録の後（`registration/registerFromAuth.ts` → `sendRegistrationCompleteMail.ts`）に、`userConfig.signupMode` で連絡を選んで送る口 `messagingService.sendMessage` でメールアドレスへ送る。失敗しても登録は続く（呼び手が受けてログに出す）。一時の失敗で cron の送り直し待ち（`queued`）になったものは失敗にしない。仕組み: src/features/core/messaging/README.md「新しい送る口」。
+本登録の後（`registration/registerFromAuth.ts` → `sendRegistrationCompleteMail.ts`）に、`userConfig.signupMode` で連絡を選んで送る口 `messagingService.sendMessage` でメールアドレスへ送る。失敗しても登録は続く（呼び手が受けてログに出す）。一時の失敗で cron の送り直し待ち（`queued`）になったものは失敗にしない。仕組み: src/features/core/messaging/services/server/sendMessage/README.md。
 
 | 鍵 | 選ぶ条件 | vars |
 | --- | --- | --- |

@@ -71,6 +71,25 @@ export type ChannelWebhook = {
   normalize: (verified: unknown) => ChannelWebhookEvent[];
 };
 
+/** 欄の入力の種類(管理画面の文言の編集が欄ごとに描く入力) */
+export type ChannelFieldInput = "line" | "text" | "image" | "url" | "select";
+
+/**
+ * 経路の欄 1 つの表示の約束(D83)。管理画面(文言の編集・テンプレート)が欄の見出し・説明・入力の種類を読む。
+ * - line = 1 行の文字 / text = 複数行の文字 / image = 画像(storage:// の参照か URL)/ url = 行き先 / select = options から選ぶ
+ * - list: true = 値が並び(例 メールの段落 string[]。input は並びの 1 つの入力)
+ * - parts = 値が object(例 メールのボタン { label, url })。鍵ごとの約束(input は parts の無い時の既定の描き方に使わない)
+ */
+export type ChannelFieldMeta = {
+  label: string;
+  help?: string;
+  input: ChannelFieldInput;
+  /** input select の選択肢 */
+  options?: readonly { value: string; label: string }[];
+  list?: true;
+  parts?: Readonly<Record<string, ChannelFieldMeta>>;
+};
+
 /**
  * 経路の項目(messaging/channels/<名前>.ts の export const channel)
  */
@@ -87,6 +106,16 @@ export type MessageChannel = {
   enabled?: boolean;
   /** 経路の欄の zod(定義の content.<鍵> の形。生成の一覧で MessageContent に合成される) */
   fields: z.ZodTypeAny;
+  /**
+   * 欄ごとの表示の約束(D83、必須)。鍵 = fields の欄の名前。管理画面の文言の編集は経路の欄を全部この順で出す
+   * (約束の無い欄は欄の名前を見出しに 1 行の入力で出す)
+   */
+  fieldMeta: Readonly<Record<string, ChannelFieldMeta>>;
+  /**
+   * 管理画面のプレビューの部品の鍵(任意、D83)。画面が自分の部品の表から引く(client の部品は server の項目に置けないため鍵で渡す)。
+   * 無い・画面が知らない鍵 = 欄をそのまま見せる
+   */
+  previewComponent?: string;
   /** 他の経路の欄から中身を作る宣言(例 push = inApp の title・body・link)。連絡ごとは定義の extras.<経路> */
   contentFrom?: { channel: string; map: Record<string, string> };
   /** 宛先の解決(既定は端末の帳簿 message_endpoints。email・line は自前の帳簿) */
@@ -112,6 +141,12 @@ export type MessageChannel = {
     /** 好みに従う連絡の種類(あれば停止のリンクの見本を出す) */
     category?: string;
   }) => Promise<{ html?: string; text?: string }>;
+  /**
+   * 届けた物を取り下げる(任意、D89)。管理の「削除」が回を消す時に呼ぶ(例 inApp = 受け取り箱の行・共有の行・画像)。
+   * 持つ経路 = 消せる経路(removable)。持たない経路(email・line など)の届けた物はそのまま残る。
+   * 何度呼んでも同じ結果になるように書く(消す途中で落ちた回はもう一度削除すると呼び直す)
+   */
+  remove?: (input: { dispatchId: string }) => Promise<{ removed: number }>;
   /** 未送信の宛先の束を送る。宛先ごとの結果を返す(投げると束の全部を unknown として扱う) */
   send: (targets: readonly ChannelSendTarget[]) => Promise<ChannelSendResult[]>;
   /** provider → webhook の検証と正規化 */

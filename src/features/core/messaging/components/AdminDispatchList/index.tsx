@@ -2,7 +2,9 @@
 // セクションコンテナ(管理: 送った回の一覧)。絞り込み(期間・種別 → カテゴリー・経路・状態)+ 無限スクロール(カーソル)。
 // カテゴリーは種別を選んだ後にその種別の物を表示名で(useAdminDispatchCategories)。定義の鍵は打たせず見せない(D46)。
 // 行を押すと /admin/messaging/<id>。上に「新しく送る」(送るモーダル、門 messagingBroadcast が閉なら出さない)。
-// 絞り込みの入力と確定は hook useAdminDispatchFilters。下流が複製したら部品の import は入口へ向ける(CLAUDE.md core_ui)
+// 行の選択と一括操作は lib/tableSuite の RecordSelectionList(D95、選択の出し方 toggle = 「選択モード」の切り替え、D98)。
+// 操作は受け口 adminBulkActions の項目(上流の既定 = 削除)。削除した回は選べない。
+// 絞り込みの入力と確定は hook useAdminDispatchFilters(状態の欄に「削除済み」)。下流が複製したら部品の import は入口へ向ける(CLAUDE.md core_ui)
 
 "use client";
 
@@ -15,6 +17,7 @@ import { Para } from "@/components/TextBlocks/Para";
 import { InfiniteScrollList } from "@/components/Widgets/InfiniteScrollList";
 
 import { useGate } from "@/featureGate/client";
+import { BulkActionItems, RecordSelectionList, selectBulkActions } from "@/lib/tableSuite";
 
 import { ADMIN_CHANNEL_FILTER_OPTIONS } from "@/features/core/messaging/constants/channelLabels";
 import { MESSAGE_KIND_LABELS } from "@/features/core/messaging/constants/kindLabels";
@@ -22,9 +25,11 @@ import { MessageSendModal } from "@/features/core/messaging/components/MessageSe
 import { DISPATCH_STATUS_DISPLAY } from "@/features/core/messaging/components/common/DispatchStatusBadge";
 import { DispatchRow } from "@/features/core/messaging/components/common/DispatchRow";
 import { useAdminDispatchCategories } from "@/features/core/messaging/hooks/useAdminDispatchCategories";
+import { DISPATCH_FILTER_DELETED } from "@/features/core/messaging/constants/dispatchFilters";
 import { useAdminDispatchFilters } from "@/features/core/messaging/hooks/useAdminDispatchFilters";
 import { useAdminDispatches } from "@/features/core/messaging/hooks/useAdminDispatches";
-import type { AdminDispatchFilters } from "@/features/core/messaging/services/client/adminMessagingClient";
+import { adminBulkActions } from "@/features/core/messaging/extensions/adminBulkActions";
+import type { AdminDispatchFilters, AdminDispatchSummary } from "@/features/core/messaging/services/client/adminMessagingClient";
 
 export type AdminDispatchListProps = {
   /** 最初の絞り込み */
@@ -37,9 +42,17 @@ const OBSERVER_OPTIONS: IntersectionObserverInit = { rootMargin: "0px 0px 160px 
 
 // 種別は 7 つ(constants/kindLabels.ts の表 = lib の MESSAGE_KINDS の順。lib の入口は client に持ち込まない)
 const KIND_OPTIONS = Object.entries(MESSAGE_KIND_LABELS).map(([value, label]) => ({ value, label }));
-const STATUS_OPTIONS = Object.entries(DISPATCH_STATUS_DISPLAY).map(([value, { label }]) => ({ value, label }));
+const STATUS_OPTIONS = [
+  ...Object.entries(DISPATCH_STATUS_DISPLAY).map(([value, { label }]) => ({ value, label })),
+  { value: DISPATCH_FILTER_DELETED, label: "削除済み" },
+];
 
 const NEW_MODE = { type: "new" } as const;
+
+// 一括操作の項目(受け口 adminBulkActions、上流の既定 = 削除。fork の項目も並ぶ)
+const BULK_ACTIONS = selectBulkActions(Object.values(adminBulkActions));
+const dispatchKey = (dispatch: AdminDispatchSummary) => dispatch.id;
+const selectableDispatch = (dispatch: AdminDispatchSummary) => !dispatch.deletedAt;
 
 export function AdminDispatchList({ initialFilters = {}, limit }: AdminDispatchListProps) {
   const canSend = useGate().enabled("messagingBroadcast");
@@ -57,19 +70,19 @@ export function AdminDispatchList({ initialFilters = {}, limit }: AdminDispatchL
       <Flex align="end" gap="sm" wrap="wrap" className="rounded-md border border-border bg-card p-3">
         <Stack space={1}>
           <Label htmlFor="dispatch-filter-from" className="text-xs">
-            期間(から)
+            期間(開始)
           </Label>
           <DateInput id="dispatch-filter-from" value={fields.fromDate} onValueChange={fields.setFromDate} />
         </Stack>
         <Stack space={1}>
           <Label htmlFor="dispatch-filter-to" className="text-xs">
-            期間(まで)
+            期間(終了)
           </Label>
           <DateInput id="dispatch-filter-to" value={fields.toDate} onValueChange={fields.setToDate} />
         </Stack>
         <Stack space={1}>
           <Label htmlFor="dispatch-filter-kind" className="text-xs">
-            種別
+            種類
           </Label>
           <SelectInput
             id="dispatch-filter-kind"
@@ -89,12 +102,12 @@ export function AdminDispatchList({ initialFilters = {}, limit }: AdminDispatchL
             onChange={(v) => fields.setCategory(v ? String(v) : "")}
             options={categories.optionsOf(fields.kind)}
             disabled={!fields.kind}
-            placeholder={fields.kind ? "すべて" : "種別を先に選ぶ"}
+            placeholder={fields.kind ? "すべて" : "先に種類を選んでください"}
           />
         </Stack>
         <Stack space={1}>
           <Label htmlFor="dispatch-filter-channel" className="text-xs">
-            経路
+            送信方法
           </Label>
           <SelectInput
             id="dispatch-filter-channel"
@@ -118,7 +131,7 @@ export function AdminDispatchList({ initialFilters = {}, limit }: AdminDispatchL
         </Stack>
         <Flex gap="xs">
           <Button type="button" size="sm" variant="primary" onClick={apply}>
-            絞り込む
+            絞り込み
           </Button>
           <Button type="button" size="sm" variant="outline" onClick={clear}>
             クリア
@@ -136,17 +149,21 @@ export function AdminDispatchList({ initialFilters = {}, limit }: AdminDispatchL
         onRetry={query.retry}
         emptyNode={
           <Para tone="muted" align="center">
-            送った回はありません
+            送信はまだありません
           </Para>
         }
         completedText="すべて表示しました"
       >
         {(items) => (
-          <Stack space={2}>
-            {items.map((dispatch) => (
-              <DispatchRow key={dispatch.id} dispatch={dispatch} categoryLabel={categories.labelOf(dispatch.category)} />
-            ))}
-          </Stack>
+          <RecordSelectionList
+            items={items}
+            getKey={dispatchKey}
+            isSelectable={selectableDispatch}
+            selectionMode="toggle"
+            selectLabel="送信を選ぶ"
+            bulkActions={(selection) => <BulkActionItems items={BULK_ACTIONS} selection={selection} onDone={query.revalidate} />}
+            renderItem={(dispatch) => <DispatchRow dispatch={dispatch} categoryLabel={categories.labelOf(dispatch.category)} />}
+          />
         )}
       </InfiniteScrollList>
     </Stack>

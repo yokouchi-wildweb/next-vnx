@@ -7,24 +7,25 @@ import { z } from "zod";
 import { UserTable } from "@/features/core/user/entities/drizzle";
 import type { UserGroupCriterion } from "@/features/userGroup/types";
 
-import { andAll, notWithinDaysWhere, PERIOD_FIELDS, periodArgs, periodWhere } from "../utils/criteriaPeriod";
+import { andAll, notWithinDaysWhere, PERIOD_FIELDS, PERIOD_INLINE_GROUPS, periodArgs, periodWhere } from "../utils/criteriaPeriod";
 
 const args = periodArgs({ notWithinDays: z.number().int().min(1).max(3650).optional() });
 
 export const criterion: UserGroupCriterion<typeof args> = {
   key: "lastLoginPeriod",
-  label: "最後のログインの時期",
-  description: "最後にログインした日時がこの期間の利用者(または N 日ログインしていない利用者)",
+  label: "最終ログイン日",
+  description: "最後にログインした日時がこの期間のユーザー(または一定の日数ログインしていないユーザー)",
   args,
   fields: [
     ...PERIOD_FIELDS,
     {
       name: "notWithinDays",
-      label: "ログインしていない日数",
+      label: "ログインしていない日数(以上)",
       formInput: "numberInput",
-      helperText: "評価する時点から何日ログインしていないか(一度もログインしていない人も含む)",
+      helperText: "指定した日数以上ログインしていないユーザー(一度もログインしていないユーザーも含みます)",
     },
   ],
+  inlineGroups: PERIOD_INLINE_GROUPS,
   weight: "cheap",
   where: ({ notWithinDays, ...period }, { now }) =>
     andAll([

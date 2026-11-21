@@ -7,10 +7,10 @@
 // - 静的グループ: 選んだ利用者・別のグループの今の一員・タグの今の持ち主から作る・置き換える(予算つき、終わらなければ incomplete)、足す・外す
 // - 一員の一覧(静的)と例外の人の一覧(足す人・外す人)。利用者 id の順の keyset、id と表示名だけ、消した利用者は出さない
 // - 条件の部品の一覧(表示名・欄・重さと、ロール・状態・タグ・静的グループの選択肢)
-// - service でも管理者を確かめる。監査 user_group.group.{created, updated, archived}・user_group.exceptions.updated・
+// - service でも管理者を確かめる。監査 user_group.group.{created, updated, archived, restored}・user_group.exceptions.updated・
 //   user_group.members.{replaced, added, removed}(操作した管理者が actor。利用者 id は監査に入れない)
 
-import { and, asc, desc, eq, gt, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, ilike, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import type { z } from "zod";
 
 import { UserTable, UserToUserTagTable } from "@/features/core/user/entities/drizzle";
@@ -40,6 +40,7 @@ import {
   type AdminStaticGroupResult,
   type AdminUserGroupCount,
   type AdminUserGroupCriteriaCatalog,
+  type AdminUserGroupDeleted,
   type AdminUserGroupDetail,
   type AdminStaticMembersRemoved,
   type AdminUserGroupEstimate,
@@ -50,6 +51,7 @@ import {
   type AdminUserGroupSummary,
 } from "./dto";
 import { unwrapExceptions, wrapWithExceptions, type ExceptionGroupIds } from "./exceptions";
+import { deleteReasonsOf, referencesOf } from "./references";
 import {
   CreateStaticUserGroupInputSchema,
   CreateUserGroupInputSchema,
@@ -114,9 +116,9 @@ function parseOr400<S extends z.ZodTypeAny>(schema: S, value: unknown, message: 
 
 const iso = (value: Date | null | undefined) => (value ? value.toISOString() : null);
 
-const HEAVY_NOTICE = "重い条件を含むので、1 人ずつの確かめ(この人が一員か)はできません。定期計算にすれば使えます";
-const SCHEDULED_NOTICE = "一員は定期計算で書いた版です。条件・例外の変更は次の計算(毎時。Vercel Hobby では 1 日 1 回)の後に反映されます";
-const NO_VERSION_NOTICE = "まだ計算し終えた版がありません。次の計算の後に人数と一員が出ます";
+const HEAVY_NOTICE = "処理が重い条件を含むため、1 人ずつの判定(このユーザーがメンバーか)には使えません。「定期的に更新」にすると使えます";
+const SCHEDULED_NOTICE = "メンバーは定期的な集計の結果です。条件や例外の変更は、次の更新(毎時。Vercel Hobby では 1 日 1 回)の後に反映されます";
+const NO_VERSION_NOTICE = "まだ集計されていません。次の更新の後に人数とメンバーが表示されます";
 
 /** 木の中の「静的グループの一員」の葉が指すグループ id */
 function staticGroupRefs(tree: UserGroupDefinitionNode, out: Set<string> = new Set()): Set<string> {
@@ -165,15 +167,26 @@ export function createUserGroupAdminService(deps: UserGroupAdminDeps) {
     return Number(row?.value ?? 0);
   }
 
-  /** 静的グループ(例外の持ち主付きも)の今の一員の 1 頁(利用者 id の順、消した利用者は出さない) */
-  async function memberPageOf(groupId: string, cursor: string | undefined, limit: number): Promise<AdminUserGroupMemberPage> {
+  /**
+   * 静的グループ(例外の持ち主付きも)の今の一員の 1 頁(利用者 id の順、消した利用者は出さない)。
+   * q = 名前かメールアドレスの部分一致(D93、% _ \ は文字として探す)
+   */
+  async function memberPageOf(groupId: string, cursor: string | undefined, limit: number, q?: string): Promise<AdminUserGroupMemberPage> {
     const after = decodeMemberCursor(cursor);
     const M = UserGroupMemberTable;
+    const pattern = q ? `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
     const rows = await deps.db
       .select({ id: M.user_id, name: UserTable.name })
       .from(M)
       .innerJoin(UserTable, eq(UserTable.id, M.user_id))
-      .where(and(eq(M.group_id, groupId), isNull(UserTable.deletedAt), after ? gt(M.user_id, after) : undefined))
+      .where(
+        and(
+          eq(M.group_id, groupId),
+          isNull(UserTable.deletedAt),
+          after ? gt(M.user_id, after) : undefined,
+          pattern ? or(ilike(UserTable.name, pattern), ilike(UserTable.email, pattern)) : undefined,
+        ),
+      )
       .orderBy(asc(M.user_id))
       .limit(limit + 1);
     const page = rows.slice(0, limit);
@@ -184,7 +197,7 @@ export function createUserGroupAdminService(deps: UserGroupAdminDeps) {
   }
 
   function assertStatic(group: UserGroup): void {
-    if (group.kind !== "static") throw new DomainError(`グループ「${group.name}」は静的グループではありません`, { status: 409 });
+    if (group.kind !== "static") throw new DomainError(`グループ「${group.name}」は固定グループではありません`, { status: 409 });
   }
 
   async function recomputeOf(group: UserGroup): Promise<AdminUserGroupRecompute> {
@@ -222,6 +235,7 @@ export function createUserGroupAdminService(deps: UserGroupAdminDeps) {
   }
 
   async function summaryOf(group: UserGroup, deadline: number | null): Promise<AdminUserGroupSummary> {
+    const deleteReasons = deleteReasonsOf(await referencesOf(deps.db, group.id));
     return {
       id: group.id,
       name: group.name,
@@ -234,6 +248,8 @@ export function createUserGroupAdminService(deps: UserGroupAdminDeps) {
       recompute: group.kind === "scheduled" ? await recomputeOf(group) : null,
       createdAt: group.createdAt.toISOString(),
       updatedAt: group.updatedAt.toISOString(),
+      deletable: deleteReasons.length === 0,
+      deleteReasons,
     };
   }
 
@@ -270,7 +286,7 @@ export function createUserGroupAdminService(deps: UserGroupAdminDeps) {
       const usable = new Set(rows.filter((g) => g.kind === "static" && g.status === "active" && g.owner_group_id === null).map((g) => g.id));
       const bad = refs.filter((id) => !usable.has(id));
       if (bad.length > 0) {
-        throw new DomainError("条件「静的グループの一員」が指すグループが、使える静的グループではありません(しまった・無い・例外用のグループは選べません)", { status: 400 });
+        throw new DomainError("条件「固定グループのメンバー」で選んだグループは使えません(アーカイブ済み・削除済み・例外用のグループは選べません)", { status: 400 });
       }
     }
     return { tree: node, heavy: checked.heavy };
@@ -293,7 +309,7 @@ export function createUserGroupAdminService(deps: UserGroupAdminDeps) {
   async function supplierOf(source: StaticMemberSource, targetId: string): Promise<UserIdSupplier> {
     if (source.type === "users") return arraySupplier(source.userIds);
     if (source.type === "group") {
-      if (source.groupId === targetId) throw new DomainError("同じグループから一員を写せません", { status: 400 });
+      if (source.groupId === targetId) throw new DomainError("同じグループのメンバーはコピーできません", { status: 400 });
       await loadGroup(source.groupId);
       const max = deps.config.evaluation.listLimitMax;
       return async (after, limit) => (await deps.evaluator.listMemberIds(source.groupId, { cursor: after, limit: Math.min(limit, max) })).userIds;
@@ -315,7 +331,7 @@ export function createUserGroupAdminService(deps: UserGroupAdminDeps) {
   /** 静的グループを供給の一員で置き換える(1 回の要求の予算。終わらなければ incomplete、同じ元でもう一度呼ぶと続き) */
   async function replaceFrom(group: UserGroup, source: StaticMemberSource) {
     if (source.type === "users" && source.userIds.length > deps.config.memberLimit) {
-      throw new DomainError(`選んだ人数が上限 ${deps.config.memberLimit} を超えます(${source.userIds.length} 人)`, { status: 409 });
+      throw new DomainError(`選択した人数(${source.userIds.length} 人)が上限 ${deps.config.memberLimit} 人を超えています`, { status: 409 });
     }
     const supplier = await supplierOf(source, group.id);
     const result = await deps.writer.replaceMembers(group.id, supplier, { deadline: createDeadline(deps.config.admin.freezeBudgetMs) });
@@ -330,10 +346,32 @@ export function createUserGroupAdminService(deps: UserGroupAdminDeps) {
     return result;
   }
 
+  /** 作る時の例外の人を持ち主付きの静的グループへ書く(居る・削除されていない利用者だけ。人数の上限は 409)。tx の中で */
+  async function insertExceptionMembers(tx: Executor, group: UserGroup, targetId: string, userIds: readonly string[]): Promise<number> {
+    if (userIds.length > deps.config.memberLimit) {
+      throw new DomainError(`グループ「${group.name}」の例外の人数 ${userIds.length} が上限 ${deps.config.memberLimit} を超えています`, { status: 409 });
+    }
+    const size = Math.max(1, deps.config.write.batchSize);
+    let written = 0;
+    for (let start = 0; start < userIds.length; start += size) {
+      const present = await tx
+        .select({ id: UserTable.id })
+        .from(UserTable)
+        .where(and(inArray(UserTable.id, userIds.slice(start, start + size)), isNull(UserTable.deletedAt)));
+      if (present.length === 0) continue;
+      await tx
+        .insert(UserGroupMemberTable)
+        .values(present.map((row) => ({ group_id: targetId, user_id: row.id })))
+        .onConflictDoNothing();
+      written += present.length;
+    }
+    return written;
+  }
+
   /** 例外のグループ(無ければ 2 つ作って定義を包む)。tx の中で */
   async function ensureExceptionGroups(tx: Executor, group: UserGroup): Promise<ExceptionGroupIds> {
     const definition = await definitionOf(group.id, tx);
-    if (!definition) throw new DomainError(`グループ「${group.name}」の条件が壊れています: 定義がありません`, { status: 409 });
+    if (!definition) throw new DomainError(`グループ「${group.name}」の条件が正しくありません: 条件が設定されていません`, { status: 409 });
     const owners = await ownerGroupIds(group.id, tx);
     const unwrapped = unwrapExceptions(definition.tree, owners);
     if (unwrapped.exceptions) return unwrapped.exceptions;
@@ -353,7 +391,7 @@ export function createUserGroupAdminService(deps: UserGroupAdminDeps) {
   }
 
   return {
-    /** 一覧(新しい順、keyset。例外の持ち主付きのグループは出さない) */
+    /** 一覧(新しい順、keyset。status が無ければ使用中とアーカイブの両方、D87。例外の持ち主付きのグループは出さない) */
     async listGroups(query: unknown = {}): Promise<AdminUserGroupPage> {
       await assertUserGroupAdmin(deps);
       const { kind, status, cursor, limit } = parseOr400(ListUserGroupsQuerySchema, query, "一覧の条件が正しくありません");
@@ -364,7 +402,7 @@ export function createUserGroupAdminService(deps: UserGroupAdminDeps) {
         .where(
           and(
             isNull(G.owner_group_id),
-            eq(G.status, status),
+            status ? eq(G.status, status) : undefined,
             kind ? eq(G.kind, kind) : undefined,
             after ? or(lt(G.createdAt, after.createdAt), and(eq(G.createdAt, after.createdAt), lt(G.id, after.id))) : undefined,
           ),
@@ -392,9 +430,19 @@ export function createUserGroupAdminService(deps: UserGroupAdminDeps) {
       await assertUserGroupAdmin(deps);
       const parsed = parseOr400(CreateUserGroupInputSchema, input, "グループの入力が正しくありません");
       if (parsed.kind === "static" && parsed.definition !== undefined) {
-        throw new DomainError("静的グループは条件の定義を持ちません(一員は選んで書きます)", { status: 400 });
+        throw new DomainError("固定グループには条件を設定できません(メンバーは選んで追加します)", { status: 400 });
       }
-      if (parsed.kind !== "static" && parsed.definition === undefined) throw new DomainError("条件の定義がありません", { status: 400 });
+      if (parsed.kind !== "static" && parsed.definition === undefined) throw new DomainError("条件が設定されていません", { status: 400 });
+      const include = [...new Set(parsed.exceptions?.include ?? [])];
+      const exclude = [...new Set(parsed.exceptions?.exclude ?? [])];
+      const withExceptions = include.length > 0 || exclude.length > 0;
+      if (withExceptions && parsed.kind === "static") {
+        throw new DomainError("固定グループには例外を設定できません(メンバーを直接追加・削除してください)", { status: 400 });
+      }
+      if (include.some((userId) => exclude.includes(userId))) {
+        throw new DomainError("同じユーザーを「常に含める人」と「常に除外する人」の両方に入れることはできません", { status: 400 });
+      }
+      const counts = { includeCount: 0, excludeCount: 0 };
       const group = await deps.db.transaction(async (tx) => {
         const checked = parsed.kind === "static" ? null : await checkBase(parsed.definition, tx);
         const [row] = await tx
@@ -407,9 +455,15 @@ export function createUserGroupAdminService(deps: UserGroupAdminDeps) {
           })
           .returning();
         if (checked) await saveDefinition(tx, row!.id, checked.tree, checked.heavy);
+        if (withExceptions) {
+          // 例外の人: 持ち主付きの静的グループ 2 つと包んだ定義、一員(居る利用者だけ)をグループと同じ取引で書く(途中で止めない)
+          const ids = await ensureExceptionGroups(tx, row!);
+          counts.includeCount = await insertExceptionMembers(tx, row!, ids.includeId, include);
+          counts.excludeCount = await insertExceptionMembers(tx, row!, ids.excludeId, exclude);
+        }
         return row!;
       });
-      await audit(group, "user_group.group.created");
+      await audit(group, "user_group.group.created", withExceptions ? counts : {});
       return detailOf(group);
     },
 
@@ -423,13 +477,13 @@ export function createUserGroupAdminService(deps: UserGroupAdminDeps) {
       const patch = parseOr400(UpdateUserGroupInputSchema, input, "グループの入力が正しくありません");
       const { group, changed } = await deps.db.transaction(async (tx) => {
         const current = await loadGroup(id, tx, true);
-        if (current.status === "archived") throw new DomainError(`グループ「${current.name}」はしまってあります`, { status: 409 });
+        if (current.status === "archived") throw new DomainError(`グループ「${current.name}」はアーカイブ済みです`, { status: 409 });
         const kind: UserGroupKind = patch.kind ?? current.kind;
         if (kind !== current.kind && (kind === "static" || current.kind === "static")) {
-          throw new DomainError("静的グループと動的・定期計算の間で種類は付け替えられません(新しいグループを作ってください)", { status: 409 });
+          throw new DomainError("「手動で指定」と「条件で自動」「定期的に更新」の間では種類を変更できません(新しいグループを作成してください)", { status: 409 });
         }
         if (kind === "static" && patch.definition !== undefined) {
-          throw new DomainError("静的グループは条件の定義を持ちません", { status: 409 });
+          throw new DomainError("固定グループには条件を設定できません", { status: 409 });
         }
         const changed = Object.keys(patch);
         if (patch.definition !== undefined) {
@@ -477,12 +531,45 @@ export function createUserGroupAdminService(deps: UserGroupAdminDeps) {
     },
 
     /**
+     * アーカイブしたグループを使用中に戻す(定期計算は次の cron で期限が来れば計算し直す)
+     * @throws DomainError(409) アーカイブ中でない / (404) 無い
+     */
+    async restoreGroup(id: string): Promise<AdminUserGroupDetail> {
+      await assertUserGroupAdmin(deps);
+      const group = await loadGroup(id);
+      if (group.status !== "archived") throw new DomainError(`グループ「${group.name}」はアーカイブされていません`, { status: 409 });
+      const [row] = await deps.db.update(G).set({ status: "active", updatedAt: deps.now() }).where(eq(G.id, group.id)).returning();
+      await audit(row!, "user_group.group.restored");
+      return detailOf(row!);
+    },
+
+    /**
+     * 削除する(D92。どの状態でも)。使っている所(削除していない送信の宛先・ほかのグループの条件)があれば 409 と理由。
+     * 行を排他で持った 1 つの取引で確かめて消す(定義・版・版の一員・一員・例外の人のグループとその中身は FK cascade で消える)
+     * @throws DomainError(409) 使われている / (404) 無い / (400) id の形
+     */
+    async deleteGroup(id: string): Promise<AdminUserGroupDeleted> {
+      await assertUserGroupAdmin(deps);
+      const group = await deps.db.transaction(async (tx) => {
+        const row = await loadGroup(id, tx, true);
+        const reasons = deleteReasonsOf(await referencesOf(tx, row.id));
+        if (reasons.length > 0) {
+          throw new DomainError(`グループ「${row.name}」は削除できません: ${reasons.join(" / ")}`, { status: 409, code: "group_referenced" });
+        }
+        await tx.delete(G).where(eq(G.id, row.id));
+        return row;
+      });
+      await audit(group, "user_group.group.deleted");
+      return { id: group.id, deleted: true };
+    },
+
+    /**
      * 見込みと試しの一覧: その場の定義 { definition } か保存したグループ { groupId }。試しは id と表示名だけ
      * @throws DomainError(400) 定義の誤り / (404) 無い / (409) しまった・版が無い / (503) 時間の上限
      */
     async estimate(input: unknown): Promise<AdminUserGroupEstimate> {
       await assertUserGroupAdmin(deps);
-      const parsed = parseOr400(EstimateUserGroupInputSchema, input, "見込みの入力が正しくありません");
+      const parsed = parseOr400(EstimateUserGroupInputSchema, input, "見積もりの入力が正しくありません");
       const sampleLimit = deps.config.evaluation.sampleLimit;
       let base: { count: number; memberLimit: number; overLimit: boolean; heavy: boolean; ids: string[] };
       if (!("groupId" in parsed)) {
@@ -521,14 +608,22 @@ export function createUserGroupAdminService(deps: UserGroupAdminDeps) {
       await assertUserGroupAdmin(deps);
       const parsed = parseOr400(UpdateUserGroupExceptionsInputSchema, input, "例外の入力が正しくありません");
       const group = await loadGroup(id);
-      if (group.status === "archived") throw new DomainError(`グループ「${group.name}」はしまってあります`, { status: 409 });
+      if (group.status === "archived") throw new DomainError(`グループ「${group.name}」はアーカイブ済みです`, { status: 409 });
       if (group.kind === "static") {
-        throw new DomainError("静的グループに例外はありません(一員を直接足す・外してください)", { status: 409 });
+        throw new DomainError("固定グループには例外を設定できません(メンバーを直接追加・削除してください)", { status: 409 });
       }
       const ids = await deps.db.transaction((tx) => ensureExceptionGroups(tx, group));
       const includeAdd = parsed.include?.add ?? [];
       const excludeAdd = parsed.exclude?.add ?? [];
-      const counts = { includeAdded: 0, includeRemoved: 0, excludeAdded: 0, excludeRemoved: 0 };
+      const counts = { includeCleared: 0, includeRemoved: 0, includeAdded: 0, excludeCleared: 0, excludeRemoved: 0, excludeAdded: 0 };
+      // 全員を外す(D94): 空の置き換え(同じ予算つきの書き込み)。足す・外すより先に
+      const clear = async (sideGroupId: string) => {
+        const result = await deps.writer.replaceMembers(sideGroupId, [], { deadline: createDeadline(deps.config.admin.freezeBudgetMs) });
+        if (result.status !== "replaced") throw new DomainError("例外の人を外しきれませんでした。もう一度お試しください", { status: 503 });
+        return result.removed;
+      };
+      if (parsed.include?.clear) counts.includeCleared = await clear(ids.includeId);
+      if (parsed.exclude?.clear) counts.excludeCleared = await clear(ids.excludeId);
       const includeRemove = [...(parsed.include?.remove ?? []), ...excludeAdd];
       const excludeRemove = [...(parsed.exclude?.remove ?? []), ...includeAdd];
       if (includeRemove.length > 0) counts.includeRemoved = (await deps.writer.removeMembers(ids.includeId, includeRemove)).removed;
@@ -550,7 +645,7 @@ export function createUserGroupAdminService(deps: UserGroupAdminDeps) {
      */
     async createStaticGroup(input: unknown): Promise<AdminStaticGroupResult> {
       await assertUserGroupAdmin(deps);
-      const parsed = parseOr400(CreateStaticUserGroupInputSchema, input, "静的グループの入力が正しくありません");
+      const parsed = parseOr400(CreateStaticUserGroupInputSchema, input, "固定グループの入力が正しくありません");
       if (parsed.from.type === "group") await loadGroup(parsed.from.groupId);
       const [group] = await deps.db
         .insert(G)
@@ -568,10 +663,18 @@ export function createUserGroupAdminService(deps: UserGroupAdminDeps) {
      */
     async updateStaticMembers(id: string, input: unknown): Promise<AdminStaticGroupResult | AdminStaticMembersRemoved> {
       await assertUserGroupAdmin(deps);
-      const parsed = parseOr400(UpdateStaticMembersInputSchema, input, "一員の入力が正しくありません");
+      const parsed = parseOr400(UpdateStaticMembersInputSchema, input, "メンバーの入力が正しくありません");
       const group = await loadGroup(id);
       assertStatic(group);
       if (parsed.mode === "replace") return { group: await detailOf(group), members: await replaceFrom(group, parsed.from) };
+      if (parsed.mode === "clear") {
+        // 全員を外す(D94): 空の置き換え(同じ予算つきの書き込み。下書きの版 → 1 つの取引で入れ替え)
+        const members = await deps.writer.replaceMembers(group.id, [], { deadline: createDeadline(deps.config.admin.freezeBudgetMs) });
+        if (members.status === "replaced") {
+          await audit(group, "user_group.members.cleared", { removed: members.removed, memberCount: members.memberCount });
+        }
+        return { group: await detailOf(group), members };
+      }
       if (parsed.mode === "remove") {
         const removed = await deps.writer.removeMembers(group.id, parsed.userIds);
         if (removed.removed > 0) {
@@ -590,10 +693,10 @@ export function createUserGroupAdminService(deps: UserGroupAdminDeps) {
      */
     async listStaticMembers(id: string, query: unknown = {}): Promise<AdminUserGroupMemberPage> {
       await assertUserGroupAdmin(deps);
-      const { cursor, limit } = parseOr400(ListStaticMembersQuerySchema, query, "一員の一覧の条件が正しくありません");
+      const { q, cursor, limit } = parseOr400(ListStaticMembersQuerySchema, query, "メンバー一覧の条件が正しくありません");
       const group = await loadGroup(id);
       assertStatic(group);
-      return memberPageOf(group.id, cursor, limit);
+      return memberPageOf(group.id, cursor, limit, q);
     },
 
     /**
@@ -602,10 +705,10 @@ export function createUserGroupAdminService(deps: UserGroupAdminDeps) {
      */
     async listExceptionMembers(id: string, query: unknown = {}): Promise<AdminUserGroupMemberPage> {
       await assertUserGroupAdmin(deps);
-      const { side, cursor, limit } = parseOr400(ListExceptionMembersQuerySchema, query, "例外の人の一覧の条件が正しくありません");
+      const { side, q, cursor, limit } = parseOr400(ListExceptionMembersQuerySchema, query, "例外の人の一覧の条件が正しくありません");
       const group = await loadGroup(id);
       if (group.kind === "static") {
-        throw new DomainError("静的グループに例外はありません(一員を直接足す・外してください)", { status: 409 });
+        throw new DomainError("固定グループには例外を設定できません(メンバーを直接追加・削除してください)", { status: 409 });
       }
       const definition = await definitionOf(group.id);
       const exceptions = definition ? unwrapExceptions(definition.tree, await ownerGroupIds(group.id)).exceptions : null;
@@ -613,7 +716,7 @@ export function createUserGroupAdminService(deps: UserGroupAdminDeps) {
         decodeMemberCursor(cursor);
         return { items: [], nextCursor: null };
       }
-      return memberPageOf(side === "include" ? exceptions.includeId : exceptions.excludeId, cursor, limit);
+      return memberPageOf(side === "include" ? exceptions.includeId : exceptions.excludeId, cursor, limit, q);
     },
 
     /** 条件の部品の一覧と選択肢(画面は label を出し、key は定義の木の値としてだけ使う) */
@@ -627,10 +730,6 @@ export function createUserGroupAdminService(deps: UserGroupAdminDeps) {
         .where(and(eq(G.kind, "static"), eq(G.status, "active"), isNull(G.owner_group_id)))
         .orderBy(asc(G.name))
         .limit(limit);
-      const optionsOf = (key: string, field: string): AdminUserGroupOption[] =>
-        ((deps.criteria[key]?.fields.find((f) => f.name === field) as { options?: AdminUserGroupOption[] } | undefined)?.options ?? []).map(
-          (option) => ({ value: String(option.value), label: option.label }),
-        );
       // 選択肢を画面に任せていた欄(タグ・静的グループ)は、ここで選択肢を入れる
       const fill: Record<string, AdminUserGroupOption[]> = { tagIds: tags, groupId: staticGroups };
       return {
@@ -639,12 +738,18 @@ export function createUserGroupAdminService(deps: UserGroupAdminDeps) {
           label: criterion.label,
           description: criterion.description ?? null,
           weight: criterion.weight,
-          weightLabel: criterion.weight === "heavy" ? "重い(定期計算向け)" : "軽い",
+          weightLabel: criterion.weight === "heavy" ? "処理が重い条件" : "通常の条件",
           fields: criterion.fields.map((field) =>
             fill[field.name] && !(field as { options?: unknown }).options ? { ...field, options: fill[field.name] } : { ...field },
           ),
+          // 欄を横に並べる組(D90)。部品の欄に無い name は落とし、空になった組は出さない
+          inlineGroups: (criterion.inlineGroups ?? []).flatMap((group) => {
+            const names = new Set(criterion.fields.map((field) => field.name));
+            const fields = group.fields.filter((name) => names.has(name));
+            return fields.length > 0 ? [{ ...group, fields }] : [];
+          }),
         })),
-        options: { roles: optionsOf("role", "roles"), statuses: optionsOf("status", "statuses"), tags, staticGroups },
+        options: { tags, staticGroups },
         kinds: (Object.keys(USER_GROUP_KIND_LABELS) as UserGroupKind[]).map((value) => ({ value, label: USER_GROUP_KIND_LABELS[value] })),
       };
     },
