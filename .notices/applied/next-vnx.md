@@ -356,3 +356,4 @@
 - id:20261108-191541-lib-close-errors | date:2026-11-21T06:11:38Z | commit:d7c8de050 | upstream:7c6054ccc758020c4d8a51099084e975d9eec897 | notes:-; waived: workflow/notices (D22)
 - id:20261108-191117-milestone-series | date:2026-11-21T06:11:38Z | commit:c2d1ea8a9 | upstream:aeeb76f8146e2c81d12aa18d5968d922ad5f14b3 | notes:-; waived: workflow/notices (D22)
 - id:20261108-192350-lib-close-small-deps | date:2026-11-21T06:11:38Z | commit:66748a54c | upstream:b21b43edf732110a129c6d0b75f1eae8ea67386f | notes:-; waived: workflow/notices (D22)
+- id:20261108-192503-access-presets-to-lib | date:2026-11-21T06:15:22Z | commit:7964eeaf2 | upstream:9282534a69263e6c1b98d331ec8cc2137cc305b1 | notes:fork added no preset of its own, no DOMAIN_API_ACCESS_CONFIG.defaultRule reader; grep domain-api-access 0; pnpm check registry passes; job check typecheck/eslint ok, ship gate workflow/notices passed by the line-wide waiver (W1 D22); waived: workflow/notices (D22)
