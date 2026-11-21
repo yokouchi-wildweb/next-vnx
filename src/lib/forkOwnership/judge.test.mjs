@@ -83,7 +83,7 @@ describe("実リポジトリの intake.txt", () => {
       ["src/features/core/purchaseRequest/services/server/payment/sessionEnricher.replace.ts", "add"],
       ["src/features/core/purchaseRequest/services/server/payment/sessionEnricher.ts", "edit"],
       ["src/features/core/purchaseRequest/services/server/payment/sessionEnricher.default.ts", null],
-      ["scripts/tasks/mine.ts", "add"],
+      ["src/features/core/user/scripts/tasks/mine.ts", null],
       ["src/featureGate/alwaysOnExceptions/mine.ts", "add"],
       ["src/features/core/user/extensionPoints.acme.ts", null],
       ["src/features/core/user/coreRoles/user.role.override.ts", "edit"],
@@ -102,7 +102,7 @@ describe("実リポジトリの intake.txt", () => {
       ["AGENTS.md", null],
       ["public/assets/imgs/logos/default.png", "edit"],
       ["servers/room/src/registry.ts", "region"],
-      ["scripts/runner/seed/data/registry.ts", "region"],
+      ["src/features/core/user/seed.ts", null],
     ];
     for (const [path, kind] of cases) {
       assert.equal(matchIntake(rules, path)?.kind ?? null, kind, path);
