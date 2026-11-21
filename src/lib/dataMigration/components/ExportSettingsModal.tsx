@@ -5,20 +5,18 @@
 import { useCallback, useId, useMemo, useState } from "react";
 import axios from "axios";
 import Modal from "@/components/Overlays/Modal";
-import { Button } from "@/components/Form/Button/Button";
-import { BooleanCheckboxInput } from "@/components/Form/Input/Manual";
-import { Label } from "@/components/Form/Label";
+import { Button } from "@/components/Button/Button";
+import { BooleanCheckboxInput } from "@/components/Input/BooleanCheckboxInput";
+import { Label } from "@/components/Input/Label";
 import { Flex } from "@/components/Layout/Flex";
 import { Block } from "@/components/Layout/Block";
 import { Span } from "@/components/TextBlocks/Span";
+import type { DomainDisplayField } from "@/lib/domain";
 
-export type ExportField = {
-  name: string;
-  label: string;
+/** 書き出す項目 = 写しの項目(DomainDisplayField)の name・label・fieldType(型変換用) + 画像の印 */
+export type ExportField = Pick<DomainDisplayField, "name" | "label" | "fieldType"> & {
   /** 画像フィールドかどうか（formInput: "mediaUploader"） */
   isImageField?: boolean;
-  /** フィールドのデータ型（型変換用） */
-  fieldType?: string;
 };
 
 export type ExportSettingsModalProps = {
