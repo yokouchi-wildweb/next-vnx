@@ -267,9 +267,13 @@
 - id:20261105-082025-frame-declarations | severity:breaking | checkpoint:shared-shelf-frame | resolves:20261102-114757-bottom-nav-menu-side-prop | uses:scripts/codemods/frame-declarations.mjs
 - id:20261105-085439-chatroom-auth-app | severity:action-required | checkpoint:chatroom-auth-app
 - id:20261105-094711-route-user-unavailable-503 | severity:info | checkpoint:route-user-unavailable-503 | resolves:20261102-155755-route-user-resolution-db-failure-and-cost
+- id:20261105-105641-styles-core-rename | severity:breaking | checkpoint:styles-core-rename | moved:src/styles/_base -> src/styles/core; src/styles/_base/palette.defaults.css -> src/styles/core/palette.default.css; src/styles/_base/typography.defaults.css -> src/styles/core/typography.default.css; src/styles/_base/gradient.css -> src/styles/core/gradient.default.css | resolves:20261105-070903-gradient-css-fork-output
 - id:20261103-172638-template-style-comment-paths | severity:info | checkpoint:template-style-comment-paths | resolves:20261103-172638-template-style-comment-paths
 - id:20261103-175406-infinite-scroll-callers-on-retry | severity:info | checkpoint:infinite-scroll-callers-on-retry | resolves:20261103-175406-infinite-scroll-callers-on-retry
 - id:20261103-144114-ownership-owner-lookup | severity:info | checkpoint:ownership-owner-lookup | resolves:20261103-144114-ownership-owner-lookup
 - id:20261103-175406-main-metrics-day-boundary-timezone | severity:info | checkpoint:main-metrics-day-boundary-timezone | resolves:20261103-175406-main-metrics-day-boundary-timezone
 - id:20261103-175406-wiring-readme-receptacle-exception | severity:info | checkpoint:wiring-readme-receptacle-exception | resolves:20261103-175406-wiring-readme-receptacle-exception
 - id:20261105-105244-closed-orders-resolves-bundle5 | severity:info | checkpoint:closed-orders-resolves-bundle5 | resolves:20261031-134813-bulk-relation-mode-switch, 20261101-111956-intake-purchase-discount-on-redeemed
+- id:20261105-110501-presenterfor-readonly-pick | severity:info | checkpoint:presenterfor-readonly-pick | fixes:20261029-185421-fieldtype-list-presenter-for | resolves:20261103-105120-presenterfor-readonly-fix-notice, 20261104-143340-presenterfor-fix-pickable-notice | pick:clean
+- id:20261105-110502-feature-map-intake-pick | severity:info | checkpoint:feature-map-intake-pick | fixes:20261029-223045-feature-map | resolves:20261103-171644-feature-map-intake-fix-notice | pick:clean
+- id:20261105-110503-setting-test-fork-sections-pick | severity:info | checkpoint:setting-test-fork-sections-pick | fixes:20261031-141531-setting-fields-core-ui | resolves:20261103-172638-setting-test-fix-notice-fixes-pick | pick:clean
