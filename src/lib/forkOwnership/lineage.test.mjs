@@ -5,7 +5,11 @@ import assert from "node:assert/strict";
 import { checkLineageStructure, formatProblems, parseLineage } from "./lineage.mjs";
 
 const PREAMBLE = "# lineage\n> **ROLE**: x\n<!-- end preamble -->\n";
-const section = (name, ...lines) => `## ${name}\n${lines.map((line) => `${line}\n`).join("")}<!-- end ${name} -->\n`;
+const section = (/** @type {string} */ name, /** @type {string[]} */ ...lines) => `## ${name}\n${lines.map((line) => `${line}\n`).join("")}<!-- end ${name} -->\n`;
+/**
+ * @param {string} text
+ * @param {{ ancestors?: string[], own?: string, downstream?: "yes" | "none" | null }} [options]
+ */
 const structure = (text, { ancestors = ["oripa-do"], own = "pandora", downstream = "yes" } = {}) =>
   checkLineageStructure({ parsed: parseLineage(text), ancestorsOldestFirst: ancestors, own, downstream });
 

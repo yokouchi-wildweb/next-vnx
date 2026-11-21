@@ -6,12 +6,12 @@
 - 目録は 4 つ: `src/lib/CATALOG.md`(直下のディレクトリ = lib)・`src/components/CATALOG.md`(分類の直下の単位 `src/components/<分類>/<単位>`)・`src/hooks/CATALOG.md` と `src/utils/CATALOG.md`(直下の 1 ファイル = 1 単位)。どれも各リポが自分の節を末尾に足すだけの置き場(`extensionPoints.ts` の `catalogSections`・`componentsCatalogSections`・`hooksCatalogSections`・`utilsCatalogSections`、受け口の一覧の `append` の行)
 - Node 組み込みだけで動く純粋な `.mjs`(`eslint.config.mjs` の読み込み時にも実行される)
 - フォルダに依存しないので、別のフォルダに目録を作るときもそのまま使える
-- 使い手: テスト(`catalog.test.mjs`)、`eslint.config.mjs`(所有に応じた error / warn の振り分け)、`src/lib/screens/screens.test.mjs`(Tier1 かどうか = `isRoot`)
+- 使い手: テスト(`catalog.test.mjs`)、`eslint.config.mjs`(所有に応じた error / warn の振り分け)、`scripts/structure/routes/screens.test.mjs`(Tier1 かどうか = `isRoot`)
 - 決まりは `.claude/rules/items/lib/folderCatalog.md`
 
 ## API
 
-`catalog.mjs`:
+入口は `./node` の 1 つ(`src/lib/folderCatalog/node.mjs`。閉じた lib: 中のファイルは読まない。読み手は eslint.config・テスト・道具だけなので入口 `.` は置かない)。中身は `catalog.mjs`:
 
 - `parseCatalog(text)`: 目録を `{ sections: [{ owner, line, entries: [{ path, description, line }] }], errors }` に読む。最初の `## ` 見出しより前は説明文として読み飛ばす
 - `checkCatalog({ sections, folder, dirs, depth? })`: 実在する項目との不一致(行の無い項目・実在しない行)・重複・その深さでないパス・節の重複を、日本語のメッセージ配列で返す(空 = 問題なし)。`depth` 1(既定)= `<folder>/<名前>`、2 = `<folder>/<分類>/<単位>`(index だけの分類は分類の行で通す)

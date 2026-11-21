@@ -28,11 +28,11 @@ type ProfileBase = {
   get: (id: string) => Promise<Record<string, unknown> | null>;
   create: (data: Record<string, unknown>) => Promise<Record<string, unknown>>;
   update: (id: string, data: Record<string, unknown>) => Promise<Record<string, unknown> | null>;
-  remove: (id: string) => Promise<void>;
+  delete: (id: string) => Promise<void>;
   upsert: (data: Record<string, unknown>) => Promise<Record<string, unknown>>;
 
   // 検索・一覧（createCrudService から継承）
-  search: (params?: SearchParams & WithOptions & ExtraWhereOption) => Promise<PaginatedResult<Record<string, unknown>>>;
+  search: (params?: SearchParams & WithOptions & ExtraWhereClause) => Promise<PaginatedResult<Record<string, unknown>>>;
   list: (options?: WithOptions) => Promise<Record<string, unknown>[]>;
   query: <T>(baseQuery, options?, countQuery?) => Promise<PaginatedResult<T>>;
 
@@ -40,7 +40,7 @@ type ProfileBase = {
   getByUserId: (userId: string) => Promise<Record<string, unknown> | null>;
   existsByUserId: (userId: string) => Promise<boolean>;
   updateByUserId: (userId: string, data: Record<string, unknown>) => Promise<Record<string, unknown> | null>;
-  removeByUserId: (userId: string) => Promise<boolean>;
+  deleteByUserId: (userId: string) => Promise<boolean>;
 };
 ```
 
@@ -112,7 +112,7 @@ const result = await profileBase.query(baseQuery, { page: 1, limit: 20 });
 | `/api/profile/[role]` | GET | 一覧取得 |
 | `/api/profile/[role]/search` | GET | 検索 |
 | `/api/profile/[role]/[id]` | GET | プロフィール ID で取得 |
-| `/api/profile/[role]/[id]` | PATCH | プロフィール ID で更新 |
+| `/api/profile/[role]/[id]` | PUT | プロフィール ID で更新 |
 | `/api/profile/[role]/[id]` | DELETE | プロフィール ID で削除 |
 | `/api/profile/[role]/upsert` | PUT | upsert |
 | `/api/profile/[role]/by-user/[userId]` | GET | userId で取得 |

@@ -10,9 +10,9 @@ import { type ButtonStyleProps } from "@/components/Button/variants";
 import { ConfirmPopover, PromptPopover } from "@/components/Overlays/Popover";
 import { useToast } from "@/lib/toast";
 import { err } from "@/lib/errors";
-import type { DomainDisplay } from "@/lib/domain/types/display";
-import { createApiClient } from "@/lib/crud/client";
-import { useDuplicateDomain } from "@/lib/crud/hooks";
+import type { DomainDisplay } from "@/lib/domain";
+import { createApiClient } from "../../client";
+import { useDuplicateDomain } from "../../hooks";
 
 export type DuplicateButtonProps = ButtonStyleProps & {
   /** ドメインの表示用の写し（<domain>/entities/display.ts の domainDisplay） */

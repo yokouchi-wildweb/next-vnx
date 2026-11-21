@@ -22,7 +22,7 @@ import importBoundariesPlugin from "./eslint-rules/import-boundaries.mjs";
 import routeHttpExportPlugin from "./eslint-rules/route-http-export.mjs";
 import segmentConfigPlugin from "./eslint-rules/segment-config.mjs";
 import styleTokensPlugin from "./eslint-rules/style-tokens.mjs";
-import { loadCatalogOwnership } from "./src/lib/folderCatalog/catalog.mjs";
+import { loadCatalogOwnership } from "./src/lib/folderCatalog/node.mjs";
 import forkConfig from "./eslint.config.fork.mjs";
 
 // src/lib のライブラリの所有(src/lib/CATALOG.md の節)。自分の origin の節 = 自分のライブラリ。
@@ -151,12 +151,21 @@ const config = [
   // - entry/only-entries: 棚の単位・core の部品・宣言済みの lib は入口からだけ読む(値も型も)。宣言済みの lib は
   //   "libs" の lib の入口・"peers" の棚・@lib-config/<自分> だけを読む(D80・D83・D84。詳細: eslint-rules/entry.mjs)
   // - lib-self-relative: 宣言済みの lib の中で自分を @/lib/<自分> で読まない(相対パスで読む。D100)
-  // scripts・テスト・.notices・eslint 設定からの読みも対象(D84)
+  // scripts・テスト・eslint 設定からの読みも対象(D84)。出荷済みの notice の道具(.notices/<id>.*.mjs とそのテスト)だけは
+  // entry/only-entries から外す: 道具は自分の区切り(checkpoint)の時点の木に対して走り、出荷後は書き換えない(D267)。
+  // その木では正しい中のファイルの道(閉じる前の lib など)を、今の木の入口で止めない。ほかの lint は .notices にも掛かる
   {
     files: ["**/*.{ts,tsx,mts,mjs,js,cjs}"],
-    plugins: { entry: entryPlugin, "import-boundaries": importBoundariesPlugin },
+    ignores: [".notices/*.mjs"],
+    plugins: { entry: entryPlugin },
     rules: {
       "entry/only-entries": "error",
+    },
+  },
+  {
+    files: ["**/*.{ts,tsx,mts,mjs,js,cjs}"],
+    plugins: { "import-boundaries": importBoundariesPlugin },
+    rules: {
       "import-boundaries/lib-self-relative": "error",
     },
   },
@@ -417,8 +426,8 @@ const config = [
             { from: "@/components/Widgets/_shared", to: "@/components/Widgets/SliderParts", until: SHELF_S2_MOVED, collapse: true },
             { from: "@/components/Functional/FirebaseAnalytics", to: "@/app/_mounts/FirebaseAnalytics", until: SHELF_S2_MOVED, exact: true },
             // 注文 12(区切り shelf-s3): 置き換え .notices/20261120-170000-shelf-s3.small.mjs
-            { from: "@/utils/object", to: "@/lib/crud/utils", until: SHELF_S3_MOVED, exact: true },
-            { from: "@/utils/json", to: "@/lib/firebase/serviceAccountKey", until: SHELF_S3_MOVED, exact: true },
+            { from: "@/utils/object", to: "@/lib/crud/server", until: SHELF_S3_MOVED, exact: true },
+            { from: "@/utils/json", to: "@/lib/firebase", until: SHELF_S3_MOVED, exact: true },
             { from: "@/hooks/useAppStatus", to: "@/lib/appStatus", until: SHELF_S3_MOVED, exact: true },
             { from: "@/components/AppStatusGuard", to: "@/lib/appStatus(useAppStatus を部品の本体で呼ぶ)", until: SHELF_S3_MOVED, exact: true },
             { from: "@/components/Functional/DarkModeSwitch", to: "@/lib/siteTheme(useDarkModeSwitch + @/components/Button/Button)", until: SHELF_S3_MOVED, exact: true },

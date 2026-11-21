@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { clearLibPackageCache } from "../../../src/lib/libPackage/index.mjs";
+import { clearLibPackageCache } from "../../../src/lib/libPackage/node.mjs";
 import { checkLibs } from "./check.mjs";
 import { configStateOf, libStates, mergeHelpersOf, scanInnerImports } from "./closed.mjs";
 import { expectedTsconfig } from "./standalone.mjs";

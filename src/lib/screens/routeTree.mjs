@@ -1,4 +1,4 @@
-// src/app の全ページの発見(M1)。pnpm test src/lib/screens/screens.test.mjs とルート地図(routeMap.mjs)が共有する。
+// src/app の全ページの発見(M1)。pnpm test scripts/structure/routes/screens.test.mjs とルート地図(routeMap.mjs)が共有する。
 // 固定の走査範囲は持たない: src/app 全体を見て、`_` で始まるフォルダ(private folder)と src/app/api だけを外す。
 // @slot(parallel routes)は外さない(URL には出ないが、ページとして描かれる)。
 // discoverRoutes は純粋関数(ファイル一覧を引数で受け取る)。ディスクを読むのは listAppFiles だけ。
@@ -14,11 +14,11 @@ export const PAGE_FILE_RE = /^page\.(tsx|ts|jsx|js|mdx)$/;
 /** Next.js が layout として扱うファイル */
 export const LAYOUT_FILE_RE = /^layout\.(tsx|ts|jsx|js)$/;
 
-const isUnder = (rel, prefix) => rel === prefix || rel.startsWith(`${prefix}/`);
+const isUnder = (/** @type {string} */ rel, /** @type {string} */ prefix) => rel === prefix || rel.startsWith(`${prefix}/`);
 
 /** route group `(name)`。intercepting の `(.)x` `(..)x` `(...)x` は group ではない */
-const isGroupSegment = (seg) => /^\([^().][^()]*\)$/.test(seg);
-const isSlotSegment = (seg) => seg.startsWith("@");
+const isGroupSegment = (/** @type {string} */ seg) => /^\([^().][^()]*\)$/.test(seg);
+const isSlotSegment = (/** @type {string} */ seg) => seg.startsWith("@");
 
 /**
  * ルートの一覧を作る。
@@ -73,10 +73,12 @@ export function discoverRoutes(files) {
  * src/app 配下のファイルを repo 相対パスで列挙する(src/app/api と . 始まりは降りない)。
  * `_` で始まるフォルダの中も返す(ルート内 loader `_screen/loader.ts` を地図が読むため。ページの発見からは discoverRoutes が外す)
  * @param {string} repoRoot
+ * @returns {string[]}
  */
 export function listAppFiles(repoRoot) {
+  /** @type {string[]} */
   const out = [];
-  const walk = (rel) => {
+  const walk = (/** @type {string} */ rel) => {
     for (const entry of readdirSync(resolve(repoRoot, rel))) {
       if (entry.startsWith(".")) continue;
       const child = `${rel}/${entry}`;

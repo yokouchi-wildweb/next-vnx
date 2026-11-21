@@ -18,20 +18,23 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { CRON_ROUTE_DIR, gateClosedBy, listCronTaskDirs, loadCronTasks, scheduledCronTasks } from "./discover.ts";
-import { readForkIdentity } from "../../../src/lib/forkOwnership/forkIds.mjs";
-import { buildVercelCrons, checkVercelCrons, listHobbyDowngradedTasks } from "../../../src/lib/cron/vercelCrons.ts";
-import {
-  isAtMostDailySchedule,
-  isValidCronExpression,
-  matchesCronExpression,
-} from "../../../src/lib/cron/cronExpression.ts";
+import { readForkIdentity } from "../../../src/lib/forkOwnership/node.mjs";
 
 import nextServer from "next/server";
 
 // 入口の芯は最初に next/server の connection() を待つ。Next のリクエストの外(ここ)では throw するので、
-// next/server は本物のまま connection だけ空にする(入口を読み込む前に置く)
+// next/server は本物のまま connection だけ空にする(入口を読み込む前に置く: 入口 "." は読み込みで createCronRoute を引くので、静的には読まない)
 mock.module("next/server", { namedExports: { ...nextServer, connection: async () => {} } });
-const { createCronRoute, createCronTaskRoute } = await import("../../../src/lib/cron/createCronRoute.ts");
+const {
+  buildVercelCrons,
+  checkVercelCrons,
+  createCronRoute,
+  createCronTaskRoute,
+  isAtMostDailySchedule,
+  isValidCronExpression,
+  listHobbyDowngradedTasks,
+  matchesCronExpression,
+} = await import("../../../src/lib/cron/index.ts");
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 

@@ -23,10 +23,9 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { BUILTIN_FORM_INPUTS } from "../lib/domain/fields/formInputs.mjs";
-import { readDeclaration } from "../lib/districtMap/declarations.mjs";
-import { classifyDottedName, oldMarkerProblem } from "../lib/districtMap/dottedNames.mjs";
-import { readForkIdentity } from "../lib/forkOwnership/forkIds.mjs";
+import { BUILTIN_FORM_INPUTS } from "../lib/domain/node.mjs";
+import { readDeclaration, classifyDottedName, oldMarkerProblem } from "../lib/districtMap/index.mjs";
+import { readForkIdentity } from "../lib/forkOwnership/node.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const srcDir = join(repoRoot, "src");
