@@ -525,3 +525,4 @@
 - id:20261117-115305-input-parts | date:2026-11-21T10:23:58Z | commit:18a9fa5b3 | upstream:d2105db4117f8dffdeebca4a75b6aba37409b913 | notes:-; waived: workflow/notices (D22)
 - id:20261117-120558-admin-manage-tabs | date:2026-11-21T10:23:58Z | commit:946d566cb | upstream:19b7efffd2cf8fdccec0a49585fd4050992e7922 | notes:-; waived: workflow/notices (D22)
 - id:20261116-114820-agent-terminal-explicit-values | date:2026-11-21T10:23:59Z | commit:22044951b | upstream:46569f0245815d33ef8dfc60db8ba45da240c975 | notes:-; waived: workflow/notices (D22)
+- id:20261116-132435-quest-convoy-skill | date:2026-11-21T10:29:09Z | commit:f63013cef | upstream:68f40e4583faaa2b30559e341f1034ff2399bd48 | notes:-
