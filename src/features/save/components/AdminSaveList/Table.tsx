@@ -10,7 +10,7 @@ import { useAdminBulkActionCan } from "@/features/core/user/hooks/useAdminBulkAc
 import { EditButton, DeleteButton } from "@/lib/crud/components";
 import presenters from "@/features/save/presenters";
 import { buildDomainColumns } from "@/lib/crud";
-import { UI_BEHAVIOR_CONFIG } from "@/config/ui/ui-behavior-config";
+import { adminConfig } from "@/features/admin/config";
 import { domainDisplay as saveDisplay } from "@/features/save/entities/display";
 
 export type AdminSaveListTableProps = {
@@ -21,8 +21,8 @@ export type AdminSaveListTableProps = {
   saves?: Save[];
 };
 
-const [{ adminDataTable }] = UI_BEHAVIOR_CONFIG;
-const adminDataTableFallback = adminDataTable?.emptyFieldFallback ?? "(未設定)";
+const { dataTable } = adminConfig;
+const adminDataTableFallback = dataTable.emptyFieldFallback ?? "(未設定)";
 
 const columns: DataTableColumn<Save>[] = buildDomainColumns<Save>({
   config: saveDisplay,
