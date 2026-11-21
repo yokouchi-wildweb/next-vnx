@@ -375,3 +375,4 @@
 - id:20261109-125507-config-base-override-folder | date:2026-11-21T06:33:50Z | commit:cf3e3486e | upstream:80f43935f17b76af044edf6b51a1c39680285087 | notes:-; waived: workflow/notices (D22)
 - id:20261109-133609-config-district-audit-labels | date:2026-11-21T06:36:32Z | commit:b587c9a0a | upstream:1928b27e4ff3702494e25366244c113c8278cd0c | notes:intake merge clean; step 3 git grep = 0 hits; waived: workflow/notices (D22)
 - id:20261109-135223-config-district-wallet-a | date:2026-11-21T06:39:14Z | commit:20cf3cc7d | upstream:b520d1b81bb8e851dcbb55bf4a7cb350a4b2c292 | notes:intake merge clean; no permits file (step 5 n/a); waived: workflow/notices (D22)
+- id:20261109-135855-config-district-notification-unread-modal | date:2026-11-21T06:42:05Z | commit:18eec7ed7 | upstream:5532c95ad03b86fd3c2aa2e288432f69b6ca4051 | notes:step 4 git grep hits only the owner config, the override comment, UnreadNotificationModal.tsx and the README (upstream files)
