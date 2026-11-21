@@ -290,3 +290,5 @@
 - id:20261105-125702-mid-tier-lineage-downstream | date:2026-11-21T05:17:02Z | commit:1aaed1aa4 | upstream:1a565cf97dfebece77fb8147a99a4b05abc19efe | notes:readForkIdentity('.') prints none; job check (incl. ownership) passed on junction 678b373d9 + 7fcc80696
 - id:20261105-130531-wallet-reason-key | date:2026-11-21T05:17:02Z | commit:d85c77d96 | upstream:5ad77db8c00906e6571a8d096e008d4acb961517 | notes:-
 - id:20261105-140927-config-pre-shelf | date:2026-11-21T05:18:56Z | commit:a23e10b81 | upstream:1d3aa6965f4136206c532fbf77a18cf283afc028 | notes:step-2 greps (old paths, deep relative ../config) 0 hits after the fix; no fork side-effect import of coupon/registerHandler, no fork copy of CouponInput / CurrencyPurchase; test:feature-gate 19/19; job check ok on 3516a7d6f + b323d196c
+- id:20261105-125331-infinite-list-initial-retry | date:2026-11-21T05:20:27Z | commit:5a5d0dfb0 | upstream:28f063f5af7b86af9e4ae9587da4444a98aa9633 | notes:-
+- id:20261105-125909-remove-unused-core-ui-parts | date:2026-11-21T05:20:27Z | commit:b93cd7ccd | upstream:73e10568e44fb2a095a729bcf79b9d13173e3e0c | notes:-
