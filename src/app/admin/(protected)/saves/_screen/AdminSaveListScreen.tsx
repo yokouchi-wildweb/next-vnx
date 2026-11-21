@@ -6,7 +6,6 @@ import type { ListPageSearchParams } from "@/lib/crud";
 import type { ScreenProps } from "@/lib/screens/types";
 import AdminSaveList from "@/features/save/components/AdminSaveList";
 import AdminPage from "@/app/admin/_layout/AdminPage";
-import PageTitle from "@/app/admin/_layout/PageTitle";
 
 import { loadAdminSaveListScreen } from "./loader";
 
@@ -18,8 +17,7 @@ export async function AdminSaveListScreen(props: ScreenProps<Record<string, neve
   const { results: saves, page, limit, total } = await loadAdminSaveListScreen(props);
 
   return (
-    <AdminPage>
-      <PageTitle placement="header">セーブデータ管理</PageTitle>
+    <AdminPage title="セーブデータ管理">
       <AdminSaveList saves={saves} page={page} perPage={limit} total={total} />
     </AdminPage>
   );

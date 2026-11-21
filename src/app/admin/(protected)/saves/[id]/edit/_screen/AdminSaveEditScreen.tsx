@@ -7,7 +7,8 @@ import type { ScreenProps } from "@/lib/screens/types";
 import { SWRConfig } from "swr";
 import AdminSaveEdit from "@/features/save/components/AdminSaveEdit";
 import AdminPage from "@/app/admin/_layout/AdminPage";
-import PageTitle from "@/app/admin/_layout/PageTitle";
+import { AdminEditItemNavigator } from "@/app/admin/_layout/AdminEditItemNavigator";
+import { domainDisplay as saveDisplay } from "@/features/save/entities/display";
 
 import { loadAdminSaveEditScreen } from "./loader";
 
@@ -19,8 +20,7 @@ export async function AdminSaveEditScreen(props: ScreenProps<AdminEditScreenPara
   const { record: save, redirectPath, relationFallback } = await loadAdminSaveEditScreen(props);
   return (
   <SWRConfig value={{ fallback: relationFallback }}>
-    <AdminPage>
-      <PageTitle placement="header">セーブデータ編集</PageTitle>
+    <AdminPage title="セーブデータ編集" actions={<AdminEditItemNavigator domain={saveDisplay} current={save} />}>
       <AdminSaveEdit save={save} redirectPath={redirectPath} />
     </AdminPage>
   </SWRConfig>
