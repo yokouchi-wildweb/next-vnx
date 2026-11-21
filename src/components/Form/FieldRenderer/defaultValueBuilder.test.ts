@@ -2,7 +2,7 @@
 // buildFormDefaultValues の単体テスト（fieldType ごとの既定値 / 作成フォームの既定値が schema を通るか）。
 // 初期値・checkbox の複数選択・編集時の日時変換は型の表（src/lib/domain/fields/fieldTypes.mjs）から引くので、
 // 表の行ごとの答えを期待値の literal で固定する。手書きで残る型の名前の union は表のキーと突き合わせる
-// 実行: pnpm test:form-defaults
+// 実行: pnpm test src/components/Form/FieldRenderer/defaultValueBuilder.test.ts
 
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
@@ -17,7 +17,7 @@ import type { FieldDataType, FieldDataTypeFirestore } from "@/components/Form/Fi
 import { isCheckGroupFieldType } from "@/components/Form/Field/Configured/checkGroupFieldTypes";
 import { isCheckboxArray } from "@/components/Form/Field/Configured/inputResolver";
 import { FIELD_TYPES } from "@/lib/domain/fields/fieldTypes.mjs";
-import { FORM_INPUTS } from "../../../../scripts/domain-config/spec/formInputs.mjs";
+import { FORM_INPUTS } from "@/lib/domain/fields/fieldFormInputs.mjs";
 
 import { buildFormDefaultValues } from "./defaultValueBuilder";
 import { domainDisplay as sampleDisplay } from "@/features/sample/entities/display";
@@ -233,7 +233,7 @@ type TableNotInUnion = Exclude<TableFieldType, FieldDataType | FieldDataTypeFire
 const unionCovered: [UnionNotInTable] extends [never] ? true : UnionNotInTable = true;
 const tableCovered: [TableNotInUnion] extends [never] ? true : TableNotInUnion = true;
 
-// spec/formInputs.mjs の表（domain.json の検査が照らす型）が、フォーム側の union にすべてある（無ければ typecheck が落ちる）
+// src/lib/domain/fields/fieldFormInputs.mjs の表（domain.json の検査が照らす型）が、フォーム側の union にすべてある（無ければ typecheck が落ちる）
 type MissingNeon = Exclude<keyof (typeof FORM_INPUTS)["Neon"], FieldDataType>;
 type MissingFirestore = Exclude<keyof (typeof FORM_INPUTS)["Firestore"], FieldDataTypeFirestore>;
 const neonCovered: [MissingNeon] extends [never] ? true : MissingNeon = true;

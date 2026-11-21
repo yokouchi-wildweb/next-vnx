@@ -14,9 +14,9 @@
 ## 走らせ方
 
 1. `pnpm task dev-admin`(確認用の管理者を用意する。何度打ってもよい)
-2. dev server を立てる(`pnpm dev:tab`。`scripts/dev-tab/README.md`)
-3. `E2E_BASE_URL=http://localhost:<port> pnpm test:e2e:unsaved-guard`
-   - 1 つのブラウザだけ: `E2E_BASE_URL=… pnpm exec playwright test -c playwright.config.default.ts tests/e2e/unsavedGuard --project=chromium`(`pnpm test:e2e:unsaved-guard -- --project=…` では絞れない)
+2. dev server を立てる(`pnpm workflow dev-tab run`。`scripts/workflow/dev-tab/README.md`)
+3. `E2E_BASE_URL=http://localhost:<port> pnpm e2e tests/e2e/unsavedGuard`
+   - 1 つのブラウザだけ: `E2E_BASE_URL=… pnpm exec playwright test -c playwright.config.default.ts tests/e2e/unsavedGuard --project=chromium`(`pnpm e2e tests/e2e/unsavedGuard -- --project=…` では絞れない)
 
 - CI だけ `webServer` で `pnpm dev` を立てる(`CI` があるとき)
 - ブラウザの準備: `pnpm exec playwright install chromium firefox webkit`(webkit は OS のライブラリが要る)
