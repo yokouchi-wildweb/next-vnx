@@ -403,4 +403,4 @@
 - id:20261109-201759-shared-shelf-explain-tool | date:2026-11-21T07:52:45Z | commit:a6419f03b | upstream:221fd5e85a460e38a86384c633b2bc8055e70d42 | notes:-; waived: workflow/notices (D22)
 - id:20261109-201343-core-domain-aliases | date:2026-11-21T07:54:48Z | commit:cfd801462 | upstream:2aeb56c4ad2aa93b70e5fce0046e832051fb9953 | notes:-; waived: workflow/notices (D22)
 - id:20261109-211240-fingerprint-switch-merge | date:2026-11-21T07:54:50Z | commit:6b0bb4e32 | upstream:6279e7a374de83b8c655c476c3722254538409b9 | notes:-; waived: workflow/notices (D22)
-- id:20261109-221552-phone-verification-domain | date:2026-11-21T07:59:14Z | commit:0e891df51 | upstream:51faaa76a8614688b99077c22897374a4486c99e | notes:intake merge clean; step 3 grep 0 hits outside core; generate extensions / district-map no diff
+- id:20261109-221552-phone-verification-domain | date:2026-11-21T07:59:14Z | commit:0e891df51 | upstream:51faaa76a8614688b99077c22897374a4486c99e | notes:intake merge clean; step 3 grep 0 hits outside core; generate extensions / district-map no diff; waived: workflow/notices (D22)
