@@ -453,3 +453,4 @@
 - id:20261111-111325-primitives-radix | date:2026-11-21T08:28:39Z | commit:24093f024 | upstream:abb5dcc59ff74fad5e4c246e3136c50f08a5c05b | notes:-
 - id:20261111-122356-district-map-requires-test-core-only | date:2026-11-21T08:28:40Z | commit:571cd1f93 | upstream:706aa39e1e3c810e1f607dd7a3d4d7fd9a1624fb | notes:-
 - id:20261111-122519-withdraw-description-config | date:2026-11-21T08:28:42Z | commit:eaf2f4208 | upstream:f9bc1815d8bc8848e8bdc7261d3b1d030eb78529 | notes:-
+- id:20261111-122528-feature-report-dependency-exceptions | date:2026-11-21T08:28:43Z | commit:9cc3bdd0d | upstream:e4baa275815627e0aee4f39462433d4dcbf255a8 | notes:-
