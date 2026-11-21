@@ -108,6 +108,8 @@ add src/features/sampleCategory/adminBulkActions/*.{ts,tsx}  # 受け口 adminBu
 add src/features/sampleCategory/adminBulkActions/*/**  # 受け口 adminBulkActions(フォルダ形)
 add src/features/sampleTag/adminBulkActions/*.{ts,tsx}  # 受け口 adminBulkActions
 add src/features/sampleTag/adminBulkActions/*/**  # 受け口 adminBulkActions(フォルダ形)
+add src/features/save/adminBulkActions/*.{ts,tsx}  # 受け口 adminBulkActions
+add src/features/save/adminBulkActions/*/**  # 受け口 adminBulkActions(フォルダ形)
 add src/proxies/*.{ts,tsx}  # 受け口 decorators・handlers
 add src/proxies/*/**  # 受け口 decorators・handlers(フォルダ形)
 add src/wiring/dbAgent/extraTools/*.{ts,tsx}  # 受け口 extraTools
