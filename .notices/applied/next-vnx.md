@@ -567,3 +567,5 @@
 - id:20261120-161302-flux-lineage-touch-tip | date:2026-11-21T13:53:20Z | commit:eb146975e | upstream:1c94a3c3b1b4d5622c5e9b645ae227a41a7cd7a9 | notes:-
 - id:20261120-170444-flux-lineage-touch-no-overrides | date:2026-11-21T13:53:24Z | commit:67fee1a4c | upstream:9b8c7bbc072af73eb3784252fd4a18bb2a48e92d | notes:-
 - id:20261120-170909-hotfix-import-gaps | date:2026-11-21T13:53:24Z | commit:c25aabaa6 | upstream:e9bca778fbbbd0da27f75599fee20f4377424918 | notes:-
+- id:20261120-173831-flux-rejoin-never-stop | date:2026-11-21T13:53:27Z | commit:ebd9649f6 | upstream:f868eb06ea3609ce767014061263055765b27e5e | notes:-
+- id:20261120-181937-notices-picked-hotfix | date:2026-11-21T13:53:27Z | commit:c1e7bad8e | upstream:f87ab4c5876ae58975d294ba6e78abd3ea3f3958 | notes:D49 waiver of workflow/notices ends once #364 is joined
