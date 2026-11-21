@@ -6,4 +6,5 @@ import type { WalletOverride } from "@/features/wallet/config";
 
 export type Extra = Record<never, never>;
 
-export default {} satisfies WalletOverride<Extra>;
+// 購入前の SMS 認証は求めない(上流の既定 "none" を明示。"phoneVerified" にするなら phoneVerification を開き Firebase の電話認証を設定する)
+export default { purchaseRestriction: "none" } satisfies WalletOverride<Extra>;
