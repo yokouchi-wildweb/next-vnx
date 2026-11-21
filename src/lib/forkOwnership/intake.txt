@@ -179,6 +179,18 @@ add src/features/core/coupon/adminSectionTabs/*.{ts,tsx}  # 受け口 sectionTab
 add src/features/core/coupon/adminSectionTabs/*/**  # 受け口 sectionTabs(フォルダ形)
 add src/features/core/interactionTracking/targetRules/*.{ts,tsx}  # 受け口 targetRules
 add src/features/core/interactionTracking/targetRules/*/**  # 受け口 targetRules(フォルダ形)
+add src/features/core/messaging/audiences/*.{ts,tsx}  # 受け口 audiences
+add src/features/core/messaging/audiences/*/**  # 受け口 audiences(フォルダ形)
+add src/features/core/messaging/categories/*.{ts,tsx}  # 受け口 categories
+add src/features/core/messaging/categories/*/**  # 受け口 categories(フォルダ形)
+add src/features/core/messaging/channels/*.{ts,tsx}  # 受け口 channels
+add src/features/core/messaging/channels/*/**  # 受け口 channels(フォルダ形)
+add src/features/core/messaging/enrichers/*.{ts,tsx}  # 受け口 enrichers
+add src/features/core/messaging/enrichers/*/**  # 受け口 enrichers(フォルダ形)
+add src/features/core/messaging/sources/*.{ts,tsx}  # 受け口 sources
+add src/features/core/messaging/sources/*/**  # 受け口 sources(フォルダ形)
+add src/features/core/messaging/subscribers/*.{ts,tsx}  # 受け口 subscribers
+add src/features/core/messaging/subscribers/*/**  # 受け口 subscribers(フォルダ形)
 add src/features/core/milestone/components/renderers/*.{ts,tsx}  # 受け口 renderers
 add src/features/core/milestone/components/renderers/*/**  # 受け口 renderers(フォルダ形)
 add src/features/core/milestone/services/server/definitions/*.{ts,tsx}  # 受け口 definitions
@@ -213,6 +225,8 @@ add src/features/core/userAcquisition/channels/*.{ts,tsx}  # 受け口 channels
 add src/features/core/userAcquisition/channels/*/**  # 受け口 channels(フォルダ形)
 add src/features/core/userLineProfile/webhookHandlers/*.{ts,tsx}  # 受け口 webhookHandlers
 add src/features/core/userLineProfile/webhookHandlers/*/**  # 受け口 webhookHandlers(フォルダ形)
+add src/features/core/wallet/purchaseBonuses/*.{ts,tsx}  # 受け口 purchaseBonuses
+add src/features/core/wallet/purchaseBonuses/*/**  # 受け口 purchaseBonuses(フォルダ形)
 add src/features/core/walletHistory/reasonKeys/*.{ts,tsx}  # 受け口 reasonKeys
 add src/features/core/walletHistory/reasonKeys/*/**  # 受け口 reasonKeys(フォルダ形)
 add src/features/sample/adminBulkActions/*.{ts,tsx}  # 受け口 adminBulkActions
@@ -268,6 +282,7 @@ generated src/registry/storagePurposeRegistry.ts  # 生成器 registry の出力
 generated src/registry/schemaRegistry.ts  # 生成器 registry の出力
 generated src/registry/domainConfigRegistry.ts  # 生成器 registry の出力
 generated src/registry/adminDomains.ts  # 生成器 registry の出力
+generated src/registry/messageRegistry.ts  # 生成器 registry の出力
 generated src/features/core/*/entities/display.ts  # 生成器 registry の出力
 generated src/registry/district-map.jsonl  # 生成器 district-map の出力
 generated src/wiring/dbAgent.ts  # 生成器 extensions の出力
