@@ -9,7 +9,7 @@
 // 実行: pnpm test scripts/structure/extensions/extensions.test.mjs
 
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
@@ -158,6 +158,7 @@ test("受け口の一覧(intake.txt)の生成区画: 受け口のフォルダ(di
   const plan = planExtensions(fixture({ ...files, "src/lib/forkOwnership/intake.txt": INTAKE }));
   assert.deepEqual(plan.problems, []);
   assert.equal(plan.intake.path, "src/lib/forkOwnership/intake.txt");
+  assert.ok(plan.intake.content.includes("\nedit src/features/core/payment/enricher.ts  # 1 行スイッチ"), "1 行スイッチの素の名前は edit の行");
   const rows = plan.intake.content.split("\n").filter((l) => /^add /.test(l)).map((l) => l.split("  #")[0]);
   assert.deepEqual(rows, [
     "add src/app/demo/*/_demo.ts",
@@ -350,16 +351,15 @@ test("1 行スイッチ: .default の隣の素の名前は re-export 1 文だけ
   assert.match(reason(fork, "i/t.ts"), /t\.default か t\.replace だけ/);
   assert.match(reason(fork, "e/v.default.ts"), /スイッチ v\.ts\(x\) が無い/);
   assert.match(reason(fork, "f/u.ts"), /re-export 1 文だけ/);
-  assert.match(reason(fork, "h/only.replace.ts"), /孤立した \.replace/);
-  assert.ok(!fork.problems.some((p) => p.includes("_layout")), "route の隣は pnpm test src/lib/screens/screens.test.mjs の側");
-  assert.equal(fork.problems.length, 7, fork.problems.join("\n"));
+  assert.ok(!fork.problems.some((p) => p.includes("only.replace") || p.includes("_layout")), "孤立した .replace は孤立の検査 orphans.mjs の側");
+  assert.equal(fork.problems.length, 6, fork.problems.join("\n"));
 
   const tier1 = checkSwitches(root, { isTier1: true });
   assert.match(reason(tier1, "a/x.ts"), /上流\(Tier1\)のスイッチは x\.default を指す/);
   assert.deepEqual(tier1.switches.map((s) => s.path), ["src/features/core/payment/enricher.ts"]);
 });
 
-test("override: 上流(Tier1)は 1 本も出荷しない(空も)。fork は空も中身ありも通る。cron は task.ts の隣の task.override.ts。素の override.ts は override ではない。隣に対象の無い override は孤立で失敗", () => {
+test("override: 上流(Tier1)は 1 本も出荷しない(空も)。fork は空も中身ありも通る。cron は task.ts の隣の task.override.ts。素の override.ts は override ではない(孤立は orphans.mjs)", () => {
   const root = fixture({
     "src/features/core/user/services/server/domainEntry.ts": "export const domainEntry = {};\n",
     "src/features/core/x/thing.tsx": "export const x = 1;\n",
@@ -390,16 +390,6 @@ test("override: 上流(Tier1)は 1 本も出荷しない(空も)。fork は空�
   );
   const tier1 = checkOverrides(root, { isTier1: true });
   assert.equal(tier1.problems.length, 6, tier1.problems.join("\n"));
-  const orphan = fixture({
-    "src/features/core/x/gone.override.ts": "export const x = 1;\n",
-    "src/features/core/x/blank.override.ts": "// 親の上書きを外す\n",
-    "src/features/core/x/folder.override.ts": "export const x = 1;\n",
-    "src/features/core/x/folder/index.ts": "export const x = 1;\n",
-    "src/features/core/setting/fields/n.override.ts": "export const override = {};\n",
-  });
-  const lone = checkOverrides(orphan, { isTier1: false, receptacleDirs: ["src/features/core/setting/fields"] });
-  assert.deepEqual(lone.problems.map((p) => p.split(":")[0]), ["src/features/core/x/gone.override.ts"], "空は不在と同じ、フォルダの対象は可、受け口の中は extensions.mjs の側");
-  assert.match(lone.problems[0], /孤立した override/);
   assert.ok(tier1.problems.every((p) => p.includes("上流(Tier1)は override を出荷しない")));
 });
 
@@ -588,4 +578,85 @@ test("setting の上書きの権限: 絞る・権限に触れない・上流の�
   // 上流に絞りがある所で読めない書き方 = 確かめられないので止める
   const roles = rolePlan({ [`${F}keyRoles.override.ts`]: "const r = [\"admin\"];\nexport const override = { allowRoles: r };\n" });
   assert.ok(roles.problems.some((p) => p.includes("確かめられない")), roles.problems.join(" / "));
+});
+
+test("fork の今の受け口の override(oripa-do の 8 本: 管理メニューのカテゴリー 3・項目 4・設定のセクション 1)が実リポの宣言で通る(鍵の集合は変えない)", () => {
+  const declaration = (path) => readFileSync(join(repoRoot, path), "utf8");
+  const item = (exportName, key) => `export const ${exportName} = { key: "${key}" };\n`;
+  const files = {
+    "src/features/core/admin/extensionPoints.ts": declaration("src/features/core/admin/extensionPoints.ts"),
+    "src/features/core/setting/extensionPoints.ts": declaration("src/features/core/setting/extensionPoints.ts"),
+    "src/features/core/setting/sections/maintenance.ts": item("section", "maintenance"),
+    "src/features/core/setting/sections/maintenance.override.ts": 'import type { SettingSectionOverride } from "../types/definition";\n\nexport const override: SettingSectionOverride = { order: 30 };\n',
+  };
+  const categories = { users: '{ allowRoles: ["admin"] }', system: '{ label: "システム設定" }', data: "{ hidden: true }" };
+  for (const [name, body] of Object.entries(categories)) {
+    files[`src/features/core/admin/menu/categories/${name}.ts`] = item("category", name);
+    files[`src/features/core/admin/menu/categories/${name}.override.ts`] = `import type { AdminMenuCategoryOverride } from "../types";\n\nexport const override = ${body} satisfies AdminMenuCategoryOverride;\n`;
+  }
+  const items = { usersGeneral: ["User", "{ icon: User }"], usersSystem: ["Shield", "{ icon: Shield }"], usersDemo: ["UserCircle", "{ icon: UserCircle }"], notificationTemplates: [null, "{ hidden: true }"] };
+  for (const [name, [icon, body]] of Object.entries(items)) {
+    files[`src/features/core/admin/menu/items/${name}.ts`] = item("item", name);
+    const iconImport = icon ? `import { ${icon} } from "lucide-react";\n\n` : "";
+    files[`src/features/core/admin/menu/items/${name}.override.ts`] = `${iconImport}import type { AdminMenuItemOverride } from "../types";\n\nexport const override = ${body} satisfies AdminMenuItemOverride;\n`;
+  }
+  const plan = planExtensions(fixture(files));
+  assert.deepEqual(plan.problems.filter((p) => p.includes(".override.ts")), []);
+  const overridden = [...plan.itemsByPoint.values()].flat().filter((i) => i.override).map((i) => i.name).sort();
+  assert.deepEqual(overridden, ["data", "maintenance", "notificationTemplates", "system", "users", "usersDemo", "usersGeneral", "usersSystem"]);
+});
+
+test("宣言: overrides の点(受け口でない上書きの対象)は overrides・side・overrideOf・addable だけ。受け口の一覧にならず、intake は .override の edit の行と addable の add の行", () => {
+  const read = (body) => readDeclaration("x/extensionPoints.ts", point(body));
+  const OK = `  cronTasks: { overrides: "src/app/api/cron/*/task.ts", export: "override", side: "server", overrideOf: ["schedule", "disabled"] },`;
+  assert.deepEqual(read(OK).problems, []);
+  assert.match(read(`  cronTasks: { overrides: "src/a/*.ts", export: "override", side: "server" },`).problems[0], /overrideOf .*必須/);
+  assert.match(read(`  cronTasks: { overrides: "src/a/*.ts", export: "override", side: "server", overrideOf: ["a"], dir: "a" },`).problems[0], /overrides の点に dir は書けない/);
+  assert.match(read(`  cronTasks: { overrides: "src/a/*.ts", export: "override", side: "server", overrideOf: ["a"], writer: "role:generate" },`).problems[0], /overrides の点に writer は書けない/);
+  assert.match(read(`  cronTasks: { overrides: "../a/*.ts", export: "override", side: "server", overrideOf: ["a"] },`).problems[0], /overrides は対象のファイル/);
+  assert.match(read(`  cronTasks: { overrides: "src/../a.ts", export: "override", side: "server", overrideOf: ["a"] },`).problems[0], /overrides は対象のファイル/);
+  assert.match(read(`  cronTasks: { overrides: "src/a.ts", export: "override", side: "edge", overrideOf: ["a"] },`).problems[0], /side は/);
+  const files = { "src/lib/cron/extensionPoints.ts": point(OK), "src/features/milestone/extensionPoints.ts": point(MILESTONES), "src/lib/forkOwnership/intake.txt": "# === AUTO-GENERATED intake START ===\n# === AUTO-GENERATED intake END ===\n" };
+  const plan = planExtensions(fixture(files));
+  assert.deepEqual(plan.problems, []);
+  assert.deepEqual(Object.keys(plan.outputs), ["src/features/milestone/extensions/definitions.ts"]);
+  const rowsOf = (content) => content.split("\n").filter((l) => /^(add|edit) /.test(l)).map((l) => l.split("  #")[0]);
+  assert.ok(rowsOf(plan.intake.content).includes("edit src/app/api/cron/*/task.override.ts"), "上書きの対象の点 = 隣の .override.ts の edit の行");
+  assert.ok(!rowsOf(plan.intake.content).includes("add src/app/api/cron/*/task.ts"), "addable の無い点は対象を足す add の行を作らない");
+  const ROLES = `  roleDefinitions: { overrides: "src/features/core/user/roles/*.role.json", export: "override", addable: true, side: "shared", overrideOf: ["label"] },\n  coreRoleDefinitions: { overrides: "src/features/core/user/coreRoles/*.role.json", export: "override", side: "shared", overrideOf: ["label"] },`;
+  const withRoles = planExtensions(fixture({ ...files, "src/features/core/user/extensionPoints.ts": point(ROLES) }));
+  assert.deepEqual(withRoles.problems, []);
+  const rows = rowsOf(withRoles.intake.content);
+  assert.deepEqual(rows.filter((r) => r.includes("user/")), [
+    "edit src/features/core/user/coreRoles/*.role.override.ts",
+    "edit src/features/core/user/roles/*.role.override.ts",
+    "add src/features/core/user/roles/*.role.json",
+  ]);
+  assert.match(read(`  roleDefinitions: { overrides: "src/a/*.json", export: "override", addable: false, side: "shared", overrideOf: ["a"] },`).problems[0], /addable は true だけ/);
+});
+
+test("宣言: placement の点(置き場)は placement・kind(edit | append)だけ。intake は置き場 → 画面 → 受け口 → … → region → generated の順", () => {
+  const read = (body) => readDeclaration("x/extensionPoints.ts", point(body));
+  assert.deepEqual(read(`  values: { placement: "src/config/**", kind: "edit" },`).problems, []);
+  assert.deepEqual(read(`  catalog: { placement: "src/lib/CATALOG.md", kind: "append" },`).problems, []);
+  assert.match(read(`  values: { placement: "src/config/**", kind: "add" },`).problems[0], /kind は edit \| append/);
+  assert.match(read(`  values: { placement: "config/**", kind: "edit" },`).problems[0], /placement は置き場/);
+  assert.match(read(`  values: { placement: "src/a/**", kind: "edit", side: "server" },`).problems[0], /placement の点に side は書けない/);
+  assert.match(read(MILESTONES.replace('side: "server" }', 'side: "server", kind: "edit" }')).problems[0], /kind は placement の点だけ/);
+  const rows = intakeRows(
+    [
+      { owner: "src/lib/a", name: "values", declaredIn: "src/lib/a/extensionPoints.ts", spec: { placement: "src/config/**", kind: "edit" } },
+      { owner: "src/features/milestone", name: "definitions", declaredIn: "src/features/milestone/extensionPoints.ts", spec: { dir: "milestones", export: "m", type: { from: "a", name: "T" }, side: "server" } },
+    ],
+    [{ path: "src/features/core/payment/enricher.ts" }],
+    { pages: ["src/app/(user)/wallet/[slug]/page.tsx"], frameSwitches: ["src/app/(user)/layout.tsx"], generators: [{ name: "registry", outputs: ["src/registry/a.ts"], regions: ["src/registry/**/*.ts"] }] },
+  ).filter((r) => !r.startsWith("#")).map((r) => r.split("  #")[0]);
+  const at = (row) => rows.indexOf(row);
+  for (const row of ["edit src/config/**", "edit src/app/(user)/wallet/[[]slug[]]/page.tsx", "edit src/app/(user)/layout.tsx", "add src/features/milestone/milestones/*.{ts,tsx}", "edit src/features/core/payment/enricher.ts", "region src/registry/**/*.ts", "generated src/registry/a.ts"]) {
+    assert.ok(at(row) >= 0, `${row} が無い`);
+  }
+  assert.ok(at("edit src/config/**") < at("edit src/app/(user)/wallet/[[]slug[]]/page.tsx"));
+  assert.ok(at("edit src/app/(user)/layout.tsx") < at("add src/features/milestone/milestones/*.{ts,tsx}"));
+  assert.ok(at("add src/app/**/frame.ts  ".trim()) < at("region src/registry/**/*.ts"));
+  assert.ok(at("region src/registry/**/*.ts") < at("generated src/registry/a.ts"), "同じファイルなら生成物が効く");
 });
