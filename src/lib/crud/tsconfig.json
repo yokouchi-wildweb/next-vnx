@@ -74,6 +74,12 @@
       "@/lib/firebase/*": [
         "../firebase/*"
       ],
+      "@/lib/firestore": [
+        "../firestore"
+      ],
+      "@/lib/firestore/*": [
+        "../firestore/*"
+      ],
       "@/lib/frameDims": [
         "../frameDims"
       ],
@@ -91,6 +97,12 @@
       ],
       "@/lib/isClient/*": [
         "../isClient/*"
+      ],
+      "@/lib/plainObject": [
+        "../plainObject"
+      ],
+      "@/lib/plainObject/*": [
+        "../plainObject/*"
       ],
       "@/lib/requestMemo": [
         "../requestMemo"
