@@ -565,3 +565,5 @@
 - id:20261120-072954-next-docs | date:2026-11-21T13:53:17Z | commit:c42b16705 | upstream:91fd1447d49571d6e15769f134ca822982226a17 | notes:-; open: after the first Vercel deploy on Next 16.4.6, open an image route once (upload commit / re-encode) and confirm no ERR_DLOPEN_FAILED in the function log (storage is unused in this fork today, so only if storage is enabled) | human:notice manual_steps (Vercel)
 - id:20261120-152907-flux-rejoin-whole-merge | date:2026-11-21T13:53:20Z | commit:053b80d3a | upstream:ab186309c077ce870da0f341bbafbe60cf631d60 | notes:-
 - id:20261120-161302-flux-lineage-touch-tip | date:2026-11-21T13:53:20Z | commit:eb146975e | upstream:1c94a3c3b1b4d5622c5e9b645ae227a41a7cd7a9 | notes:-
+- id:20261120-170444-flux-lineage-touch-no-overrides | date:2026-11-21T13:53:24Z | commit:67fee1a4c | upstream:9b8c7bbc072af73eb3784252fd4a18bb2a48e92d | notes:-
+- id:20261120-170909-hotfix-import-gaps | date:2026-11-21T13:53:24Z | commit:c25aabaa6 | upstream:e9bca778fbbbd0da27f75599fee20f4377424918 | notes:-
