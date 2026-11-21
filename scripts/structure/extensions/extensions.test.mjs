@@ -6,6 +6,7 @@
 // - 描画: eager の配列・key の Record・lazy の import・wiring の 1 本・共通のヘッダ
 // - check: ずれ・extensions/ の手で置いたファイル(ヘッダ無し)・宣言の消えた古い一覧
 // - 1 行スイッチ(./switches.mjs)の形と、上流は override を出荷しない(./overrides.mjs)
+// - 門番の規則の dependsOn(./derive/gateDependsOn.mjs): 字面を一覧に写し、非リテラル・自分・重複・未知の名前・輪(推移的)を名前を出して止める
 // 実行: pnpm test scripts/structure/extensions/extensions.test.mjs
 
 import assert from "node:assert/strict";
@@ -18,6 +19,7 @@ import { fileURLToPath } from "node:url";
 import { readForkIdentity } from "../../../src/lib/forkOwnership/forkIds.mjs";
 
 import { readDeclaration } from "../../../src/lib/districtMap/declarations.mjs";
+import { checkDependsOnGraph, readDependsOn } from "./derive/gateDependsOn.mjs";
 import { checkOverrides } from "./overrides.mjs";
 import { CLAIMERS, checkSwitches, isClaimedDefault } from "./switches.mjs";
 import { intakeRows } from "./intake.mjs";
@@ -659,4 +661,137 @@ test("宣言: placement の点(置き場)は placement・kind(edit | append)だ�
   assert.ok(at("edit src/app/(user)/layout.tsx") < at("add src/features/milestone/milestones/*.{ts,tsx}"));
   assert.ok(at("add src/app/**/frame.ts  ".trim()) < at("region src/registry/**/*.ts"));
   assert.ok(at("region src/registry/**/*.ts") < at("generated src/registry/a.ts"), "同じファイルなら生成物が効く");
+});
+
+// ---- 門番の規則の dependsOn(D24・D34) ----
+
+const GATE_DECLARATION = readFileSync(join(repoRoot, "src/featureGate/extensionPoints.ts"), "utf8");
+const gateRule = (body = "") => `export const rule: FeatureGateRule = {\n  pathPatterns: ["/x"],\n  ${body}\n};\n`;
+const gateFixture = (rules) =>
+  fixture({ "src/featureGate/extensionPoints.ts": GATE_DECLARATION, ...Object.fromEntries(Object.entries(rules).map(([name, text]) => [`src/featureGate/rules/${name}.ts`, text])) });
+
+test("dependsOn: 字面を一覧の項目に写す(書かない規則は空、enabled の省略も通る)、生成一覧に dependsOn の欄が載る", () => {
+  const plan = planExtensions(
+    gateFixture({
+      parent: gateRule("enabled: () => true,"),
+      child: gateRule('dependsOn: ["parent"],'),
+      grandchild: gateRule('// dependsOn: ["nowhere"] はコメント\n  dependsOn: [\n    "child",\n    \'parent\',\n  ],\n  enabled: () => false,'),
+    }),
+  );
+  assert.deepEqual(plan.problems, []);
+  assert.deepEqual(
+    itemsOf(plan, "src/featureGate", "rules").map((item) => `${item.name}:${item.fields.dependsOn.join("|")}`),
+    ["child:parent", "grandchild:child|parent", "parent:"],
+  );
+  const out = plan.outputs["src/featureGate/extensions/rules.ts"];
+  assert.match(out, /import type \{ GatedCronTask, GatedDomain, GatedSettingSection, GeneratedFeatureRule \} from "@\/featureGate";/);
+  assert.match(out, /\{ \.\.\.rules_child, name: "child", tables: \[\], domainApiPaths: \[\], settingPaths: \[\], cronPaths: \[\], dependsOn: \["parent"\], anyOf: \[\] \},/);
+  assert.match(out, /\{ \.\.\.rules_parent, name: "parent", tables: \[\], domainApiPaths: \[\], settingPaths: \[\], cronPaths: \[\], dependsOn: \[\], anyOf: \[\] \},/);
+});
+
+test("dependsOn: 非リテラル・自分・重複・未知の名前・輪(推移的)を規則の名前を出して止める", () => {
+  const plan = planExtensions(
+    gateFixture({
+      variable: gateRule("dependsOn: DEPS,"),
+      spread: gateRule('dependsOn: [...BASE, "ok"],'),
+      notName: gateRule('dependsOn: ["core/wallet"],'),
+      selfish: gateRule('dependsOn: ["selfish"],'),
+      anyUnknown: gateRule('anyOf: ["nowhere2"],'),
+      anyBoth: gateRule('dependsOn: ["ok"],\n  anyOf: ["ok"],'),
+      twice: gateRule('dependsOn: ["ok", "ok"],'),
+      unknown: gateRule('dependsOn: ["nowhere"],'),
+      a: gateRule('dependsOn: ["b"],'),
+      b: gateRule('dependsOn: ["c"],'),
+      c: gateRule('dependsOn: ["a"],'),
+      ok: gateRule(),
+    }),
+  );
+  const of = (name) => plan.problems.filter((p) => p.includes(`rules/${name}.ts`)).join("\n");
+  assert.match(of("variable"), /dependsOn が文字列リテラルの配列でない/);
+  assert.match(of("spread"), /dependsOn の要素 \.\.\.BASE が機能の名前の文字列リテラルでない/);
+  assert.match(of("notName"), /dependsOn の要素 "core\/wallet" が機能の名前の文字列リテラルでない/);
+  assert.match(of("selfish"), /dependsOn に自分 "selfish" を書いている/);
+  assert.match(of("twice"), /dependsOn の "ok" が重複している/);
+  assert.match(of("unknown"), /dependsOn の "nowhere" は無い機能/);
+  assert.match(of("a"), /dependsOn が輪になっている\(a → b → c → a\)/);
+  assert.match(of("anyUnknown"), /anyOf の "nowhere2" は無い機能/);
+  assert.match(of("anyBoth"), /"ok" を dependsOn と anyOf の両方に書いている/);
+  assert.equal(plan.problems.length, 9, plan.problems.join("\n"));
+});
+
+test("dependsOn: 読み・輪の検査の単体(輪は 1 つにつき 1 回、読めなかった規則の名前は未知にしない)", () => {
+  assert.deepEqual(readDependsOn(gateRule(), "x"), { dependsOn: [] });
+  assert.deepEqual(readDependsOn(gateRule('dependsOn: [],'), "x"), { dependsOn: [] });
+  assert.deepEqual(readDependsOn('/* dependsOn: X */\n' + gateRule(), "x"), { dependsOn: [] });
+  // anyOf も輪に数える(dependsOn と合わせた依存)
+  assert.deepEqual(checkDependsOnGraph([{ path: "p.ts", name: "p", dependsOn: [], anyOf: ["q"] }, { path: "q.ts", name: "q", dependsOn: ["p"] }]), ["p.ts: dependsOn・anyOf が輪になっている(p → q → p)"]);
+  const items = [
+    { path: "a.ts", name: "a", dependsOn: ["b"] },
+    { path: "b.ts", name: "b", dependsOn: ["a"] },
+    { path: "c.ts", name: "c", dependsOn: ["c2"] },
+    { path: "c2.ts", name: "c2", dependsOn: [] },
+  ];
+  assert.deepEqual(checkDependsOnGraph(items), ["a.ts: dependsOn が輪になっている(a → b → a)"]);
+  // 実リポの規則は輪も未知も無い
+  const real = planExtensions(repoRoot);
+  assert.ok(!real.problems.some((p) => p.includes("dependsOn")), real.problems.join("\n"));
+});
+
+// ---- 門番の規則の requires の被覆(D24・D34 K5) ----
+
+test("requires の被覆: 機能のドメインの requires の先が自分・依存先(推移的)・基盤のどれにも無ければ止め、直し方(dependsOn に足す機能)を示す", () => {
+  const entry = (requires) => `export const domainEntries = {\n  x: { table: null${requires ? `, requires: ${JSON.stringify(requires)}` : ""} },\n} satisfies DomainEntries;\n`;
+  const domains = {
+    "src/features/core/wallet/services/server/domainEntry.ts": entry(),
+    "src/features/core/purchase/services/server/domainEntry.ts": entry(["wallet"]),
+    "src/features/core/reward/services/server/domainEntry.ts": entry(["wallet"]),
+    "src/features/core/audit/services/server/domainEntry.ts": entry(),
+    "src/features/core/log/services/server/domainEntry.ts": entry(["audit"]),
+  };
+  const r = (body) => gateRule(body);
+  const plan = planExtensions(
+    fixture({
+      "src/featureGate/extensionPoints.ts": GATE_DECLARATION,
+      ...domains,
+      "src/featureGate/rules/wallet.ts": r('domains: ["core/wallet"],'),
+      "src/featureGate/rules/payment.ts": r('domains: ["core/purchase"],'),
+      "src/featureGate/rules/bonus.ts": r('dependsOn: ["payment"],\n  domains: ["core/reward"],'),
+      "src/featureGate/rules/logs.ts": r('domains: ["core/log"],'),
+    }),
+  );
+  const of = (name) => plan.problems.filter((p) => p.includes(`rules/${name}.ts`));
+  assert.equal(of("payment").length, 1, plan.problems.join("\n"));
+  assert.match(of("payment")[0], /機能 payment のドメイン core\/purchase が requires する wallet\(core\/wallet、機能 wallet\)が、この機能・依存先\(dependsOn、推移的\)・基盤のどれにも無い。dependsOn に "wallet" を足す/);
+  assert.equal(of("bonus").length, 1, "依存先 payment は wallet を持たないので覆わない");
+  assert.deepEqual(of("logs"), [], "requires の先 audit はどの規則にも載らない基盤");
+  assert.deepEqual(of("wallet"), []);
+  // payment が wallet に依存すれば payment も bonus(推移的)も覆う
+  const fixed = planExtensions(
+    fixture({
+      "src/featureGate/extensionPoints.ts": GATE_DECLARATION,
+      ...domains,
+      "src/featureGate/rules/wallet.ts": r('domains: ["core/wallet"],'),
+      "src/featureGate/rules/payment.ts": r('dependsOn: ["wallet"],\n  domains: ["core/purchase"],'),
+      "src/featureGate/rules/bonus.ts": r('dependsOn: ["payment"],\n  domains: ["core/reward"],'),
+      "src/featureGate/rules/logs.ts": r('domains: ["core/log"],'),
+    }),
+  );
+  assert.deepEqual(fixed.problems, []);
+});
+
+test("requires の被覆: 例外の表(機能:ドメイン→先)は通し、その機能の規則があるのに当たらない行は止める", async () => {
+  const { checkRequiresCoverage } = await import("./derive/gateRequires.mjs");
+  const districts = [
+    { folder: "core/notification", name: "notification", requires: ["notificationTemplate"] },
+    { folder: "core/notificationTemplate", name: "notificationTemplate", requires: [] },
+  ];
+  const items = [
+    { path: "n.ts", name: "notification", domains: ["core/notification"], dependsOn: [] },
+    { path: "t.ts", name: "notificationTemplate", domains: ["core/notificationTemplate"], dependsOn: [] },
+  ];
+  const key = "notification:core/notification→core/notificationTemplate";
+  assert.deepEqual(checkRequiresCoverage(items, districts, { [key]: "理由" }), []);
+  assert.equal(checkRequiresCoverage(items, districts, {}).length, 1);
+  assert.match(checkRequiresCoverage([items[0], items[1]].map((i) => (i.name === "notification" ? { ...i, dependsOn: ["notificationTemplate"] } : i)), districts, { [key]: "理由" })[0], /例外 .* はもう当たらない/);
+  assert.deepEqual(checkRequiresCoverage([items[1]], districts, { [key]: "理由" }), [], "その機能の規則が無ければ数えない");
 });

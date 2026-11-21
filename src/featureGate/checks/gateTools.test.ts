@@ -16,7 +16,7 @@ import { clientTools } from "@/featureGate/tools/client";
 import { serverTools } from "@/featureGate/tools/server";
 import { isDomainError } from "@/lib/errors";
 import { rules } from "@/featureGate/node";
-import { matchesPath } from "@/lib/pathPattern/index.mjs";
+import { matchesPath, patternSpecificity } from "@/lib/pathPattern/index.mjs";
 
 test("gate.enabled: 規則のファイル名で引け、規則の enabled() の答えを返す", () => {
   assert.ok(rules.length > 0);
@@ -31,15 +31,46 @@ test("gate.enabled: 未知の名前は型で落ち、実行時は throw", () => 
   assert.throws(() => gate.enabled("constructor" as FeatureName), /未知の機能の名前/);
 });
 
-test("gate.path: 閉じた規則の住所なら一覧の順で最初の閉じた規則の名前と redirectTo、開いていれば open:true", () => {
+test("gate.path: 閉じた規則の住所なら当たった閉じた住所のうち一番細かい一致の規則の名前と redirectTo、開いていれば open:true", () => {
   for (const rule of rules.filter((r) => !r.enabled())) {
     for (const pattern of rule.pathPatterns) {
       const pathname = pattern.replace(/^=/, "");
-      const first = rules.find((r) => !r.enabled() && r.pathPatterns.some((p) => matchesPath(pathname, p)));
-      assert.deepEqual(gate.path(pathname), { open: false, rule: first?.name, redirectTo: first?.redirectTo });
+      const hits = rules
+        .filter((r) => !r.enabled())
+        .flatMap((r) => r.pathPatterns.filter((p) => matchesPath(pathname, p)).map((p) => ({ r, s: patternSpecificity(p) })));
+      const best = hits.reduce((a, b) => (b.s > a.s ? b : a)).r;
+      assert.deepEqual(gate.path(pathname), { open: false, rule: best.name, redirectTo: best.redirectTo });
     }
   }
   assert.deepEqual(gate.path("/__no_such_gated_path__"), { open: true });
+});
+
+test("gate.path: 汎用 API と cron の住所はドメインの開閉で閉じる(規則の pathPatterns には無い)。持ち主が閉ならその名前", () => {
+  withRules({ wallet: false }, () => {
+    assert.ok(!ruleOf("wallet").pathPatterns.includes("/api/wallet"), "導出の住所は規則の pathPatterns に入れない");
+    assert.deepEqual(gate.path("/api/wallet"), { open: false, rule: "wallet", redirectTo: undefined });
+    assert.deepEqual(gate.path("/api/walletHistory/1"), { open: false, rule: "wallet", redirectTo: undefined });
+    assert.deepEqual(gate.path("/api/cron/wallet-lots-prune"), { open: false, rule: "wallet", redirectTo: undefined });
+  });
+  withRules({}, () => {
+    assert.deepEqual(gate.path("/api/wallet"), { open: true });
+    assert.deepEqual(gate.path("/api/cron/wallet-lots-prune"), { open: true });
+  });
+});
+
+const ruleAt = (pathname: string) => {
+  const result = gate.path(pathname);
+  return result.open ? null : result.rule;
+};
+
+test("gate.path: 入れ子は一番細かい一致(招待クーポンの管理画面 ⊂ クーポンの管理画面)", () => {
+  withRules({ coupon: false, referral: false }, () => {
+    assert.equal(ruleAt("/admin/coupons/invite"), "referral");
+    assert.equal(ruleAt("/admin/coupons"), "coupon");
+  });
+  withRules({ coupon: false }, () => {
+    assert.equal(ruleAt("/admin/coupons/invite"), "coupon", "子が開でも親の閉で閉");
+  });
 });
 
 /** 規則の enabled を一時的に差し替えて fn を走らせる(終われば戻す) */
@@ -163,11 +194,16 @@ test("clientGateState: 全規則の開閉と、枠で絞った閉じた住所(us
       assert.ok(state.closed.every((e) => !("redirectTo" in e) || typeof e.redirectTo === "string"), "redirectTo は無いか文字列");
     }
     assert.ok(user.closed.every((e) => !under(e.pattern, "/admin")), "利用者の枠に /admin の住所は出さない");
-    const expectAll = rules.flatMap((rule) => rule.pathPatterns.map((pattern) => ({ pattern, rule: rule.name })));
+    // 全部閉: 手書きの住所(一覧の順)+ 導出の住所(汎用 API・cron は /api の下なので枠に出ない)を、一番細かい順に並べ直した物
+    const expectAll = rules
+      .flatMap((rule) => rule.pathPatterns.map((pattern) => ({ pattern, rule: rule.name })))
+      .map((entry, index) => ({ entry, index, s: patternSpecificity(entry.pattern) }))
+      .sort((a, b) => b.s - a.s || a.index - b.index)
+      .map(({ entry }) => entry);
     assert.deepEqual(
       admin.closed.map((e) => ({ pattern: e.pattern, rule: e.rule })),
       expectAll.filter((e) => !under(e.pattern, "/api")),
-      "admin の枠 = /api を除く全部(一覧の順)",
+      "admin の枠 = /api を除く全部(一番細かい順、同じ細かさは一覧の順)",
     );
     assert.deepEqual(
       user.closed.map((e) => e.pattern),
@@ -198,13 +234,12 @@ import { join } from "node:path";
 
 import { describeFeatures, planFeatureSetFromText, readFeatureReport } from "@/featureGate/node";
 import { findCallSites } from "@/featureGate/node/describe";
-import { readOverrideFile, readRuleConfigTarget, rewriteConfigEnabled, rewriteOverrideEnabled } from "@/featureGate/node/setEnabled";
 
 const fixtureRule = (name: string, over: Partial<GatedFeatureRule> = {}): GatedFeatureRule =>
-  ({ name, pathPatterns: ["/x", "/api/x", "/admin/settings/x"], features: ["x"], enabled: () => false, tables: ["xs"], domainApiPaths: ["/api/x"], settingPaths: ["/admin/settings/x"], cronPaths: [], ...over }) as GatedFeatureRule;
+  ({ name, pathPatterns: ["/x"], domains: ["x"], enabled: () => false, tables: ["xs"], domainApiPaths: ["/api/x"], settingPaths: ["/admin/settings/x"], cronPaths: [], ...over }) as GatedFeatureRule;
 
 test("describeFeatures: 住所を手書き / 導出に分け、依存・呼び出し・必須を規則ごとに", () => {
-  const [x, y] = describeFeatures([fixtureRule("x"), fixtureRule("y", { pathPatterns: ["/y"], features: [], tables: [], domainApiPaths: [], settingPaths: [], cronPaths: [], enabled: () => true })], {
+  const [x, y] = describeFeatures([fixtureRule("x"), fixtureRule("y", { pathPatterns: ["/y"], domains: [], tables: [], domainApiPaths: [], settingPaths: [], cronPaths: [], enabled: () => true })], {
     dependencies: [
       { file: "src/a.ts", folder: "x", rule: "x", allowedBy: "gate" },
       { file: "src/b.ts", folder: "x", rule: "x", allowedBy: null },
@@ -232,77 +267,46 @@ test("findCallSites: gate.enabled / gate.assert / useGate().enabled の字面の
   assert.deepEqual(findCallSites(root, ["wallet", "payment"]), { wallet: ["src/app/a.ts"], payment: ["src/app/a.ts"] });
 });
 
-const RULE_WRITABLE = 'import { SHOP_CONFIG } from "@/features/shop/config";\n\nexport const rule = {\n  pathPatterns: ["/admin/shops"],\n  enabled: () => SHOP_CONFIG.enabled,\n};\n';
-const CONFIG = "export const SHOP_CONFIG = {\n  /** この機能を使うか */\n  enabled: true,\n  limit: 3,\n};\n";
+const RULE_TEXT = 'import type { FeatureGateRule } from "@/featureGate";\n\nexport const rule: FeatureGateRule = {\n  pathPatterns: ["/admin/shops"],\n};\n';
+const SWITCHES_EMPTY = 'import type { FeatureSwitches } from "@/featureGate";\n\nexport default {} satisfies FeatureSwitches;\n';
+const plan = (over: Partial<Parameters<typeof planFeatureSetFromText>[0]>) =>
+  planFeatureSetFromText({ name: "shop", tier1: false, ruleFile: "src/featureGate/rules/shop.ts", ruleText: RULE_TEXT, switchesText: SWITCHES_EMPTY, value: false, requiredReason: null, ...over });
 
-test("pnpm ops features set の計画: 書ける形は config の enabled の 1 行だけを書き換える", () => {
-  const files: Record<string, string> = { "src/features/shop/config.ts": CONFIG };
-  const plan = planFeatureSetFromText({ ruleText: RULE_WRITABLE, configFile: (f) => `src/features/${f}/config.ts`, readConfig: (f) => files[f] ?? null, value: false, requiredReason: null });
-  assert.equal(plan.kind, "write");
-  if (plan.kind !== "write") return;
-  assert.equal(plan.after, CONFIG.replace("enabled: true", "enabled: false"));
-  assert.equal(plan.changed, true);
-  const same = planFeatureSetFromText({ ruleText: RULE_WRITABLE, configFile: (f) => `src/features/${f}/config.ts`, readConfig: (f) => files[f] ?? null, value: true, requiredReason: null });
-  assert.ok(same.kind === "write" && same.changed === false);
+test("pnpm ops features set の計画(fork): switches.config.ts の 1 行を足す・書き換える(既定と同じでも消さない、L1.26)", () => {
+  const off = plan({});
+  assert.ok(off.kind === "write");
+  assert.equal(off.configFile, "src/config/featureGate/switches.config.ts");
+  assert.equal(off.after, SWITCHES_EMPTY.replace("export default {}", "export default { shop: false }"));
+  const multi = 'export default {\n  wallet: false,\n} satisfies FeatureSwitches;\n';
+  const added = plan({ switchesText: multi });
+  assert.ok(added.kind === "write" && added.after === 'export default {\n  shop: false,\n  wallet: false,\n} satisfies FeatureSwitches;\n');
+  const flipped = plan({ name: "wallet", switchesText: multi, value: true });
+  assert.ok(flipped.kind === "write" && flipped.after === multi.replace("wallet: false", "wallet: true") && flipped.changed);
+  const same = plan({ name: "wallet", switchesText: multi, value: false });
+  assert.ok(same.kind === "write" && !same.changed, "同じ値なら書き換えない(消さない)");
 });
 
-test("pnpm ops features set の計画: 必須は off にしない(on はよい)、書けない形は理由と enabled の字面", () => {
-  const read = () => CONFIG;
-  const cfg = (f: string) => `src/features/${f}/config.ts`;
-  assert.deepEqual(planFeatureSetFromText({ ruleText: RULE_WRITABLE, configFile: cfg, readConfig: read, value: false, requiredReason: "中心" }), { kind: "required", reason: "中心" });
-  assert.equal(planFeatureSetFromText({ ruleText: RULE_WRITABLE, configFile: cfg, readConfig: read, value: true, requiredReason: "中心" }).kind, "write");
-  const shared = planFeatureSetFromText({ ruleText: "export const rule = { enabled: () => APP_FEATURES.wallet.enabled };\n", configFile: cfg, readConfig: read, value: false, requiredReason: null });
-  assert.ok(shared.kind === "unwritable" && shared.enabledSource === "() => APP_FEATURES.wallet.enabled");
-  const notDomain = planFeatureSetFromText({ ruleText: 'import { SHOP_CONFIG } from "@/config/app/shop.config";\nexport const rule = { enabled: () => SHOP_CONFIG.enabled };\n', configFile: cfg, readConfig: read, value: false, requiredReason: null });
-  assert.ok(notDomain.kind === "unwritable" && /import されていない/.test(notDomain.why));
-  const missing = planFeatureSetFromText({ ruleText: RULE_WRITABLE, configFile: cfg, readConfig: () => null, value: false, requiredReason: null });
-  assert.ok(missing.kind === "unwritable" && /が無い/.test(missing.why));
-  const expr = planFeatureSetFromText({ ruleText: RULE_WRITABLE, configFile: cfg, readConfig: () => "export const SHOP_CONFIG = { enabled: process.env.X === '1' };\n", value: false, requiredReason: null });
-  assert.ok(expr.kind === "unwritable" && /リテラル/.test(expr.why));
+test("pnpm ops features set の計画(Tier1): 規則のファイルの defaultEnabled を足す・書き換える", () => {
+  const off = plan({ tier1: true });
+  assert.ok(off.kind === "write");
+  assert.equal(off.configFile, "src/featureGate/rules/shop.ts");
+  assert.equal(off.after, RULE_TEXT.replace("export const rule: FeatureGateRule = {\n", "export const rule: FeatureGateRule = {\n  defaultEnabled: false,\n"));
+  const withDefault = RULE_TEXT.replace('  pathPatterns: ["/admin/shops"],\n', '  pathPatterns: ["/admin/shops"],\n  defaultEnabled: false,\n');
+  const on = plan({ tier1: true, ruleText: withDefault, value: true });
+  assert.ok(on.kind === "write" && on.after === withDefault.replace("defaultEnabled: false", "defaultEnabled: true"));
 });
 
-test("pnpm ops features set の読み取り: core のドメイン・入れ子の enabled は書かない", () => {
-  assert.deepEqual(readRuleConfigTarget('import { W_CONFIG } from "@/features/core/wallet/config";\nexport const rule = { enabled: () => W_CONFIG.enabled };\n'), { constName: "W_CONFIG", folder: "core/wallet" });
-  assert.equal(rewriteConfigEnabled("export const S_CONFIG = { enabled: true, sub: { enabled: false } };\n", "S_CONFIG", false), null);
-  assert.equal(rewriteConfigEnabled("export const OTHER = { enabled: true };\n", "S_CONFIG", false), null);
-});
-
-const OWNER_CONFIG = 'import override from "@/config/features/shop.config";\nimport { defineConfig } from "@/lib/defineConfig";\n\nconst defaults = { enabled: true };\nexport const SHOP_CONFIG = defineConfig(defaults).compose(override);\n';
-const OVERRIDE_HEAD = '// 上書き\nimport type { ShopOverride } from "@/features/shop/config";\n\n';
-
-test("pnpm ops features set の計画: 上書きを合成する持ち主は上書きの enabled を書く(目録 D19、L1.26 = いつも true|false)", () => {
-  const cfg = (f: string) => `src/features/${f}/config.ts`;
-  const plan = (override: string | null, value: boolean) =>
-    planFeatureSetFromText({
-      ruleText: RULE_WRITABLE,
-      configFile: cfg,
-      readConfig: (f) => ({ "src/features/shop/config.ts": OWNER_CONFIG, "src/config/features/shop.config.ts": override })[f] ?? null,
-      value,
-      requiredReason: null,
-    });
-  // 空の上書き → { enabled: false }。既定と同じ on でも書く
-  const empty = plan(`${OVERRIDE_HEAD}export default {} satisfies ShopOverride;\n`, false);
-  assert.ok(empty.kind === "write" && empty.configFile === "src/config/features/shop.config.ts");
-  if (empty.kind === "write") assert.equal(empty.after, `${OVERRIDE_HEAD}export default { enabled: false } satisfies ShopOverride;\n`);
-  const on = plan(`${OVERRIDE_HEAD}export default {} satisfies ShopOverride;\n`, true);
-  assert.ok(on.kind === "write" && on.changed && on.after.includes("{ enabled: true }"));
-  // 既にある enabled を書き換え、他のキー・型の行・文字列の中の括弧はそのまま
-  const existing = `${OVERRIDE_HEAD}export type Extra = { note: string };\n\nexport default {\n  limit: 5,\n  enabled: true,\n  note: "{{X}} } {",\n  sub: { enabled: true },\n} satisfies ShopOverride<Extra>;\n`;
-  const rewritten = plan(existing, false);
-  assert.ok(rewritten.kind === "write");
-  if (rewritten.kind === "write") assert.equal(rewritten.after, existing.replace("  enabled: true,\n  note", "  enabled: false,\n  note"));
-  // 複数行の上書きに enabled が無ければ先頭に足す(入れ子の enabled は数えない)
-  const multi = plan(`${OVERRIDE_HEAD}export default {\n  limit: 5,\n  sub: { enabled: true },\n} satisfies ShopOverride;\n`, false);
-  assert.ok(multi.kind === "write" && multi.after.includes("export default {\n  enabled: false,\n  limit: 5,\n  sub: { enabled: true },"));
-  // 上書きが無い・default export がオブジェクトでない → 書かない
-  const missing = plan(null, false);
-  assert.ok(missing.kind === "unwritable" && /shop\.config\.ts が無い/.test(missing.why));
-  const notObject = plan(`${OVERRIDE_HEAD}const x = {};\nexport default x;\n`, false);
-  assert.ok(notObject.kind === "unwritable" && /オブジェクトのリテラル/.test(notObject.why));
-  // 上書きを持たない持ち主は今どおり config.ts のリテラル
-  assert.equal(readOverrideFile(CONFIG), null);
-  assert.equal(readOverrideFile(OWNER_CONFIG), "src/config/features/shop.config.ts");
-  assert.equal(rewriteOverrideEnabled("export default { enabled: true, a: { enabled: false }, enabled: false };\n", true), null);
+test("pnpm ops features set の計画: 必須は off にしない(on はよい)、書けない形は理由", () => {
+  assert.deepEqual(plan({ requiredReason: "中心" }), { kind: "required", reason: "中心" });
+  assert.equal(plan({ requiredReason: "中心", value: true }).kind, "write");
+  const notLiteral = plan({ switchesText: "const x = {};\nexport default x;\n" });
+  assert.ok(notLiteral.kind === "unwritable" && /オブジェクトのリテラルでない/.test(notLiteral.why));
+  const expr = plan({ switchesText: "export default { shop: FLAG } satisfies FeatureSwitches;\n" });
+  assert.ok(expr.kind === "unwritable" && /リテラルの 1 つでない/.test(expr.why));
+  const missing = plan({ switchesText: null });
+  assert.ok(missing.kind === "unwritable" && /switches\.config\.ts が無い/.test(missing.why));
+  const noRule = plan({ tier1: true, ruleText: "export const x = 1;\n" });
+  assert.ok(noRule.kind === "unwritable");
 });
 
 test("readFeatureReport: 上流の全規則で動く(依存は依存の検査の走査と同じ物)", async () => {

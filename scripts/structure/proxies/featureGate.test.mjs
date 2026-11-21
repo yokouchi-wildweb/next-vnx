@@ -29,13 +29,15 @@ import { createRequire } from "node:module";
 import { join, relative, resolve, sep } from "node:path";
 
 import { getTableName, is } from "drizzle-orm";
-import { isPgEnum, PgTable } from "drizzle-orm/pg-core";
+import { getTableConfig, isPgEnum, PgTable } from "drizzle-orm/pg-core";
 
 import { serviceRegistry } from "../../../src/registry/serviceRegistry.ts";
 import { isGenericApiClosed } from "../../../src/lib/domain/definition/apiAccess.ts";
-import { APP_FEATURES } from "../../../src/config/app/app-features.config.ts";
 // 規則の値だけの一覧(全開スイッチを通さない。検査は env で揺れない、L2.3)
-import { alwaysOnExceptions, alwaysOnRegistries, configRules as featureGateRules, gatedSchema as applySchemaGate } from "../../../src/featureGate/node.ts";
+// 住所で覆うかを見る検査は、規則の pathPatterns に規則のドメインの導出の住所(汎用 API・cron)を足した写しで見る(withCoveredPatterns、D34 K4)
+import { alwaysOnExceptions, alwaysOnRegistries, checkAddresses, configEnabled, configRules, gatedDomains, gatedSchema as applySchemaGate, readRequired, withCoveredPatterns } from "../../../src/featureGate/node.ts";
+import { checkBaseRequires, checkForeignKeys, checkRequiredClosed, sharedDomainsOpen } from "../../../src/featureGate/checks/integrity.mjs";
+import { readDistrictMapAt } from "../../../src/lib/districtMap/node.mjs";
 import { forkAddedFiles } from "../../../src/lib/forkOwnership/check.mjs";
 import { itemsOf, planExtensions } from "../extensions/extensions.mjs";
 import { ALWAYS_ON_DIR, judgeAlwaysOnEntries, readForkAlwaysOn, staleAlwaysOnFiles } from "../../../src/featureGate/checks/alwaysOnEntries.mjs";
@@ -82,6 +84,8 @@ const toUrlSegments = (file) => {
 };
 
 // パターンがルートを覆うか(完全一致の `=` も含む)は門番と同じ src/lib/pathPattern
+
+const featureGateRules = withCoveredPatterns(configRules);
 
 // 表の実在を見る検査だけが使う(閉じるドメインは表ではなく features のフォルダから導く)
 const rulesWithTables = featureGateRules.filter((rule) => (rule.tables ?? []).length > 0);
@@ -151,11 +155,8 @@ test("現在のフラグの組み合わせでスキーマゲートが成立す�
   assert.doesNotThrow(() => applySchemaGate(schema, featureGateRules));
 });
 
-test("紹介機能はクーポン機能を前提にする（招待コードの実体はクーポン）", () => {
-  assert.ok(
-    !APP_FEATURES.marketing.referral.enabled || APP_FEATURES.marketing.coupon.enabled,
-    "marketing.referral.enabled=true のときは marketing.coupon.enabled も true にする",
-  );
+test("紹介機能はクーポン機能を前提にする（招待コードの実体はクーポン。規則の dependsOn で表す）", () => {
+  assert.ok(configRules.find((rule) => rule.name === "referral")?.dependsOn.includes("coupon"));
 });
 
 test("全機能を無効にしてもスキーマゲートが成立する（外部キーが無効な機能の外へ出ていない）", { skip: !CHECK_ALL && CHECK_ALL_ONLY }, () => {
@@ -237,18 +238,19 @@ test(
   },
 );
 
-// 汎用 API の住所(/api/<domain>)は生成器が features のフォルダの domainEntry.ts から導いて pathPatterns に足す(domainApiPaths)。
-// 設定の節の住所(/admin/settings/<key>)も節の feature から導く(settingPaths、L1.17)。cron の task の住所は task の import から導く(cronPaths、目録 D10)。
+// 汎用 API の住所(/api/<domain>)は生成器が features のフォルダの domainEntry.ts から導く(ドメインの表 domains、項目の domainApiPaths は説明用)。
+// 設定の節の住所(/admin/settings/<key>)も節の feature から導く(settingSections、L1.17)。cron の task の住所は task の import から導く(cronTasks、目録 D10)。
+// どれも規則の pathPatterns には入らない(D34 K4): 規則の pathPatterns = 手書きの住所
 // 規則に同じ住所を手書きすると重なる: 上流の規則は不可、fork の規則は表示だけ
 test(
-  "汎用 API・設定の節・cron の住所は規則に手書きしない(生成器が domainApiPaths・settingPaths・cronPaths として pathPatterns に足す)",
+  "汎用 API・設定の節・cron の住所は規則に手書きしない(生成器がドメイン・節・cron の task の表に導く)",
   { skip: forkAdded.status === "unverified" ? `fork の規則を見分けられない(${forkAdded.reason})` : false },
   () => {
     const { rules: files } = gateRuleFiles();
     const upstream = [];
-    featureGateRules.forEach((rule, i) => {
+    configRules.forEach((rule, i) => {
       const derived = [...rule.domainApiPaths, ...rule.settingPaths, ...rule.cronPaths];
-      const handWritten = rule.pathPatterns.slice(0, rule.pathPatterns.length - derived.length);
+      const handWritten = rule.pathPatterns;
       const dup = handWritten.filter((pattern) => derived.includes(pattern));
       if (dup.length === 0) return;
       const line = `${files[i].path}: ${dup.join(", ")}`;
@@ -263,7 +265,8 @@ test("上流の規則の汎用 API の住所(導出の固定。domainEntry の�
   const derived = Object.fromEntries(featureGateRules.filter((rule) => rule.domainApiPaths.length > 0).map((rule) => [rule.name, rule.domainApiPaths]));
   assert.deepEqual(derived, {
     chatRoom: ["/api/chatRoom"],
-    coupon: ["/api/coupon", "/api/couponHistory", "/api/couponAttributionReward", "/api/couponIssuerGrant"],
+    coupon: ["/api/coupon", "/api/couponHistory", "/api/couponIssuerGrant"],
+    couponAttributionReward: ["/api/couponAttributionReward"],
     deviceFingerprint: ["/api/deviceFingerprint"],
     fingerprintChallenge: ["/api/fingerprintChallenge"],
     interactionTracking: ["/api/interactionEvent"],
@@ -280,6 +283,40 @@ test("上流の規則の汎用 API の住所(導出の固定。domainEntry の�
   });
   // 上流の設定の節は feature を持たない
   assert.deepEqual(featureGateRules.filter((rule) => rule.settingPaths.length > 0).map((rule) => rule.name), []);
+});
+
+// 住所の二重書きと入れ子の依存(D25・D31・D34 K5): 読み込み後の一覧(規則の値で組む住所・導出の住所も入る)で見る。fork の規則も同じに落とす
+// (fork が上流の住所の下に足した規則は上流の機能に dependsOn が要る。例外は上流の表 src/featureGate/node/addressCheck.ts の ADDRESS_EXCEPTIONS だけ)
+test("住所: 同じ住所を 2 つの機能に書かず、親の前方一致の下の住所の機能は親に dependsOn する(手書き・汎用 API・cron・設定の節の全部)", () => {
+  assert.deepEqual(checkAddresses(configRules), []);
+});
+
+// 機能とドメインの組み合わせ(D24・D27・D34 K5・設定 D56。判定は src/featureGate/checks/integrity.mjs)
+const domainFacts = readDistrictMapAt(ROOT)
+  .districts.filter((d) => d.kind === "features")
+  .map((d) => ({ folder: d.dir.slice("src/features/".length), name: d.name, requires: d.requires, tables: d.tables }));
+const foreignKeys = Object.values(schema)
+  .filter((value) => is(value, PgTable))
+  .flatMap((table) => getTableConfig(table).foreignKeys.map((fk) => ({ from: getTableName(table), to: getTableName(fk.reference().foreignTable) })));
+/** 上流の例外: "<表>→<参照先の表>" → 理由(当たらない行は失敗) */
+const FOREIGN_KEY_EXCEPTIONS = {};
+
+test("外部キー: 機能をまたぐ外部キーはドメインの requires と機能の dependsOn の両方で覆う(参照先だけが閉じて db:push が止まる組み合わせを作らない)", () => {
+  assert.deepEqual(checkForeignKeys({ list: configRules, domains: domainFacts, foreignKeys, exceptions: FOREIGN_KEY_EXCEPTIONS }), []);
+});
+
+test("基盤の requires: どの機能にも載らないドメイン(常に開)は閉じうるドメインを requires しない", () => {
+  assert.deepEqual(checkBaseRequires({ list: configRules, domains: domainFacts }), []);
+});
+
+test("required/ の実効の閉: 必須の機能は規則の値(自分の値と依存先)で開", async () => {
+  assert.deepEqual(checkRequiredClosed({ list: configRules, required: await readRequired(ROOT), isOpen: configEnabled }), []);
+});
+
+test("共有のドメイン: 持つ機能の一部が閉で別の機能で開いたままなら知らせる(落とさない、pnpm ops features list にも出る)", () => {
+  for (const shared of sharedDomainsOpen(configRules, gatedDomains.map((d) => d.folder), configEnabled)) {
+    console.warn(`[featureGate] 共有のドメイン ${shared.folder} は ${shared.open.join("・")} で開いたまま(${shared.closed.join("・")} は閉)`);
+  }
 });
 
 // 常時実行の入口の閉じ漏れ(D17・D30・D20 K4)
@@ -319,14 +356,14 @@ test("常時実行の入口: 規則の features の機能を import するなら
       .filter(code)
       .map((f) => ({ path: rel(f), kind: "wiring" })),
   ].map((entry) => ({ ...entry, text: readFileSync(join(ROOT, entry.path), "utf8") }));
-  assert.ok(featureGateRules.some((rule) => (rule.features ?? []).length > 0), "features を持つ規則が無い(features の読み取りを確認)");
+  assert.ok(featureGateRules.some((rule) => (rule.domains ?? []).length > 0), "domains を持つ規則が無い(domains の読み取りを確認)");
   const { problems, hits } = judgeAlwaysOnEntries(entries, featureGateRules, { ...ALWAYS_ON_EXCEPTIONS, ...fork.exceptions });
   assert.deepEqual(problems, [], `常時実行の入口の閉じ漏れ:\n${problems.join("\n")}\n該当: ${hits.join(" / ")}`);
 });
 
 // 表を持たないドメイン(Firestore 版の core/chatRoom など)の規則も、表のある規則と同じに見る(fixture。閉じるドメインは features のフォルダ)
 test("fixture: 表 0 のドメインの規則も、ルート・汎用 CRUD・常時実行の入口の検査に掛かる。features の無い規則は対象外", () => {
-  const chat = { name: "chatRoom", features: ["core/chatRoom"], tables: [], pathPatterns: ["/chat", "/api/chatRoom", "/api/cron/chat-sweep"] };
+  const chat = { name: "chatRoom", domains: ["core/chatRoom"], tables: [], pathPatterns: ["/chat", "/api/chatRoom", "/api/cron/chat-sweep"] };
   const plain = { name: "plain", pathPatterns: ["/plain"] };
   const IMPORT_CHAT = 'import { useChat } from "@/features/chatRoom/hooks/useChat";\nexport const x = useChat;\n';
   const routeFiles = [
