@@ -16,7 +16,6 @@
 - src/components/Admin/SortSelect — 管理の一覧の並べ替えの選択欄
 - src/components/Animation/CountUp — 数値を数え上げて出す演出
 - src/components/Animation/PageTransition — ページの深さに応じた切り替えの演出
-- src/components/AppStatusGuard — メンテナンス・デプロイを検知してリダイレクト / リロードするガード
 - src/components/Badge/BookmarkTagBadge — 付箋の形のバッジ
 - src/components/Badge/SoftBadge — 淡い塗りのバッジ
 - src/components/Badge/SolidBadge — 濃い塗りのバッジ
@@ -28,7 +27,6 @@
 - src/components/Button/RoundedButton — 選択状態で配色が変わる丸いボタン
 - src/components/Button/TabletButton — タブレット向けの大きなボタン
 - src/components/Button/variants — ボタンの形と大きさの表(buttonVariants・tabletButtonVariants)
-- src/components/Functional/DarkModeSwitch — ライト / ダークの切り替えボタン
 - src/components/Icons/createImageIcon — 画像ファイルから Lucide 互換のアイコンを作る
 - src/components/Icons/createSvgIcon — SVG の子要素から Lucide 互換のアイコンを作る
 - src/components/Icons/definitions — プロジェクト固有アイコンの定義
