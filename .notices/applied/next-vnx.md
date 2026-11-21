@@ -438,3 +438,4 @@
 - id:20261110-170633-browser-check-sheets | date:2026-11-21T08:25:19Z | commit:10cfd4a88 | upstream:ec1cfb3bd013ceb0641669d4864d0d57a6fde2c5 | notes:-; waived: workflow/notices (D22)
 - id:20261110-171921-gate-open-baseline | date:2026-11-21T08:25:20Z | commit:37b93e620 | upstream:60df8998fa9a9a57170c99bb38aed2c63f1983a6 | notes:-; waived: workflow/notices (D22)
 - id:20261110-171242-avatar-change-hook | date:2026-11-21T08:25:22Z | commit:96f26e83f | upstream:aac23a30367f3e056373af23555ef59a6abacddc | notes:-; waived: workflow/notices (D22)
+- id:20261110-173039-tier1-close-addons | date:2026-11-21T08:28:27Z | commit:b94fe2092 | upstream:58581a904e8bf6677f70380eaa667a72282057f7 | notes:CONFLICT with junction on the single export line of switches.config.ts (junction = { sampleDomain: false }): resolve by taking this branch's line, it is a superset (sampleDomain: false kept). Closing features the VN fork does not use is a separate later decision (notice step 3)
