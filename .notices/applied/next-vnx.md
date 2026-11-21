@@ -510,3 +510,4 @@
 - id:20261115-122000-audit-action-lint-injected | date:2026-11-21T10:01:28Z | commit:c362dcebc | upstream:e039c242a2305daa0fb253cdde97b66dcc4b7186 | notes:-
 - id:20261115-120500-raw-sql-date-lint | date:2026-11-21T10:01:32Z | commit:f64d38a92 | upstream:09cb9750956f4a586d2524702986acc7cafd8044 | notes:-
 - id:20261115-115409-admin-dashboard-receptacle | date:2026-11-21T10:01:32Z | commit:c19aa6e0d | upstream:2035cc3518f8485da3aed3a58bd40cd00255056d | notes:-
+- id:20261115-120151-messaging-group-target | date:2026-11-21T10:01:35Z | commit:172f2e3f9 | upstream:a146423c18b190c61536127cb5627fe6d42de8be | notes:dev DB (read-only inspect) has message_dispatches.audience today (D14: dev and prod share one DB) -> the rename must run before the push or drizzle-kit drops the column; not run here (DB steps after departure)
