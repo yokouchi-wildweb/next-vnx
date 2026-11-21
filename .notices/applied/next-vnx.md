@@ -306,3 +306,4 @@
 - id:20261105-191948-gate-features-tableless-domains | date:2026-11-21T05:21:44Z | commit:f1db49634 | upstream:9a85d50242c66b23f8d0815a5cd8b9445d67ebc6 | notes:-
 - id:20261105-194544-config-requires | date:2026-11-21T05:21:45Z | commit:03c10fd3f | upstream:00cc5e3f02531d95a92b102cfae358064513ffd7 | notes:all new rules enabled: () => true, no behavior change
 - id:20261106-003534-room-socket-token-expiry | date:2026-11-21T05:21:45Z | commit:19574cfee | upstream:58240d120dc59835f4c30ae5b2568478daf7c121 | notes:-
+- id:20261106-011616-create-from-provider | date:2026-11-21T05:21:46Z | commit:f23eef197 | upstream:f48d81e34ef0cdb546d25c71848b3fa742bd6f51 | notes:-
