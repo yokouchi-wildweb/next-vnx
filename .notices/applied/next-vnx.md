@@ -300,3 +300,5 @@
 - id:20261105-183808-pick-check-stacks-clean-fixes | date:2026-11-21T05:21:42Z | commit:ad487cb5e | upstream:10531c8a532bfbaf158183f5f89ddec2425dea28 | notes:shortcuts.md has no fork entries below the marker
 - id:20261105-183809-checkpoint-range-check | date:2026-11-21T05:21:42Z | commit:dbcf79942 | upstream:e699de269c82a070b145461ae3ee6bf1fd3556e7 | notes:-
 - id:20261105-183810-notice-admin-wide-rule | date:2026-11-21T05:21:42Z | commit:5d6107b53 | upstream:b46089d2ea81fab17b3c2b3c23671349b3aea4a4 | notes:-
+- id:20261105-183811-flux-side-commit-segment | date:2026-11-21T05:21:43Z | commit:beb44c412 | upstream:a8f57006dd94ba74c0985b4b34bfaac7b25b57e5 | notes:-
+- id:20261105-183459-coin-issuance-breakdown | date:2026-11-21T05:21:43Z | commit:bb036830a | upstream:3b97da577ffedf40886ed45747f54c126d148777 | notes:-
