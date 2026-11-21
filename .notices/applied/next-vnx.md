@@ -351,3 +351,4 @@
 - id:20261108-182611-district-map-test-closed-libs | date:2026-11-21T06:10:00Z | commit:8ee495b49 | upstream:c92dd684ea1835f312051ead1ffbafcf2d46c7c5 | notes:-; waived: workflow/notices (D22)
 - id:20261108-184447-peer | date:2026-11-21T06:11:26Z | commit:5124ed14a | upstream:75dd03a4b5d3df709ce8178963799c3dbc49ffd2 | notes:sessions get new peer hooks + 5 pre-approved pnpm workflow peer commands after merge (folder-trust dialog lists them once)
 - id:20261108-190036-lib-close-drizzle | date:2026-11-21T06:11:27Z | commit:793a51b30 | upstream:3431fa1dc960224044435f3b310fdd73cac5dafd | notes:-
+- id:20261108-190010-lib-close-wave1-declare-only | date:2026-11-21T06:11:28Z | commit:27462bc1c | upstream:d81eb73717664260b1c170be83742f7d2b7ac84e | notes:-
