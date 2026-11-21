@@ -21,6 +21,10 @@ import {
   InfiniteTableFooter,
 } from "../shared";
 import { cn } from "@/lib/cn";
+import { Block } from "@/components/Layout/Block";
+import { Button } from "@/components/Form/Button";
+import { InBlock } from "@/components/Layout/InBlock";
+import { Span } from "@/components/TextBlocks/Span";
 import type {
   TableColumnAlignment,
   TableStylingProps,
@@ -147,7 +151,7 @@ export default function DataTable<T>({
       return content;
     }
     return (
-      <span className="text-muted-foreground text-xs font-medium">{resolvedFallback}</span>
+      <Span inline tone="muted" className="text-xs font-medium">{resolvedFallback}</Span>
     );
   };
 
@@ -164,7 +168,7 @@ export default function DataTable<T>({
   const fullWidthColSpan = columns.length + (reorder.enabled ? 1 : 0);
 
   return (
-    <div
+    <Block
       className={cn(isPrint ? "w-full" : "w-full max-w-full overflow-x-auto overflow-y-auto", className)}
       style={isPrint ? undefined : { maxHeight: resolvedMaxHeight }}
       ref={isPrint ? undefined : scrollContainerRef}
@@ -230,17 +234,21 @@ export default function DataTable<T>({
                       if (col.cellAction!.popover) {
                         const fullWidth = col.cellAction!.fullWidth ?? false;
                         const triggerButton = (
-                          <button
+                          <Button
                             type="button"
-                            data-slot="cell-click-overlay"
+                            variant="none"
+                            size="none"
+                            iconSizing="none"
+                            slot="cell-click-overlay"
+                            propagateClick
                             onClick={(e) => e.stopPropagation()}
                             className={getCellClickOverlayClassName(fullWidth)}
                             aria-label="詳細を表示"
                           >
-                            <span data-slot="cell-click-indicator" className="pointer-events-none">
+                            <InBlock data-slot="cell-click-indicator" className="pointer-events-none">
                               {indicator}
-                            </span>
-                          </button>
+                            </InBlock>
+                          </Button>
                         );
 
                         return col.cellAction!.popover(item, triggerButton);
@@ -266,9 +274,9 @@ export default function DataTable<T>({
       </TableReorderProvider>
       {infiniteFooter ? <InfiniteTableFooter {...infiniteFooter} /> : null}
       {bottomSentinelRef ? (
-        <div ref={bottomSentinelRef} aria-hidden="true" className="h-px w-full" />
+        <Block ref={bottomSentinelRef} aria-hidden="true" className="h-px w-full" />
       ) : null}
-    </div>
+    </Block>
   );
 }
 

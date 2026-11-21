@@ -1,11 +1,14 @@
 ---
 paths:
   - ".claude/skills/**"
+  - ".claude/agents/**"
+  - ".claude/scripts/**"
 ---
-# SKILLS (agent skills)
-> part of the CLAUDE.md contract (see CORE_RULES): upstream-owned, never edit downstream (gap → /order <upstream>) | FORMAT_RULE applies to skill files too | this file holds only what differs for skills
+# skills
+> **ROLE**: loaded when writing .claude/skills/** | holds the skill format
+> Tier1-owned: forks never edit (gap → /order <direct parent>) | FORMAT_RULE applies to skill files too | this file holds only what differs for skills
 
-scope: .claude/skills/\<name\>/SKILL.md + attached instruction .md beside it | out: scripts (*.mjs) and their output text, agents/*.yaml, README.md (a doc, behavior.md language)
+scope: .claude/skills/\<name\>/SKILL.md + attached instruction .md beside it | out: a skill's scripts (*.mjs) and their output text, its agents/*.yaml, README.md (a doc, behavior.md language) | also loads for .claude/agents/** and .claude/scripts/**: the same nature below applies, FRONTMATTER and CHECK are for skills only
 nature: skill files are agent context, not docs → English, compressed, the same form as CLAUDE.md (behavior.md language_for_comments_and_docs does not apply) | applies to every skill, disable-model-invocation ones included
 environment: context files (CLAUDE.md, rules, hook text) never branch on the environment | a skill that needs one states it in its description `requires:` (below)
 
@@ -33,3 +36,4 @@ human_templates: Japanese only inside fenced blocks (as human_text)
 test: pnpm check skills (gate ship) | upstream skill breaks the form → error | fork-added skill → warning | base unreadable in a fork → exit 2 (unverified, never a pass) | ref: scripts/workflow/skills/README.md
 pending: scripts/workflow/skills/pending.txt = skills not yet rewritten (reported as pending, not failed) | a rewrite removes its line | upstream-owned, empties over time
 mechanical_proxy: English = no CJK outside fenced blocks and inline code
+codex: the source of skills is .claude/skills/; .agents/skills is a symlink to it, never a copy | never change a SKILL.md or its frontmatter for Codex | a skill with Claude-only operations or invocation limits → check how Codex treats it (.codex/README.md)

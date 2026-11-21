@@ -11,6 +11,7 @@ import fieldTypeGuardPlugin from "./eslint-rules/field-type-guard.mjs";
 import intersectionObserverPlugin from "./eslint-rules/intersection-observer.mjs";
 import appEnvPlugin from "./eslint-rules/app-env.mjs";
 import assetPathsPlugin from "./eslint-rules/asset-paths.mjs";
+import rawElementsPlugin from "./eslint-rules/raw-elements.mjs";
 import configOverridesPlugin from "./eslint-rules/config-overrides.mjs";
 import hiddenColumnsPlugin, { collectHiddenColumns } from "./eslint-rules/hidden-columns.mjs";
 import pageAuthzPlugin from "./eslint-rules/page-authz.mjs";
@@ -233,7 +234,7 @@ const config = [
   // - axios-in-client-layer: axios は src/lib/** と **/services/client/** だけ。上流 error / fork warn(テストは対象外)
   // - asset-paths/no-literal-asset-path: 資産のパスは src/utils/assets.ts の関数で組む。上流 error / fork warn(組み立て役とテストは対象外)
   // - mail-send-via-messaging: lib/mail の send は messaging の送り口だけ。全 Tier error(必須の規則の一覧)
-  // - no-shadcn-direct: _shadcn はラッパーの置き場(src/components/**・src/lib/tableSuite/**)だけ。全 Tier error(必須の規則の一覧。
+  // - no-shadcn-direct: _shadcn を読めるのは src/components/** と src/lib/**(どの lib でも、D221)だけ。全 Tier error(必須の規則の一覧。
   //   旧 no-restricted-imports の patterns は fork の同じ規則の設定で置き換わって消えるので、専用の規則にした)
   {
     files: ["src/**/*.{ts,tsx}"],
@@ -249,6 +250,17 @@ const config = [
     plugins: { "asset-paths": assetPathsPlugin },
     rules: {
       "asset-paths/no-literal-asset-path": libOwnership.isRoot ? "error" : "warn",
+    },
+  },
+  // 生の要素(当議会 D182・D208。詳細: eslint-rules/raw-elements.mjs): 包みの部品がある HTML の要素を生で書かない。
+  // 上流リポ(目録の先頭の節)だけ error、fork は off(fork の既存の生の要素は直させない)。必須の規則の一覧には載せない(Tier で強さが変わる)。
+  // 対象外: 包みそのもの src/components/** とテスト。包みで同じ形にできない 1 か所だけの物は理由つきの行ごとの eslint-disable(toast = D208)
+  {
+    files: ["src/**/*.tsx"],
+    ignores: ["src/components/**", "src/**/*.test.tsx", "src/**/__tests__/**"],
+    plugins: { "raw-elements": rawElementsPlugin },
+    rules: {
+      "raw-elements/no-raw-element": libOwnership.isRoot ? "error" : "off",
     },
   },
   {
@@ -378,7 +390,7 @@ const config = [
   },
   // 生の sql`` に JS の Date を埋め込まない(CLAUDE.md CRUD_SERVICE raw_sql。Postgres が読めずクエリの時に落ちる)。
   // .toISOString() で渡すか Drizzle の演算子を使う。クエリが落ちるのを止める守りなので upstream・下流とも error(fork 分岐なし)。
-  // 詳細: eslint-rules/raw-sql-date.mjs, src/lib/crud/README.md「落とし穴」
+  // 詳細: eslint-rules/raw-sql-date.mjs, src/lib/crud/drizzle/query/README.md「落とし穴」
   {
     files: ["src/**/*.{ts,tsx,mts,mjs}", "scripts/**/*.{ts,mts,mjs}"],
     plugins: { "raw-sql-date": rawSqlDatePlugin },
