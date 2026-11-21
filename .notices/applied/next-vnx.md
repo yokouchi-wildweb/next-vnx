@@ -436,3 +436,4 @@
 - id:20261110-164556-demo-code-move | date:2026-11-21T08:18:45Z | commit:1610150ff | upstream:f855d468c064a194d68eb20f0e0eee5b6e2e9e86 | notes:intake merge clean; no onDemoUserCreated* left under auth; generate extensions / routes / district-map no diff; waived: workflow/notices (D22)
 - id:20261110-165959-account-lifecycle-domain | date:2026-11-21T08:21:58Z | commit:3bc20e1c7 | upstream:2fd70424fe77b5cf9e16ecd58084ff476a1bf59f | notes:intake merge clean; generate routes / district-map no diff; waived: workflow/notices (D22)
 - id:20261110-170633-browser-check-sheets | date:2026-11-21T08:25:19Z | commit:10cfd4a88 | upstream:ec1cfb3bd013ceb0641669d4864d0d57a6fde2c5 | notes:-
+- id:20261110-171921-gate-open-baseline | date:2026-11-21T08:25:20Z | commit:37b93e620 | upstream:60df8998fa9a9a57170c99bb38aed2c63f1983a6 | notes:-
