@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "@/styles/global.css";
 import { Suspense } from "react";
 
-import { fontsConfig } from "@/lib/fonts/config.ui";
+import { fontsConfig } from "@/lib/fonts";
 import { buildSiteThemeBootstrapScript, siteThemeConfig, SiteThemeSync } from "@/lib/siteTheme";
 import { GlobalScreenLoader } from "@/lib/globalLoader";
 import { GlobalToast, RedirectToastProvider } from "@/lib/toast";

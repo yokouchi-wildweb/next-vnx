@@ -5,11 +5,23 @@
       "@/components/*": [
         "../../components/*"
       ],
+      "@/lib/analyticsConsent": [
+        "../analyticsConsent"
+      ],
+      "@/lib/analyticsConsent/*": [
+        "../analyticsConsent/*"
+      ],
       "@/lib/appEnv": [
         "../appEnv"
       ],
       "@/lib/appEnv/*": [
         "../appEnv/*"
+      ],
+      "@/lib/audit": [
+        "../audit"
+      ],
+      "@/lib/audit/*": [
+        "../audit/*"
       ],
       "@/lib/cn": [
         "../cn"
@@ -23,6 +35,12 @@
       "@/lib/crud/*": [
         "../crud/*"
       ],
+      "@/lib/date": [
+        "../date"
+      ],
+      "@/lib/date/*": [
+        "../date/*"
+      ],
       "@/lib/defineConfig": [
         "../defineConfig"
       ],
@@ -35,11 +53,29 @@
       "@/lib/domain/*": [
         "../domain/*"
       ],
+      "@/lib/domainAccess": [
+        "../domainAccess"
+      ],
+      "@/lib/domainAccess/*": [
+        "../domainAccess/*"
+      ],
+      "@/lib/drizzle": [
+        "../drizzle"
+      ],
+      "@/lib/drizzle/*": [
+        "../drizzle/*"
+      ],
       "@/lib/errors": [
         "../errors"
       ],
       "@/lib/errors/*": [
         "../errors/*"
+      ],
+      "@/lib/firebase": [
+        "../firebase"
+      ],
+      "@/lib/firebase/*": [
+        "../firebase/*"
       ],
       "@/lib/frameDims": [
         "../frameDims"
@@ -53,6 +89,12 @@
       "@/lib/gradient/*": [
         "../gradient/*"
       ],
+      "@/lib/httpDefaults": [
+        "../httpDefaults"
+      ],
+      "@/lib/httpDefaults/*": [
+        "../httpDefaults/*"
+      ],
       "@/lib/isClient": [
         "../isClient"
       ],
@@ -65,11 +107,29 @@
       "@/lib/mediaInputSuite/*": [
         "../mediaInputSuite/*"
       ],
+      "@/lib/requestMemo": [
+        "../requestMemo"
+      ],
+      "@/lib/requestMemo/*": [
+        "../requestMemo/*"
+      ],
+      "@/lib/sortableList": [
+        "../sortableList"
+      ],
+      "@/lib/sortableList/*": [
+        "../sortableList/*"
+      ],
       "@/lib/spacing": [
         "../spacing"
       ],
       "@/lib/spacing/*": [
         "../spacing/*"
+      ],
+      "@/lib/storage": [
+        "../storage"
+      ],
+      "@/lib/storage/*": [
+        "../storage/*"
       ],
       "@/lib/stringCase": [
         "../stringCase"
@@ -77,11 +137,23 @@
       "@/lib/stringCase/*": [
         "../stringCase/*"
       ],
+      "@/lib/tableSuite": [
+        "../tableSuite"
+      ],
+      "@/lib/tableSuite/*": [
+        "../tableSuite/*"
+      ],
       "@/lib/toast": [
         "../toast"
       ],
       "@/lib/toast/*": [
         "../toast/*"
+      ],
+      "@/lib/unsavedGuard": [
+        "../unsavedGuard"
+      ],
+      "@/lib/unsavedGuard/*": [
+        "../unsavedGuard/*"
       ],
       "@/lib/variantOverrides": [
         "../variantOverrides"

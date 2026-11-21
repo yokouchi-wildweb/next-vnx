@@ -16,18 +16,14 @@ import {
 } from "@/components/Overlays/Popover";
 import { useToast } from "@/lib/toast";
 import { err } from "@/lib/errors";
-import type { DomainDisplay } from "@/lib/domain/types/display";
-import { getBelongsToRelationsOf } from "@/lib/domain/relations/getBelongsToRelations";
+import type { DomainDisplay } from "@/lib/domain";
+import { getBelongsToRelationsOf } from "@/lib/domain";
 import { toCamelCase } from "@/lib/stringCase/index.mjs";
-import { createApiClient } from "@/lib/crud/client";
-import { useUpdateDomain } from "@/lib/crud/hooks";
+import { createApiClient } from "../../client";
+import type { RelationData } from "./relationData";
+import { useUpdateDomain } from "../../hooks";
 
 /** リレーション先データの型 */
-type RelationData = {
-  id: string;
-  name: string;
-};
-
 export type BelongsToFieldButtonProps = ButtonStyleProps & {
   /** ドメインの表示用の写し（<domain>/entities/display.ts の domainDisplay） */
   domain: DomainDisplay;

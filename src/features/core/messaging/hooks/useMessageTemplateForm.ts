@@ -19,7 +19,7 @@ import { useCallback, useMemo, useState } from "react";
 import { useWatch } from "react-hook-form";
 import { useSWRConfig } from "swr";
 
-import { useDomainMutation } from "@/lib/crud/hooks";
+import { useDomainMutation } from "@/lib/crud";
 import { err } from "@/lib/errors";
 import {
   checkEmbeddedCatalog,
@@ -31,7 +31,7 @@ import {
   type MessageEmbeddedType,
   type MessageLayout,
 } from "@/lib/messaging";
-import { listVariables } from "@/lib/structuredDocument";
+import { listVariables } from "@/lib/templateVariables";
 import { useToast } from "@/lib/toast";
 import { useUnsavedGuard } from "@/lib/unsavedGuard";
 

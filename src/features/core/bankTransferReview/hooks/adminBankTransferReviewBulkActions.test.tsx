@@ -19,17 +19,17 @@ mock.module("@/features/core/messaging/components/MessageSendModal", {
 });
 
 let adminBulkActions: typeof import("../extensions/adminBulkActions").adminBulkActions;
-let selectBulkActions: typeof import("@/lib/tableSuite/BulkActions/selectBulkActions").selectBulkActions;
+let selectBulkActions: typeof import("@/lib/tableSuite").selectBulkActions;
 let renderToStaticMarkup: typeof import("react-dom/server").renderToStaticMarkup;
 before(async () => {
   ({ adminBulkActions } = await import("../extensions/adminBulkActions"));
-  ({ selectBulkActions } = await import("@/lib/tableSuite/BulkActions/selectBulkActions"));
+  ({ selectBulkActions } = await import("@/lib/tableSuite"));
   ({ renderToStaticMarkup } = await import("react-dom/server"));
 });
 
 test("受け口: 上流の既定の項目 sendEmail がある(order 100)。上流の項目が sendEmail だけなのは Tier1 で確かめる", async () => {
   assert.equal(adminBulkActions.sendEmail.order, 100);
-  const { readForkIdentity } = await import("@/lib/forkOwnership/forkIds.mjs");
+  const { readForkIdentity } = await import("@/lib/forkOwnership/node.mjs");
   const { join } = await import("node:path");
   // fork は受け口に自分の項目を足せる(notice admin-screen-hooks の手順 3)ので、一覧が sendEmail だけなのは Tier1 だけの前提
   if (readForkIdentity(join(__dirname, "../../../../..")).isTier1) {

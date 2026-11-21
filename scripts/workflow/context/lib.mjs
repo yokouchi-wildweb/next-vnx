@@ -10,7 +10,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { ordersRoot } from "../../../.claude/skills/order/mailbox.mjs";
-import { whoOwns } from "../../../src/lib/forkOwnership/who.mjs";
+import { whoOwns } from "../../../src/lib/forkOwnership/node.mjs";
 import { DANGER_KINDS, HOOK_KINDS, KINDS } from "../devcheck/lib.kinds.mjs";
 import { checkRefs, claudeConfigDir, git, lineText, listShort, mainCheckout, repoTop, sameText, splitFrontmatter } from "./lib.lines.mjs";
 

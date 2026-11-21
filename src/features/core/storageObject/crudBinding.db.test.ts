@@ -44,7 +44,7 @@ describe("storage オプション（実 DB の TX）", { skip }, () => {
   // 遅延 import（DATABASE_URL を読んでから @/lib/drizzle を初期化する）
   let db: typeof import("@/lib/drizzle").db;
   let ledger: typeof import("./services/server/ledger/drizzleLedger").drizzleLedger;
-  let fake: import("@/lib/storage/server/fake").FakeStoragePort;
+  let fake: import("@/lib/storage/server").FakeStoragePort;
   let storageService: import("./services/server/storageObjectService").StorageObjectService;
   let hard: any;
   let soft: any;
@@ -54,10 +54,10 @@ describe("storage オプション（実 DB の TX）", { skip }, () => {
   before(async () => {
     ({ db } = await import("@/lib/drizzle"));
     ({ drizzleLedger: ledger } = await import("./services/server/ledger/drizzleLedger"));
-    const { createFakeStoragePort, passThroughImageStrip } = await import("@/lib/storage/server/fake");
+    const { createFakeStoragePort, passThroughImageStrip } = await import("@/lib/storage/server");
     const { createStorageObjectService } = await import("./services/server/storageObjectService");
     const { storageBindingFor } = await import("./services/server/crudBinding");
-    const { createCrudService } = await import("@/lib/crud/drizzle");
+    const { createCrudService } = await import("@/lib/crud/server");
     const { runWithAuditContext } = await import("@/lib/audit");
     const { uuidv7 } = await import("uuidv7");
 
@@ -194,7 +194,7 @@ describe("storage オプション（実 DB の TX）", { skip }, () => {
       const row = fake.objects;
       return [...row.keys()].find((key) => key.endsWith(ref.split("/").at(-1)!));
     };
-    await soft.remove(item.id);
+    await soft.delete(item.id);
     assert.equal((await ledgerRow(ref))?.recordId, item.id);
     assert.ok(objectKey(), "論理削除では実物を残す");
     await soft.restore(item.id);

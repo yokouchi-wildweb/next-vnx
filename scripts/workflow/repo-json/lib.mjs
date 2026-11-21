@@ -23,7 +23,7 @@ import {
   parseForkIdDeclaration,
   parseRepoIdentity,
   parseRepoJson,
-} from "../../../src/lib/forkOwnership/forkIds.mjs";
+} from "../../../src/lib/forkOwnership/node.mjs";
 
 export class RepoJsonError extends Error {
   /** @param {string} message */

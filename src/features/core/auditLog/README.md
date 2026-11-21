@@ -72,14 +72,14 @@ export const baseOptions = {
     strict: true,                               // 既定。false で bestEffort (dead-letter 退避)
     recorder: auditLogger,
   },
-} satisfies DrizzleCrudServiceOptions<...>;
+} satisfies CrudServiceOptions<...>;
 ```
 
 | 操作 | action |
 |---|---|
 | create | `<prefix>.created` |
 | update | `<prefix>.updated`（`recordDiff`、差分なしはスキップ） |
-| remove / hardDelete | `<prefix>.deleted` / `<prefix>.hard_deleted` |
+| delete / hardDelete | `<prefix>.deleted` / `<prefix>.hard_deleted` |
 | restore | `<prefix>.restored` |
 | upsert | `<prefix>.upserted` |
 | bulk 系 | `<prefix>.bulk_deleted` / `bulk_hard_deleted` / `bulk_updated` / `bulk_upserted`（aggregate 時） |

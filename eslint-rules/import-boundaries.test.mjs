@@ -27,7 +27,7 @@ import plugin, {
   valueSpecifiersOfText,
 } from "./import-boundaries.mjs";
 import { resolveImport } from "./resolve-import.mjs";
-import { readForkIdentity } from "../src/lib/forkOwnership/forkIds.mjs";
+import { readForkIdentity } from "../src/lib/forkOwnership/node.mjs";
 
 const tsParser = createRequire(import.meta.resolve("eslint-config-next"))("@typescript-eslint/parser");
 const repoRoot = path.resolve(import.meta.dirname, "..");
@@ -647,11 +647,11 @@ test("rule shelf-purity: 棚の値の import の禁止(場所・フォームと�
     valid: [
       { code: `import { cn } from "@/lib/cn";`, filename: part },
       { code: `import { Block } from "@/components/Layout/Block";`, filename: part },
-      { code: `import { type SearchParams } from "@/lib/crud/types";`, filename: part },
+      { code: `import { type SearchParams } from "@/lib/crud";`, filename: part },
       { code: `import type { UseFormReturn } from "react-hook-form";`, filename: part },
       { code: `import type { DomainDisplay } from "@/lib/domain";`, filename: part },
       { code: `import type { User } from "@/features/user/entities";`, filename: part },
-      { code: `import { trackPageView } from "@/lib/firebase/client/analytics";`, filename: at("src/app/_mounts/FirebaseAnalytics.tsx") },
+      { code: `import { trackPageView } from "@/lib/firebase/client";`, filename: at("src/app/_mounts/FirebaseAnalytics.tsx") },
       { code: `const r = await fetch("/x");`, filename: at("src/lib/x/thing.ts") },
       { code: `const r = await client.fetch("/x");`, filename: part },
     ],
@@ -665,8 +665,8 @@ test("rule shelf-purity: 棚の値の import の禁止(場所・フォームと�
       { code: `import axios from "axios";`, filename: part, errors: err("package", "axios") },
       { code: `import { getAuth } from "firebase/auth";`, filename: part, errors: err("package", "firebase/auth") },
       { code: `import { extractFields } from "@/lib/domain";`, filename: part, errors: err("lib", "@/lib/domain") },
-      { code: `import { createCrudService } from "@/lib/crud";`, filename: part, errors: err("lib", "@/lib/crud") },
-      { code: `import { trackPageView } from "@/lib/firebase/client/analytics";`, filename: part, errors: err("lib", "@/lib/firebase/client/analytics") },
+      { code: `import { createApiClient } from "@/lib/crud";`, filename: part, errors: err("lib", "@/lib/crud") },
+      { code: `import { trackPageView } from "@/lib/firebase/client";`, filename: part, errors: err("lib", "@/lib/firebase/client") },
       { code: `import { db } from "@/lib/drizzle";`, filename: part, errors: err("lib", "@/lib/drizzle") },
       { code: `import { DataTable } from "@/lib/tableSuite";`, filename: part, errors: err("cycle", "@/lib/tableSuite") },
       { code: `const m = import("@/lib/formSuite");`, filename: part, errors: err("cycle", "@/lib/formSuite") },
@@ -698,7 +698,7 @@ test("libsReachingShelf: 棚を値で読む lib と、値で読む lib を通し
 });
 
 test("config: shelf-purity は src/components(テストを除く)で error、棚の外と棚のテストは対象外", async () => {
-  const RAW = `import { trackPageView } from "@/lib/firebase/client/analytics";\nexport const x = trackPageView;\n`;
+  const RAW = `import { trackPageView } from "@/lib/firebase/client";\nexport const x = trackPageView;\n`;
   assert.deepEqual(await lintAt("src/components/Functional/X.tsx", RAW), ["import-boundaries/shelf-purity:2"]);
   assert.deepEqual(await lintAt("src/components/Functional/X.test.tsx", RAW), []);
   assert.deepEqual(await lintAt("src/app/_mounts/X.tsx", RAW), []);

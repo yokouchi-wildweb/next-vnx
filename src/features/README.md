@@ -661,14 +661,14 @@ core ドメイン (`src/features/core/<domain>/domain.json`) も pnpm generate d
 
 #### Operation（operations のキー）
 
-`list` `get` `search` `count` `create` `update` `remove` `upsert` `duplicate` `restore` `hardDelete` `reorder` `searchForSorting` `bulkUpsert` `bulkUpdate` `bulkUpdateByIds` `bulkAddRelation` `bulkRemoveRelation` `bulkDeleteByIds` `bulkDeleteByQuery` `replaceByQuery`
+`list` `get` `search` `count` `create` `update` `delete` `upsert` `duplicate` `restore` `hardDelete` `reorder` `searchForSorting` `bulkUpsert` `bulkUpdate` `bulkUpdateByIds` `bulkAddRelation` `bulkRemoveRelation` `bulkDeleteByIds` `bulkDeleteByQuery` `replaceByQuery`
 
 管理データ操作（汎用ルートではなく管理画面の専用ルートが評価する。未指定 = `"none"`）: `truncateAll` `export` `import`。domain.json では書かない（pnpm generate domain が `useImportExport` から domainEntry.ts に書く）
 
 #### フォールバック（fail-closed）
 
 - domainEntry.ts の `access` は型必須のため、登録時に宣言を省略できない（書き忘れはコンパイルエラー）
-- `read` / `write` / `operations` が当該操作をカバーしない（部分宣言・空 `{}`）場合、既定（`src/lib/domain/accessPresets.ts` の `DEFAULT_ACCESS_RULE`、admin カテゴリのみ。上書きできる設定ではない）が適用される
+- `read` / `write` / `operations` が当該操作をカバーしない（部分宣言・空 `{}`）場合、既定（`src/lib/domainAccess/accessPresets.ts` の `DEFAULT_ACCESS_RULE`、admin カテゴリのみ。上書きできる設定ではない）が適用される
 - **書き忘れても安全側（admin-only）に倒れる**
 
 #### 例

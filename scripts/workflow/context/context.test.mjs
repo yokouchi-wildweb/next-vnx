@@ -5,7 +5,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 
-import { closeTmp, commitAll, git, makeFork, openTmp, tmpRoot, write } from "../../../src/lib/forkOwnership/testRepos.mjs";
+import { closeTmp, commitAll, git, makeFork, openTmp, tmpRoot, write } from "../../../src/lib/forkOwnership/node.mjs";
 import { collectFacts, contentLines, formatLine, keyOf, parseArgs, wordsOf } from "./lib.mjs";
 import { checkRefs, pathRefs } from "./lib.lines.mjs";
 

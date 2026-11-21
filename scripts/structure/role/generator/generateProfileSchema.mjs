@@ -5,14 +5,7 @@ import fs from "fs";
 import path, { dirname } from "path";
 import { fileURLToPath } from "url";
 import { toCamelCase, toPascalCase } from "../../../../src/lib/stringCase/index.mjs";
-import {
-  isArrayFieldType,
-  isEmailFieldType,
-  isEnumFieldType,
-  isTextFieldType,
-  isTimestampFieldType,
-  zodType,
-} from "../../../../src/lib/domain/fields/fieldTypes.mjs";
+import { isArrayFieldType, isEmailFieldType, isEnumFieldType, isTextFieldType, isTimestampFieldType, zodType } from "../../../../src/lib/domain/node.mjs";
 import { profileFileHeader } from "./header.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -120,7 +113,7 @@ export function generateProfileSchema(roleConfig, profileConfig) {
     importStatements.push(`import { emptyToNull } from "@/utils/string";`);
   }
   if (usesNullableDatetime) {
-    importStatements.push(`import { nullableDatetime } from "@/lib/crud/utils";`);
+    importStatements.push(`import { nullableDatetime } from "@/lib/domain";`);
   }
   importStatements.push(`import { z } from "zod";`);
 

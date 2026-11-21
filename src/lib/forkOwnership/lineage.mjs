@@ -16,20 +16,29 @@ const SECTION_END = /^<!-- end (\S+) -->\s*$/;
 const KEY_LINE = /^- ([A-Za-z0-9_-]+):(?:\s|$)/;
 
 /**
+ * @typedef {{ key: string, line: number, text: string }} LineageKey 節の鍵の行
+ * @typedef {{ name: string, line: number, closed: boolean, keys: LineageKey[] }} LineageSection
+ */
+
+/**
  * lineage.md を読む
  * @param {string} text
  * @returns {{
  *   frontmatter: boolean,
  *   preambleEnds: number[],
- *   sections: { name: string, line: number, closed: boolean, keys: { key: string, line: number, text: string }[] }[],
+ *   sections: LineageSection[],
  *   stray: number[],
  * }} stray = 節の外(区切り行の後)の空でない行の行番号
  */
 export function parseLineage(text) {
   const lines = text.split("\n");
+  /** @type {number[]} */
   const preambleEnds = [];
+  /** @type {LineageSection[]} */
   const sections = [];
+  /** @type {number[]} */
   const stray = [];
+  /** @type {LineageSection | null} */
   let current = null;
   lines.forEach((raw, index) => {
     const line = raw.trimEnd();
@@ -66,6 +75,7 @@ export function parseLineage(text) {
  * @returns {string[]}
  */
 export function formatProblems(parsed) {
+  /** @type {string[]} */
   const problems = [];
   if (parsed.frontmatter) problems.push("frontmatter がある(paths なしの常時読み込みにする)");
   if (parsed.preambleEnds.length !== 1) problems.push(`区切り行 ${PREAMBLE_END} がちょうど 1 つでない(${parsed.preambleEnds.length} 個)`);
@@ -97,6 +107,7 @@ export function checkLineageStructure({ parsed, ancestorsOldestFirst, own, downs
     }
     if (at <= last) failures.push(`${section.line} 行目: 節 ${section.name} の並びが違う(古い祖先から順、自分は最後、同じ名前は 1 回)`);
     last = Math.max(last, at);
+    /** @type {Map<string, number>} */
     const seen = new Map();
     for (const { key, line } of section.keys) {
       if (seen.has(key)) failures.push(`${line} 行目: 節 ${section.name} の鍵 ${key} が重複(${seen.get(key)} 行目)`);
