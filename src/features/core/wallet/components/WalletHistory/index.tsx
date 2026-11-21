@@ -8,8 +8,8 @@ import { Block } from "@/components/Layout/Block";
 import { Stack } from "@/components/Layout/Stack";
 import { Flex } from "@/components/Layout/Flex";
 import { Para } from "@/components/TextBlocks/Para";
-import { Spinner } from "@/components/Overlays/Loading/Spinner";
-import { LinkButton } from "@/components/Form/Button/LinkButton";
+import { InlineLoader } from "@/components/Overlays/Loading";
+import { LinkButton } from "@/components/Button/LinkButton";
 import { InfiniteScrollList } from "@/components/Widgets/InfiniteScrollList";
 import { useMyWalletHistoryBatches } from "@/features/core/walletHistory/hooks/useMyWalletHistoryBatches";
 import { getCurrencyConfigBySlug } from "@/features/core/wallet/utils/currency";
@@ -39,6 +39,7 @@ export function WalletHistory({ slug }: WalletHistoryProps) {
     error,
     hasMore,
     sentinelRef,
+    retry,
   } = useMyWalletHistoryBatches({
     walletType: config?.walletType,
     limit: HISTORY_PAGE_SIZE,
@@ -48,7 +49,7 @@ export function WalletHistory({ slug }: WalletHistoryProps) {
   // 無効なスラッグ
   if (!config) {
     return (
-      <Block padding="lg">
+      <Block padding={{ base: "md", sm: "lg" }}>
         <Para tone="destructive" align="center">
           無効な通貨タイプです。
         </Para>
@@ -57,7 +58,7 @@ export function WalletHistory({ slug }: WalletHistoryProps) {
   }
 
   return (
-    <Stack space={6}>
+    <Stack gap="lg">
       <Flex justify="end">
         <LinkButton href={`/wallet/${slug}`} variant="outline" size="sm">
           {config.label}管理に戻る
@@ -71,21 +72,18 @@ export function WalletHistory({ slug }: WalletHistoryProps) {
         hasMore={hasMore}
         error={error}
         sentinelRef={sentinelRef}
+        onRetry={retry}
         completedText="すべて表示しました"
-        initialLoadingNode={
-          <Flex justify="center" padding="lg">
-            <Spinner className="h-8 w-8" />
-          </Flex>
-        }
+        initialLoadingNode={<InlineLoader size="lg" />}
         errorNode={
-          <Block padding="lg" className="rounded-lg border border-destructive/30 bg-destructive/10">
+          <Block padding={{ base: "md", sm: "lg" }} className="rounded-lg border border-destructive/30 bg-destructive/10">
             <Para tone="destructive" align="center">
               履歴の取得に失敗しました
             </Para>
           </Block>
         }
         emptyNode={
-          <Block padding="lg" className="rounded-lg border border-dashed border-border">
+          <Block padding={{ base: "md", sm: "lg" }} className="rounded-lg border border-dashed border-border">
             <Para tone="muted" align="center">
               履歴はまだありません
             </Para>
@@ -93,7 +91,7 @@ export function WalletHistory({ slug }: WalletHistoryProps) {
         }
       >
         {(items) => (
-          <Stack space={0}>
+          <Stack gap="none">
             {items.map((history) => (
               <HistoryListItem key={history.batchId} history={history} walletType={config.walletType} />
             ))}

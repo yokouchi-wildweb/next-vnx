@@ -2,7 +2,7 @@
 
 import { NextResponse } from "next/server";
 
-import { maintenanceConfig } from "@/config/app/maintenance.config";
+import { settingConfig } from "@/features/setting/config";
 import { settingService } from "@/features/core/setting/services/server/settingService";
 import { canBypassMaintenance } from "@/features/core/setting/utils/maintenanceBypass";
 
@@ -13,12 +13,12 @@ import type { ProxyHandler } from "./types";
  */
 const isAllowedPath = (pathname: string): boolean => {
   // 完全一致チェック
-  if (maintenanceConfig.allowedPaths.includes(pathname)) {
+  if (settingConfig.maintenance.allowedPaths.includes(pathname)) {
     return true;
   }
 
   // 前方一致チェック
-  return maintenanceConfig.allowedPrefixes.some((prefix) =>
+  return settingConfig.maintenance.allowedPrefixes.some((prefix) =>
     pathname.startsWith(prefix)
   );
 };
@@ -30,12 +30,19 @@ const isAllowedPath = (pathname: string): boolean => {
  */
 export const maintenanceProxy: ProxyHandler = async (request, ctx) => {
   const pathname = request.nextUrl.pathname;
+
+  // 許可パスは期間の中でも外でも通すので、判定(DB の読み)の前に返す。
+  // /maintenance だけは期間の外で終了後の行き先へ送るため、判定を読む
+  if (pathname !== settingConfig.maintenance.redirectTo && isAllowedPath(pathname)) {
+    return;
+  }
+
   const inMaintenance = await settingService.isMaintenanceActive();
 
   // メンテナンス時間外: /maintenance にいるユーザーをリダイレクト
   if (!inMaintenance) {
-    if (pathname === maintenanceConfig.redirectTo) {
-      return NextResponse.redirect(new URL(maintenanceConfig.redirectAfterEnd, request.url));
+    if (pathname === settingConfig.maintenance.redirectTo) {
+      return NextResponse.redirect(new URL(settingConfig.maintenance.redirectAfterEnd, request.url));
     }
     return;
   }
@@ -52,5 +59,5 @@ export const maintenanceProxy: ProxyHandler = async (request, ctx) => {
   }
 
   // メンテナンスページにリダイレクト
-  return NextResponse.redirect(new URL(maintenanceConfig.redirectTo, request.url));
+  return NextResponse.redirect(new URL(settingConfig.maintenance.redirectTo, request.url));
 };

@@ -6,9 +6,10 @@ import { useEffect, useState } from "react";
 
 import { manifestToFragments, useSeamlessReel, type ReelManifest } from "@/lib/seamlessVideo";
 import { Block } from "@/components/Layout/Block";
+import { Button } from "@/components/Button/Button";
 import { Flex } from "@/components/Layout/Flex";
 import { Stack } from "@/components/Layout/Stack";
-import { Para } from "@/components/TextBlocks";
+import { Para } from "@/components/TextBlocks/Para";
 
 type Props = {
   manifest: ReelManifest | null;
@@ -42,19 +43,23 @@ export function SeamlessAvPlayer({ manifest }: Props) {
 
   return (
     <Flex className="min-h-[80vh] p-4" align="center" justify="center">
-      <Stack space={3} className="w-full max-w-[420px]">
+      <Stack gap="sm" className="w-full max-w-[420px]">
         <Block className="relative w-full overflow-clip rounded-lg bg-black">
           <video ref={videoRef} className="aspect-[9/16] w-full" controls playsInline />
 
           {!started && (
-            <button
+            // Button/Button の既定の角丸(rounded-md)は rounded-none で元の形に戻す。クリックは元どおり親へ伝える
+            <Button
               type="button"
+              variant="none"
+              size="none"
+              propagateClick
               onClick={() => void handleStart()}
               disabled={!playable}
-              className="absolute inset-0 flex items-center justify-center bg-black/50 text-base font-medium text-white disabled:opacity-80"
+              className="absolute inset-0 flex items-center justify-center rounded-none bg-black/50 text-base font-medium text-white disabled:opacity-80"
             >
               {overlayLabel}
-            </button>
+            </Button>
           )}
         </Block>
 
@@ -71,7 +76,7 @@ export function SeamlessAvPlayer({ manifest }: Props) {
         </Para>
 
         {error && (
-          <Para size="sm" tone="muted" align="center" className="text-destructive">
+          <Para size="sm" tone="muted" align="center" className="text-destructive-text">
             {error.message}
           </Para>
         )}

@@ -1,0 +1,74 @@
+/*
+ * src/styles/core/z-layer.css
+ * アプリ全体で共有する重なりの層(z-index)のトークンと utility class(当議会 D189)。
+ * 名の一覧は src/lib/zLayer(TS の側)と同じ順。名を足す・消すときは両方と zLayer.test.ts を同時に直す。
+ * ページの層 background … forefront、その上に floating(浮く物)・toast・cover。
+ */
+
+@theme inline {
+  --z-layer-background: var(--z-layer-background);
+  --z-layer-content: var(--z-layer-content);
+  --z-layer-backside-ui: var(--z-layer-backside-ui);
+  --z-layer-below-header: var(--z-layer-below-header);
+  --z-layer-header: var(--z-layer-header);
+  --z-layer-above-header: var(--z-layer-above-header);
+  --z-layer-forefront: var(--z-layer-forefront);
+  --z-layer-floating: var(--z-layer-floating);
+  --z-layer-toast: var(--z-layer-toast);
+  --z-layer-cover: var(--z-layer-cover);
+}
+
+:root {
+  --z-layer-background: 10;
+  --z-layer-content: 100;
+  --z-layer-backside-ui: 260;
+  --z-layer-below-header: 330;
+  --z-layer-header: 360;
+  --z-layer-above-header: 390;
+  --z-layer-forefront: 560;
+  --z-layer-floating: 800;
+  --z-layer-toast: 900;
+  --z-layer-cover: 1000;
+}
+
+@layer utilities {
+  .background-layer {
+    z-index: var(--z-layer-background);
+  }
+
+  .content-layer {
+    z-index: var(--z-layer-content);
+  }
+
+  .backside-ui-layer {
+    z-index: var(--z-layer-backside-ui);
+  }
+
+  .below-header-layer {
+    z-index: var(--z-layer-below-header);
+  }
+
+  .header-layer {
+    z-index: var(--z-layer-header);
+  }
+
+  .above-header-layer {
+    z-index: var(--z-layer-above-header);
+  }
+
+  .forefront-layer {
+    z-index: var(--z-layer-forefront);
+  }
+
+  .floating-layer {
+    z-index: var(--z-layer-floating);
+  }
+
+  .toast-layer {
+    z-index: var(--z-layer-toast);
+  }
+
+  .cover-layer {
+    z-index: var(--z-layer-cover);
+  }
+}

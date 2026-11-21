@@ -1,7 +1,7 @@
 // src/features/core/storageObject/dataMigrationResolver.test.ts
 // dataMigration に注入する resolver（src/app/api/data-migration/_shared/mediaResolver.ts）の単体テスト（memoryLedger + fake ポート）。
 // import の所有者 = 実行者、export の ref 解決（pub は公開 URL、priv は実行者で read 判定。admin の暗黙通過なし）。
-// 実行: pnpm test:data-migration
+// 実行: pnpm test src/features/core/storageObject/dataMigrationResolver.test.ts
 
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { createDataMigrationMediaResolver } from "@/app/api/data-migration/_shared/mediaResolver";
 import type { SessionUser } from "@/features/core/auth/entities/session";
 import type { StoragePurposeMap } from "@/lib/storage";
-import { createFakeStoragePort, passThroughImageStrip } from "@/lib/storage/server/fake";
+import { createFakeStoragePort, passThroughImageStrip } from "@/lib/storage/server";
 
 import { createMemoryLedger } from "./services/server/ledger/memoryLedger";
 import { createStorageObjectService } from "./services/server/storageObjectService";

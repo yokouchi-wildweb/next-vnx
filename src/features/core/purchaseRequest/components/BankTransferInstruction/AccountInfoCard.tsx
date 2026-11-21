@@ -13,9 +13,9 @@ import { Landmark } from "lucide-react";
 import { Block } from "@/components/Layout/Block";
 import { Flex } from "@/components/Layout/Flex";
 import { Stack } from "@/components/Layout/Stack";
-import { Button } from "@/components/Form/Button/Button";
-import { Span } from "@/components/TextBlocks";
-import type { BankTransferConfig } from "@/config/app/payment.config";
+import { Button } from "@/components/Button/Button";
+import { Span } from "@/components/TextBlocks/Span";
+import type { BankTransferConfig } from "@/features/purchaseRequest/config";
 
 import { BankAccountDetailsModal } from "./BankAccountDetailsModal";
 import { ExpiryNotice } from "./ExpiryNotice";
@@ -37,8 +37,8 @@ export function AccountInfoCard({ step, account, identifier, expiresAt }: Props)
 
   return (
     <>
-      <Block padding="md" className="rounded-lg border border-border bg-card">
-        <Stack space={3}>
+      <Block padding={{ base: "sm", sm: "md" }} className="rounded-lg border border-border bg-card">
+        <Stack gap="sm">
           <Span weight="semiBold" size="md">
             {circledNumber(step)} 振込先口座
           </Span>

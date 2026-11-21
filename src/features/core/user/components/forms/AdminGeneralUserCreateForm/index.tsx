@@ -4,18 +4,18 @@
 
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/lib/unsavedGuard";
 import { useToast } from "@/lib/toast";
-import { AppForm } from "@/components/Form/AppForm";
-import { Button } from "@/components/Form/Button/Button";
-import { ControlledField } from "@/components/Form";
-import { PasswordInput, TextInput } from "@/components/Form/Input/Controlled";
-import { CheckGroupInput } from "@/components/Form/Input/Controlled/CheckGroupInput";
+import { AppForm } from "@/lib/formSuite";
+import { Button } from "@/components/Button/Button";
+import { Flex } from "@/components/Layout/Flex";
+import { ControlledField } from "@/lib/formSuite";
+import { ControlledPasswordInput, ControlledTextInput } from "@/lib/formSuite";
+import { ControlledCheckGroupInput } from "@/lib/formSuite";
 import { err } from "@/lib/errors";
 import { useCreateUser } from "@/features/user/hooks/useCreateUser";
 import { useUserTagList } from "@/features/core/userTag/hooks/useUserTagList";
 import { TAG_COLOR_STYLES } from "@/features/core/userTag/constants/colors";
-import { APP_FEATURES } from "@/config/app/app-features.config";
 import {
   RoleSelector,
   RoleProfileFields,
@@ -39,8 +39,8 @@ export default function GeneralUserCreateForm({ redirectPath = "/" }: Props) {
   const router = useRouter();
   const { showToast } = useToast();
   const { trigger, isMutating } = useCreateUser();
-  const enableUserTag = APP_FEATURES.user.enableUserTag;
-  const { data: userTags = [] } = useUserTagList({ isPaused: () => !enableUserTag });
+  // ユーザータグは常時開の基盤(門番の規則を持たない、設定 D64・D115)
+  const { data: userTags = [] } = useUserTagList();
   const tagOptions = userTags.map((tag) => ({ value: tag.id, label: tag.name, color: tag.color ?? undefined }));
 
   // ロール選択を監視してプロフィールフィールドを動的に更新
@@ -68,15 +68,15 @@ export default function GeneralUserCreateForm({ redirectPath = "/" }: Props) {
       methods={methods}
       onSubmit={submit}
       pending={isMutating}
-      fieldSpace={6}
+      fieldSpace="lg"
     >
-      {enableUserTag && tagOptions.length > 0 && (
+      {tagOptions.length > 0 && (
         <ControlledField
           control={control}
           name="user_tag_ids"
           label="ユーザータグ"
           renderInput={(field) => (
-            <CheckGroupInput field={field} options={tagOptions} displayType="bookmark" colorMap={TAG_COLOR_STYLES} />
+            <ControlledCheckGroupInput field={field} options={tagOptions} displayType="bookmark" colorMap={TAG_COLOR_STYLES} />
           )}
         />
       )}
@@ -90,29 +90,29 @@ export default function GeneralUserCreateForm({ redirectPath = "/" }: Props) {
         control={control}
         name="name"
         label="表示名"
-        renderInput={(field) => <TextInput field={field} />}
+        renderInput={(field) => <ControlledTextInput field={field} />}
       />
       <ControlledField
         control={control}
         name="email"
         label="メールアドレス"
-        renderInput={(field) => <TextInput type="email" field={field} />}
+        renderInput={(field) => <ControlledTextInput type="email" field={field} />}
       />
       <ControlledField
         control={control}
         name="localPassword"
         label="パスワード"
-        renderInput={(field) => <PasswordInput field={field} autoComplete="new-password" />}
+        renderInput={(field) => <ControlledPasswordInput field={field} autoComplete="new-password" />}
       />
       <RoleProfileFields methods={methods} role={selectedRole} profiles={getProfilesByCategory("user")} />
-      <div className="flex justify-center gap-3">
+      <Flex justify="center" className="gap-3">
         <Button type="submit" disabled={loading} variant="default">
           {loading ? "登録中..." : "登録"}
         </Button>
         <Button type="button" variant="outline" onClick={() => router.push(redirectPath)}>
           キャンセル
         </Button>
-      </div>
+      </Flex>
     </AppForm>
   );
 }

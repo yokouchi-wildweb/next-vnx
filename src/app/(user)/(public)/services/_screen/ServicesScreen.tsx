@@ -4,10 +4,10 @@
 //
 // loader は access の評価だけ(public。静的な文言だけ)。ログイン状態に関わらず表示される公開ページ。
 
-import type { ScreenProps } from "@/lib/screens/types";
+import type { ScreenProps } from "@/lib/screens";
 import { UserPageTitle } from "@/app/(user)/_layout/PageTitle";
 import { UserPage } from "@/app/(user)/_layout/UserPage";
-import { Para } from "@/components/TextBlocks";
+import { Para } from "@/components/TextBlocks/Para";
 
 import { loadServicesScreen } from "./loader";
 

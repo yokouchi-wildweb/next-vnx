@@ -3,7 +3,7 @@
 import { USER_PROVIDER_TYPES, USER_ROLES, USER_STATUSES } from "@/features/core/user/constants";
 import { sql } from "drizzle-orm";
 import { boolean, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
-import { defineHiddenColumns } from "@/lib/crud/drizzle/hiddenColumns";
+import { defineHiddenColumns } from "@/lib/crud/server";
 import { UserTagTable } from "@/features/core/userTag/entities/drizzle";
 import type { UserMetadata } from "./model";
 
@@ -29,10 +29,10 @@ export const UserTable = pgTable(
     avatarUrl: text("avatar_url"),
     signupIp: text("signup_ip"),
     // 管理者がユーザー単位で自由記述メモを残すためのフィールド。
-    // 既定では UI 非表示。APP_FEATURES.adminConsole.enableUserMemo を true にすると
+    // 既定では UI 非表示。userConfig.enableUserMemo を true にすると
     // 管理画面のユーザー一覧から編集できる。
     adminMemo: text("admin_memo"),
-    // アカウントロックアウト関連フィールド (詳細: src/config/app/auth-lockout.config.ts)
+    // アカウントロックアウト関連フィールド (詳細: src/features/core/user/config.ts の authLockout)
     failedLoginCount: integer("failed_login_count").default(0).notNull(),
     lockedUntil: timestamp("locked_until", { withTimezone: true }),
     lastFailedLoginAt: timestamp("last_failed_login_at", { withTimezone: true }),
@@ -53,12 +53,17 @@ export const UserTable = pgTable(
     // Analytics ユーザーフィルタ用（roles ホワイトリスト + デモ除外サブクエリ）
     roleIdx: index("users_role_idx").on(table.role),
     isDemoIdx: index("users_is_demo_idx").on(table.isDemo),
+    // 「利用できる利用者」の述語(services/server/availableUsers.ts)とユーザーグループの条件の部品
+    statusIdx: index("users_status_idx").on(table.status),
+    deletedAtIdx: index("users_deleted_at_idx").on(table.deletedAt),
+    // 最後のログインの時刻の条件(ユーザーグループの部品)
+    lastAuthenticatedAtIdx: index("users_last_authenticated_at_idx").on(table.lastAuthenticatedAt),
     // 登録日の期間集計と、管理画面の一覧の既定の並び
     createdAtIdx: index("users_created_at_idx").on(table.createdAt),
     // 管理画面の一覧の更新日順と、差分リフレッシュ（createIncrementalRefresh）の走査
     updatedAtIdx: index("users_updated_at_idx").on(table.updatedAt),
     // 表示名の重複チェック用 (services/server/helpers/nameAvailability.ts)。
-    // unique 制約ではなく検索用の expression index。一意性フラグ (USER_NAME_CONFIG.unique)
+    // unique 制約ではなく検索用の expression index。一意性フラグ (userConfig.name.unique)
     // とは独立に常設し、caseInsensitive の両モードで同じ index が効くよう lower() で正規化する
     nameNormIdx: index("users_name_norm_idx").on(sql`lower(btrim(${table.name}))`),
   }),
@@ -110,7 +115,11 @@ export const UserToUserTagTable = pgTable(
       .references(() => UserTagTable.id, { onDelete: "cascade" }),
   },
   (table) => {
-    return { pk: primaryKey({ columns: [table.userId, table.userTagId] }) };
+    return {
+      pk: primaryKey({ columns: [table.userId, table.userTagId] }),
+      // タグから利用者を引く(主キーは user_id が先なので tag だけの絞りに効かない。ユーザーグループのタグの部品)
+      userTagIdx: index("user_to_user_tag_tag_idx").on(table.userTagId),
+    };
   },
 );
 

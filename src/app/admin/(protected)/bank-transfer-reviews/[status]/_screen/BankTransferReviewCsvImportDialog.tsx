@@ -16,26 +16,24 @@
 
 "use client";
 
-import { useCallback, useState } from "react";
 import { Upload, Download, AlertCircle, CheckCircle2, ArrowRight, MinusCircle } from "lucide-react";
 
 import Modal from "@/components/Overlays/Modal";
 import { Stack } from "@/components/Layout/Stack";
 import { Flex } from "@/components/Layout/Flex";
-import { Button } from "@/components/Form/Button";
-import { Manual } from "@/components/Form/Input";
+import { Button } from "@/components/Button/Button";
+import { FileInput } from "@/components/Input/FileInput";
+import { Textarea } from "@/components/Input/Textarea";
 import { Para } from "@/components/TextBlocks/Para";
-import { SolidBadge } from "@/components/Badge";
-import { useToast } from "@/lib/toast/useToast";
-import { buildCsv, downloadCsv, downloadCsvTemplate, formatYmd } from "@/lib/csv";
-import {
-  adminBulkImportBankTransferReviewCsv,
-  BANK_TRANSFER_REVIEW_IMPORT_HEADERS,
-  type AdminBulkImportBankTransferReviewCsvResponse,
-  type BankTransferReviewImportRowDto,
-} from "@/features/core/bankTransferReview";
+import { Span } from "@/components/TextBlocks/Span";
+import { Block } from "@/components/Layout/Block";
+import { Label } from "@/components/Input/Label";
+import { SolidBadge } from "@/components/Badge/SolidBadge";
+import { DataTable, type DataTableColumn } from "@/lib/tableSuite";
+import type { BankTransferReviewImportRowDto } from "@/features/core/bankTransferReview";
+import { useAdminBankTransferReviewCsvImport } from "@/features/core/bankTransferReview/hooks/useAdminBankTransferReviewCsvImport";
 
-import { formatJpyAmount } from "./formatters";
+import { formatJpyAmount } from "@/features/core/bankTransferReview/presenters";
 
 type Props = {
   open: boolean;
@@ -45,136 +43,30 @@ type Props = {
 };
 
 export function BankTransferReviewCsvImportDialog({ open, onOpenChange, onImportDone }: Props) {
-  const { showToast } = useToast();
+  // 読み込み・プレビュー(dry-run)・実行・ひな形とエラー行の CSV は公開 hook。ここは描くだけ
+  const {
+    csvText,
+    fileName,
+    fileResetKey,
+    preview,
+    executed,
+    isValidating,
+    isSubmitting,
+    selectFile,
+    setText,
+    removeFile,
+    reset,
+    validate,
+    submit,
+    downloadTemplate,
+    downloadErrorRows,
+  } = useAdminBankTransferReviewCsvImport({ onDone: onImportDone });
 
-  const [csvText, setCsvText] = useState("");
-  const [fileName, setFileName] = useState<string | undefined>(undefined);
-  const [fileResetKey, setFileResetKey] = useState(0);
-  const [preview, setPreview] = useState<AdminBulkImportBankTransferReviewCsvResponse | null>(null);
-  const [isValidating, setIsValidating] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  // 実行完了フラグ。true の間は実行ボタンを無効化し、同じ CSV の誤再実行を防ぐ
-  // （再実行しても対象は処理済みのため全行エラー表示になり、成功した結果表が
-  // 上書きされて管理者を混乱させる）。CSV の差し替え・再プレビューで解除される。
-  const [executed, setExecuted] = useState(false);
+  const handleOpenChange = (next: boolean) => {
+    if (!next) reset();
+    onOpenChange(next);
+  };
 
-  const resetState = useCallback(() => {
-    setCsvText("");
-    setFileName(undefined);
-    setFileResetKey((k) => k + 1);
-    setPreview(null);
-    setIsValidating(false);
-    setIsSubmitting(false);
-    setExecuted(false);
-  }, []);
-
-  const handleOpenChange = useCallback(
-    (next: boolean) => {
-      if (!next) resetState();
-      onOpenChange(next);
-    },
-    [onOpenChange, resetState],
-  );
-
-  const handleFileChange = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setFileName(file.name);
-    const text = await file.text();
-    setCsvText(text);
-    setPreview(null);
-    setExecuted(false);
-  }, []);
-
-  const handleRemoveFile = useCallback(() => {
-    setFileName(undefined);
-    setFileResetKey((k) => k + 1);
-    setCsvText("");
-    setPreview(null);
-    setExecuted(false);
-  }, []);
-
-  const handleDownloadTemplate = useCallback(() => {
-    downloadCsvTemplate({
-      filename: `銀行振込レビュー取込ひな形_${formatYmd()}.csv`,
-      headers: [...BANK_TRANSFER_REVIEW_IMPORT_HEADERS],
-    });
-  }, []);
-
-  const handleDownloadErrorRows = useCallback(() => {
-    if (!preview) return;
-    const errorRows = preview.rows.filter((r) => r.status === "error");
-    if (errorRows.length === 0) return;
-    // 後追い調査用の固定列。再取込用ではなく管理者の確認ログ目的。
-    const headers = [
-      "row_index",
-      "transfer_name",
-      "transfer_amount",
-      "parsed_identifier",
-      "error_message",
-    ];
-    const rows = errorRows.map((r) => [
-      String(r.rowIndex),
-      r.rawTransferName,
-      r.rawAmount,
-      r.parsedIdentifier ?? "",
-      r.message ?? "",
-    ]);
-    downloadCsv({
-      filename: `銀行振込CSV取込エラー_${formatYmd()}.csv`,
-      csvContent: buildCsv(headers, rows),
-    });
-  }, [preview]);
-
-  const handleValidate = useCallback(async () => {
-    if (!csvText.trim()) {
-      showToast("CSVが空です", "error");
-      return;
-    }
-    setIsValidating(true);
-    try {
-      const result = await adminBulkImportBankTransferReviewCsv({
-        csvText,
-        dryRun: true,
-      });
-      setPreview(result);
-      // 新しいプレビューは新しい判定根拠なので、実行完了フラグを解除する
-      setExecuted(false);
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : "検証に失敗しました", "error");
-    } finally {
-      setIsValidating(false);
-    }
-  }, [csvText, showToast]);
-
-  const handleSubmit = useCallback(async () => {
-    if (!preview) return;
-    setIsSubmitting(true);
-    showToast({ message: "取り込み中…", variant: "loading", mode: "persistent" });
-    try {
-      const result = await adminBulkImportBankTransferReviewCsv({
-        csvText,
-        dryRun: false,
-      });
-      setPreview(result);
-      if (result.fatalError) {
-        showToast(result.fatalError, "error");
-        return;
-      }
-      // fatalError 時は何も処理されていないため、フラグを立てず再実行を許す
-      setExecuted(true);
-      const summary = `承認 ${result.confirmedCount}件 / 要確認 ${result.needsCheckCount}件 / スキップ ${result.skipCount}件${result.errorCount > 0 ? ` / エラー ${result.errorCount}件` : ""}`;
-      showToast(`取り込み完了: ${summary}`, "success");
-      onImportDone();
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : "取り込みに失敗しました", "error");
-    } finally {
-      setIsSubmitting(false);
-    }
-  }, [preview, csvText, showToast, onImportDone]);
-
-  // 実行可能性: プレビュー済み + 実行候補が1件以上ある（confirm/needs_check が 0 件なら無意味）
-  // + 未実行（実行完了後は CSV 差し替え or 再プレビューまで再実行不可）
   const executableCount = preview
     ? preview.confirmedCount + preview.needsCheckCount
     : 0;
@@ -189,7 +81,7 @@ export function BankTransferReviewCsvImportDialog({ open, onOpenChange, onImport
       maxWidth={920}
       maxHeight="88vh"
     >
-      <Stack space={5} className="p-4">
+      <Stack className="gap-5 p-4">
         <Para size="sm" tone="muted">
           銀行明細の CSV を取り込み、振込人名末尾の 8 桁識別番号と振込金額から
           「レビュー待ち」のレビューを自動的に「承認」または「要確認」に振り分けます。
@@ -203,48 +95,40 @@ export function BankTransferReviewCsvImportDialog({ open, onOpenChange, onImport
         </Para>
 
         <Flex>
-          <Button variant="outline" size="sm" onClick={handleDownloadTemplate}>
+          <Button variant="outline" size="sm" onClick={downloadTemplate}>
             <Download className="size-4 mr-1" />
             ひな形をダウンロード
           </Button>
         </Flex>
 
-        <Stack space={2}>
-          <label className="text-sm font-medium">CSVファイル</label>
-          <Manual.FileInput
+        <Stack gap="xs">
+          <Label className="text-sm font-medium">CSVファイル</Label>
+          <FileInput
             accept=".csv,text/csv"
-            onChange={handleFileChange}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) => void selectFile(e.target.files?.[0])}
             selectedFileName={fileName}
-            onRemove={handleRemoveFile}
+            onRemove={removeFile}
             resetKey={fileResetKey}
             className="cursor-pointer file:cursor-pointer"
           />
         </Stack>
 
-        <Stack space={2}>
-          <label className="text-sm font-medium">またはCSVテキストを直接貼り付け</label>
-          <Manual.Textarea
+        <Stack gap="xs">
+          <Label className="text-sm font-medium">またはCSVテキストを直接貼り付け</Label>
+          <Textarea
             rows={6}
             value={csvText}
-            onChange={(e) => {
-              setCsvText(e.target.value);
-              setPreview(null);
-              setExecuted(false);
-              if (fileName) {
-                setFileName(undefined);
-                setFileResetKey((k) => k + 1);
-              }
-            }}
+            onChange={(e) => setText(e.target.value)}
             placeholder={"transfer_name,transfer_amount\n山田太郎12345678,1500"}
             className="font-mono text-xs"
           />
         </Stack>
 
-        <Flex justify="end" gap="sm">
+        <Flex justify="end" gap="md">
           <Button
             variant="outline"
             size="sm"
-            onClick={handleValidate}
+            onClick={() => void validate()}
             disabled={isValidating || !csvText.trim()}
           >
             <Upload className="size-4 mr-1" />
@@ -253,17 +137,21 @@ export function BankTransferReviewCsvImportDialog({ open, onOpenChange, onImport
         </Flex>
 
         {preview ? (
-          <Stack space={3}>
+          <Stack gap="sm">
             {preview.fatalError ? (
-              <div className="flex items-start gap-2 rounded border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+              <Flex
+                align="start"
+                gap="xs"
+                className="rounded border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive-text"
+              >
                 <AlertCircle className="size-4 mt-0.5 shrink-0" />
-                <span>{preview.fatalError}</span>
-              </div>
+                <Span inline>{preview.fatalError}</Span>
+              </Flex>
             ) : null}
 
             {preview.rows.length > 0 ? (
               <>
-                <Flex gap="sm" align="center" wrap="wrap">
+                <Flex gap="md" align="center" wrap="wrap">
                   <SolidBadge variant="success" size="sm">
                     <CheckCircle2 className="size-3 mr-1" />
                     承認 {preview.confirmedCount}件
@@ -286,7 +174,7 @@ export function BankTransferReviewCsvImportDialog({ open, onOpenChange, onImport
                         type="button"
                         variant="outline"
                         size="sm"
-                        onClick={handleDownloadErrorRows}
+                        onClick={downloadErrorRows}
                       >
                         <Download className="size-4 mr-1" />
                         エラー行をCSVでDL
@@ -295,22 +183,22 @@ export function BankTransferReviewCsvImportDialog({ open, onOpenChange, onImport
                   ) : null}
                 </Flex>
 
-                <div className="overflow-x-auto rounded border">
+                <Block className="overflow-x-auto rounded border">
                   <PreviewTable rows={preview.rows} />
-                </div>
+                </Block>
               </>
             ) : null}
           </Stack>
         ) : null}
 
-        <Flex justify="end" gap="sm">
+        <Flex justify="end" gap="md">
           <Button variant="outline" size="sm" onClick={() => handleOpenChange(false)}>
             キャンセル
           </Button>
           <Button
             variant="primary"
             size="sm"
-            onClick={handleSubmit}
+            onClick={() => void submit()}
             disabled={!canSubmit}
           >
             {isSubmitting
@@ -331,47 +219,37 @@ export function BankTransferReviewCsvImportDialog({ open, onOpenChange, onImport
 // プレビュー表
 // ----------------------------------------------------------------------------
 
-function PreviewTable({ rows }: { rows: BankTransferReviewImportRowDto[] }) {
+const PREVIEW_COLUMNS: DataTableColumn<BankTransferReviewImportRowDto>[] = [
+  { header: "行", width: "2.5rem", render: (row) => <Span inline tone="muted">{String(row.rowIndex)}</Span> },
+  { header: "判定", width: "6rem", render: (row) => <DecisionBadge row={row} /> },
+  { header: "振込人名", render: (row) => <Span inline className="break-all">{row.rawTransferName || "-"}</Span> },
+  { header: "識別番号", width: "7rem", render: (row) => <Span inline className="font-mono">{row.parsedIdentifier ?? "-"}</Span> },
+  {
+    header: "CSV金額",
+    width: "8rem",
+    align: "right",
+    render: (row) => (row.parsedAmount !== null ? formatJpyAmount(row.parsedAmount) : "-"),
+  },
+  {
+    header: "期待金額",
+    width: "8rem",
+    align: "right",
+    render: (row) => (row.expectedAmount !== null ? formatJpyAmount(row.expectedAmount) : "-"),
+  },
+  { header: "メッセージ", render: (row) => <Span inline tone="muted">{row.message ?? ""}</Span> },
+];
+
+/** 取り込みの下見の表(行ごとの判定)。エラーの行は色を付ける */
+export function PreviewTable({ rows }: { rows: BankTransferReviewImportRowDto[] }) {
   return (
-    <table className="w-full border-collapse text-xs">
-      <thead className="bg-muted/50">
-        <tr>
-          <th className="w-10 px-2 py-1.5 text-left">行</th>
-          <th className="w-24 px-2 py-1.5 text-left">判定</th>
-          <th className="px-2 py-1.5 text-left">振込人名</th>
-          <th className="w-28 px-2 py-1.5 text-left">識別番号</th>
-          <th className="w-32 px-2 py-1.5 text-right">CSV金額</th>
-          <th className="w-32 px-2 py-1.5 text-right">期待金額</th>
-          <th className="px-2 py-1.5 text-left">メッセージ</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((row) => (
-          <tr
-            key={row.rowIndex}
-            className={
-              row.status === "error"
-                ? "border-t border-destructive/20 bg-destructive/5"
-                : "border-t"
-            }
-          >
-            <td className="px-2 py-1.5 text-muted-foreground">{row.rowIndex}</td>
-            <td className="px-2 py-1.5">
-              <DecisionBadge row={row} />
-            </td>
-            <td className="px-2 py-1.5 break-all">{row.rawTransferName || "-"}</td>
-            <td className="px-2 py-1.5 font-mono">{row.parsedIdentifier ?? "-"}</td>
-            <td className="px-2 py-1.5 text-right">
-              {row.parsedAmount !== null ? formatJpyAmount(row.parsedAmount) : "-"}
-            </td>
-            <td className="px-2 py-1.5 text-right">
-              {row.expectedAmount !== null ? formatJpyAmount(row.expectedAmount) : "-"}
-            </td>
-            <td className="px-2 py-1.5 text-muted-foreground">{row.message ?? ""}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <DataTable
+      items={rows}
+      columns={PREVIEW_COLUMNS}
+      getKey={(row) => row.rowIndex}
+      rowClassName={(row) => (row.status === "error" ? "bg-destructive/5" : "")}
+      maxHeight="none"
+      emptyValueFallback=""
+    />
   );
 }
 

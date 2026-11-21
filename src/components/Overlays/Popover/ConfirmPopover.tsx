@@ -4,8 +4,8 @@
 
 import { type ReactNode, useState, useCallback, useRef } from "react";
 
-import { Button } from "@/components/Form/Button/Button";
-import { type ButtonStyleProps } from "@/components/Form/Button/button-variants";
+import { Button } from "@/components/Button/Button";
+import { type ButtonStyleProps } from "@/components/Button/variants";
 
 import {
   PopoverRoot,
@@ -16,7 +16,7 @@ import {
   PopoverDescription,
   PopoverFooter,
   type PopoverContentProps,
-} from "./PopoverPrimitives";
+} from "@/components/Primitives/Popover";
 
 export type ConfirmPopoverProps = {
   /** ポップオーバーを開くトリガー要素 */
@@ -90,7 +90,6 @@ export function ConfirmPopover({
   onOpenChange,
   // PopoverContent props
   size = "sm",
-  layer,
   showArrow,
   side,
   sideOffset,
@@ -152,7 +151,6 @@ export function ConfirmPopover({
       <PopoverTrigger asChild={asChild}>{trigger}</PopoverTrigger>
       <PopoverContent
         size={size}
-        layer={layer}
         showArrow={showArrow}
         side={side}
         sideOffset={sideOffset}

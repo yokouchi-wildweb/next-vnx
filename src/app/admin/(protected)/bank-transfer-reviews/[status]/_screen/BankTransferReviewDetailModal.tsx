@@ -5,8 +5,7 @@
 
 "use client";
 
-import { useEffect, useState, type ChangeEvent } from "react";
-import useSWR from "swr";
+import { useState, type ChangeEvent } from "react";
 
 import Modal from "@/components/Overlays/Modal";
 import Dialog from "@/components/Overlays/Dialog";
@@ -14,19 +13,19 @@ import { Stack } from "@/components/Layout/Stack";
 import { Flex } from "@/components/Layout/Flex";
 import { Para } from "@/components/TextBlocks/Para";
 import { SecTitle } from "@/components/TextBlocks/SecTitle";
-import { Button } from "@/components/Form/Button";
-import { Manual } from "@/components/Form/Input";
+import { Span } from "@/components/TextBlocks/Span";
+import { Label } from "@/components/Input/Label";
+import { Button } from "@/components/Button/Button";
+import { Textarea } from "@/components/Input/Textarea";
 import { SoftBadge } from "@/components/Badge/SoftBadge";
 import { ZoomableImage } from "@/components/Overlays/ImageViewer";
 import { resolveStorageSrc } from "@/lib/storage";
-import { useToast } from "@/lib/toast";
+import { useGate } from "@/featureGate/client";
 import { err } from "@/lib/errors";
 import {
-  adminGetBankTransferReview,
-  adminConfirmBankTransferReview,
-  adminRejectBankTransferReview,
-  adminInvestigateBankTransferReview,
-  adminUpdateBankTransferReviewAdminMemo,
+  ADMIN_MEMO_MAX,
+  INVESTIGATE_NOTE_MAX,
+  REJECT_REASON_MAX,
   type BankTransferReviewApprovalSource,
   type BankTransferReviewDto,
   type BankTransferReviewMode,
@@ -34,9 +33,12 @@ import {
 } from "@/features/core/bankTransferReview";
 import {
   CurrencyDisplay,
-  CURRENCY_CONFIG,
+  walletConfig,
   type WalletType,
 } from "@/features/core/wallet";
+import { useAdminBankTransferReview } from "@/features/core/bankTransferReview/hooks/useAdminBankTransferReview";
+import { useAdminBankTransferReviewDecision } from "@/features/core/bankTransferReview/hooks/useAdminBankTransferReviewDecision";
+import { useAdminBankTransferReviewMemo } from "@/features/core/bankTransferReview/hooks/useAdminBankTransferReviewMemo";
 
 import {
   approvalSourceBadgeVariant,
@@ -51,11 +53,8 @@ import {
   modeBadgeVariant,
   purchaseRequestStatusBadgeVariant,
   statusBadgeVariant,
-} from "./formatters";
+} from "@/features/core/bankTransferReview/presenters";
 
-const REJECT_REASON_MAX = 500;
-const ADMIN_MEMO_MAX = 2000;
-const INVESTIGATE_NOTE_MAX = 500;
 
 type Props = {
   reviewId: string | null;
@@ -67,13 +66,9 @@ type Props = {
 export function BankTransferReviewDetailModal({ reviewId, onClose, onActionDone }: Props) {
   const open = reviewId !== null;
 
-  // reviewId が変わるたびに 1 回だけ取得 (再取得は明示的に refresh() を呼ぶ)
-  const { data, isLoading, error, mutate } = useSWR(
-    reviewId ? (["adminGetBankTransferReview", reviewId] as const) : null,
-    async ([, id]) => adminGetBankTransferReview(id),
-  );
+  // reviewId が変わるたびに 1 回だけ取得 (再取得は refresh)
+  const { data, review, isLoading, error, refresh } = useAdminBankTransferReview(reviewId);
 
-  const review = data?.review;
   const status = review?.status as BankTransferReviewStatus | undefined;
   const mode = review?.mode as BankTransferReviewMode | undefined;
   // pending_review / needs_check / investigating はすべて管理者の判定対象。承認/拒否ボタンを出す。
@@ -104,7 +99,7 @@ export function BankTransferReviewDetailModal({ reviewId, onClose, onActionDone 
           <Para tone="muted">読込中...</Para>
         </Flex>
       ) : (
-        <Stack space={5}>
+        <Stack className="gap-5">
           <ProofImageSection proofImageUrl={review?.proof_image_url} />
 
           <PurchaseRequestSection
@@ -131,10 +126,7 @@ export function BankTransferReviewDetailModal({ reviewId, onClose, onActionDone 
             <AdminMemoSection
               reviewId={reviewId}
               initialMemo={review?.admin_memo ?? null}
-              onSaved={() => {
-                onActionDone();
-                void mutate();
-              }}
+              onSaved={onActionDone}
             />
           ) : null}
 
@@ -145,7 +137,7 @@ export function BankTransferReviewDetailModal({ reviewId, onClose, onActionDone 
               canEscalateToInvestigating={canEscalateToInvestigating}
               onSuccess={() => {
                 onActionDone();
-                void mutate();
+                void refresh();
               }}
             />
           ) : null}
@@ -200,7 +192,7 @@ function PurchaseRequestSection({
       <DefinitionRow label="ユーザー名">{user?.name ?? "(未設定)"}</DefinitionRow>
       <DefinitionRow label="メール">{user?.email ?? "(未設定)"}</DefinitionRow>
       <DefinitionRow label="ステータス">
-        <Flex gap="sm" align="center" wrap="wrap">
+        <Flex gap="md" align="center" wrap="wrap">
           {pr.status ? (
             <SoftBadge
               variant={purchaseRequestStatusBadgeVariant(pr.status)}
@@ -222,16 +214,22 @@ function PurchaseRequestSection({
         </Flex>
       </DefinitionRow>
       <DefinitionRow label="金額">
-        <AmountInline amount={pr.amount} paymentAmount={pr.payment_amount} walletType={pr.wallet_type} />
+        <AmountInline
+          amount={pr.amount}
+          paymentAmount={pr.payment_amount}
+          walletType={pr.wallet_type}
+        />
       </DefinitionRow>
       <DefinitionRow label="振込識別子">
         {pr.provider_order_id ?? "-"}
       </DefinitionRow>
       <DefinitionRow label="申請/完了日時">
-        <Flex gap="sm" align="center" wrap="wrap">
-          <span>{formatBankTransferDate(review?.submitted_at ?? null)}</span>
-          <span className="text-muted-foreground">/</span>
-          <span>{formatBankTransferDate(pr.completed_at ?? null)}</span>
+        <Flex gap="md" align="center" wrap="wrap">
+          <Span inline>{formatBankTransferDate(review?.submitted_at ?? null)}</Span>
+          <Span inline tone="muted">
+            /
+          </Span>
+          <Span inline>{formatBankTransferDate(pr.completed_at ?? null)}</Span>
         </Flex>
       </DefinitionRow>
     </DefinitionList>
@@ -241,6 +239,7 @@ function PurchaseRequestSection({
 /**
  * 付与額(通貨) と 振込金額(円) を「コイン / ¥金額」形式で横並び表示する。
  * wallet_type が未知の値や null の場合は CurrencyDisplay を出さず、フォールバックする。
+ * ウォレットの機能が閉じているときは通貨の表示(wallet の部品・設定)を使わず、付与額を数字だけで出す。
  */
 function AmountInline({
   amount,
@@ -251,13 +250,18 @@ function AmountInline({
   paymentAmount: number | undefined;
   walletType: string | null | undefined;
 }) {
-  const isKnownWalletType = walletType != null && walletType in CURRENCY_CONFIG;
+  // wallet の部品・設定を読むこのファイルの中で門番を確かめる(依存の検査 src/featureGate/checks/dependencies.mjs は
+  // import するファイルの字面の useGate().enabled("wallet") を見る。fork の Screen は useAdminBankTransferReview の walletEnabled でもよい)
+  const walletOpen = useGate().enabled("wallet");
+  const isKnownWalletType = walletOpen && walletType != null && walletType in walletConfig.currency;
   const hasAmount = typeof amount === "number";
   const hasPaymentAmount = typeof paymentAmount === "number";
 
   return (
-    <Flex gap="sm" align="center" wrap="wrap">
-      {hasAmount && isKnownWalletType ? (
+    <Flex gap="md" align="center" wrap="wrap">
+      {hasAmount && !walletOpen ? (
+        <Span inline>{amount.toLocaleString()}</Span>
+      ) : hasAmount && isKnownWalletType ? (
         <CurrencyDisplay
           walletType={walletType as WalletType}
           amount={amount}
@@ -265,13 +269,15 @@ function AmountInline({
           size="sm"
         />
       ) : (
-        <span>-</span>
+        <Span inline>-</Span>
       )}
-      <span className="text-muted-foreground">/</span>
+      <Span inline tone="muted">
+        /
+      </Span>
       {hasPaymentAmount ? (
-        <span>{formatJpyAmount(paymentAmount)}</span>
+        <Span inline>{formatJpyAmount(paymentAmount)}</Span>
       ) : (
-        <span>-</span>
+        <Span inline>-</Span>
       )}
     </Flex>
   );
@@ -290,7 +296,7 @@ function ProofImageSection({ proofImageUrl }: { proofImageUrl: string | undefine
     );
   }
   return (
-    <Stack space={1}>
+    <Stack gap="2xs">
       {/* proofImageUrl は storage ref（非公開）。固定 URL に解決し、302 → 短期署名で表示する */}
       <ZoomableImage
         src={resolveStorageSrc(proofImageUrl) ?? ""}
@@ -326,7 +332,7 @@ function ReviewedSection({
   approvalSource: BankTransferReviewApprovalSource | null;
 }) {
   return (
-    <Stack space={2}>
+    <Stack gap="xs">
       <SecTitle>レビュー実施情報</SecTitle>
       <DefinitionList>
         <DefinitionRow label="実施日時">
@@ -350,7 +356,9 @@ function ReviewedSection({
         {status === "rejected" ? (
           <DefinitionRow label="拒否理由">
             {rejectReason ? (
-              <span className="whitespace-pre-wrap break-words">{rejectReason}</span>
+              <Span inline className="whitespace-pre-wrap break-words">
+                {rejectReason}
+              </Span>
             ) : (
               "(理由は記録されていません)"
             )}
@@ -380,105 +388,25 @@ function ActionSection({
   canEscalateToInvestigating: boolean;
   onSuccess: () => void;
 }) {
-  const { showToast } = useToast();
-
-  // モーダル状態
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  const [rejectOpen, setRejectOpen] = useState(false);
-  const [investigateOpen, setInvestigateOpen] = useState(false);
-  const [confirming, setConfirming] = useState(false);
-  const [rejecting, setRejecting] = useState(false);
-  const [investigating, setInvestigating] = useState(false);
-
-  // 拒否理由 (拒否モーダル内で利用)
-  const [rejectReason, setRejectReason] = useState("");
-  const [rejectError, setRejectError] = useState<string | null>(null);
-
-  // 検証中メモ (検証中モーダル内で利用)
-  const [investigateNote, setInvestigateNote] = useState("");
-  const [investigateError, setInvestigateError] = useState<string | null>(null);
-
-  // モーダル外 (reviewId 切り替え) で state がリークしないようリセット
-  useEffect(() => {
-    setConfirmOpen(false);
-    setRejectOpen(false);
-    setInvestigateOpen(false);
-    setRejectReason("");
-    setRejectError(null);
-    setInvestigateNote("");
-    setInvestigateError(null);
-  }, [reviewId]);
-
-  const handleConfirm = async () => {
-    setConfirming(true);
-    try {
-      await adminConfirmBankTransferReview(reviewId);
-      showToast("レビューを承認しました", "success");
-      setConfirmOpen(false);
-      onSuccess();
-    } catch (e) {
-      showToast(err(e, "レビューの承認に失敗しました"), "error");
-    } finally {
-      setConfirming(false);
-    }
-  };
-
-  const validateReason = (raw: string): string | null => {
-    const trimmed = raw.trim();
-    if (!trimmed) return "拒否理由を入力してください。";
-    if (raw.length > REJECT_REASON_MAX) {
-      return `拒否理由は ${REJECT_REASON_MAX} 文字以内で入力してください。`;
-    }
-    return null;
-  };
-
-  const handleReject = async () => {
-    const error = validateReason(rejectReason);
-    if (error) {
-      setRejectError(error);
-      return;
-    }
-    setRejectError(null);
-    setRejecting(true);
-    try {
-      await adminRejectBankTransferReview({ reviewId, rejectReason: rejectReason.trim() });
-      showToast("レビューを拒否しました", "success");
-      setRejectOpen(false);
-      setRejectReason("");
-      onSuccess();
-    } catch (e) {
-      showToast(err(e, "レビューの拒否に失敗しました"), "error");
-    } finally {
-      setRejecting(false);
-    }
-  };
-
-  const handleInvestigate = async () => {
-    // 検証中メモは任意。文字数だけ検査する（空でも OK）。
-    if (investigateNote.length > INVESTIGATE_NOTE_MAX) {
-      setInvestigateError(
-        `メモは ${INVESTIGATE_NOTE_MAX} 文字以内で入力してください。`,
-      );
-      return;
-    }
-    setInvestigateError(null);
-    setInvestigating(true);
-    try {
-      const trimmed = investigateNote.trim();
-      await adminInvestigateBankTransferReview({
-        reviewId,
-        note: trimmed === "" ? null : trimmed,
-      });
-      showToast("レビューを検証中に移行しました", "success");
-      setInvestigateOpen(false);
-      setInvestigateNote("");
-      onSuccess();
-    } catch (e) {
-      showToast(err(e, "検証中への移行に失敗しました"), "error");
-    } finally {
-      setInvestigating(false);
-    }
-  };
+  // 確認の開閉・入力・検査・送信・toast・reviewId での初期化は公開 hook。ここは文言と描画だけ
+  const {
+    openDialog,
+    open: openDecision,
+    close: closeDecision,
+    confirm,
+    reject,
+    investigate,
+    rejectReason,
+    setRejectReason,
+    rejectError,
+    investigateNote,
+    setInvestigateNote,
+    investigateError,
+    confirming,
+    rejecting,
+    investigating,
+    busy: actionsBusy,
+  } = useAdminBankTransferReviewDecision({ reviewId, onDone: onSuccess });
 
   // mode による承認時の確認文言
   const confirmDescription =
@@ -492,16 +420,14 @@ function ActionSection({
       ? "即時付与モードのため、拒否しても既に付与済みの通貨はロールバックされません。残高調整やユーザー連絡は別途手動で対応してください。"
       : "手動付与モードのため、拒否すると関連する購入リクエストが failed になり、通貨は付与されません。";
 
-  const actionsBusy = confirming || rejecting || investigating;
-
   return (
     <>
-      <Flex gap="sm" justify="end" wrap="wrap">
+      <Flex gap="md" justify="end" wrap="wrap">
         {canEscalateToInvestigating ? (
           <Button
             type="button"
             variant="outline"
-            onClick={() => setInvestigateOpen(true)}
+            onClick={() => openDecision("investigate")}
             disabled={actionsBusy}
           >
             検証中に移行
@@ -510,7 +436,7 @@ function ActionSection({
         <Button
           type="button"
           variant="destructive"
-          onClick={() => setRejectOpen(true)}
+          onClick={() => openDecision("reject")}
           disabled={actionsBusy}
         >
           拒否
@@ -518,7 +444,7 @@ function ActionSection({
         <Button
           type="button"
           variant="success"
-          onClick={() => setConfirmOpen(true)}
+          onClick={() => openDecision("confirm")}
           disabled={actionsBusy}
         >
           承認
@@ -527,9 +453,9 @@ function ActionSection({
 
       {/* 承認確認モーダル */}
       <Dialog
-        open={confirmOpen}
+        open={openDialog === "confirm"}
         onOpenChange={(o) => {
-          if (!confirming) setConfirmOpen(o);
+          if (!o) closeDecision();
         }}
         title="レビューを承認しますか？"
         description={confirmDescription}
@@ -537,48 +463,47 @@ function ActionSection({
         cancelLabel="キャンセル"
         confirmVariant="success"
         confirmDisabled={confirming}
-        onConfirm={handleConfirm}
+        onConfirm={() => void confirm()}
       />
 
       {/* 拒否確認モーダル (理由入力フォーム付き) */}
       <Modal
-        open={rejectOpen}
+        open={openDialog === "reject"}
         onOpenChange={(o) => {
-          if (!rejecting) setRejectOpen(o);
+          if (!o) closeDecision();
         }}
         title="レビューを拒否しますか？"
         maxWidth={560}
       >
-        <Stack space={4}>
+        <Stack gap="md">
           <Para size="sm" tone="warning">
             {rejectWarning}
           </Para>
-          <label className="flex flex-col gap-1">
-            <span className="text-xs text-muted-foreground">
+          <Label className={FIELD_LABEL_CLASS_NAME}>
+            <Span size="xs" weight="inherit" tone="muted">
               拒否理由 (必須・{REJECT_REASON_MAX} 文字以内)
-            </span>
-            <Manual.Textarea
+            </Span>
+            <Textarea
               value={rejectReason}
               rows={4}
               placeholder="例: 振込明細画像と銀行口座入金履歴の照合ができないため"
-              onChange={(e: ChangeEvent<HTMLTextAreaElement>) => {
-                setRejectReason(e.target.value);
-                if (rejectError) setRejectError(null);
-              }}
+              onChange={(e: ChangeEvent<HTMLTextAreaElement>) => setRejectReason(e.target.value)}
               aria-invalid={Boolean(rejectError)}
             />
-            <span className="text-xs text-muted-foreground">
+            <Span size="xs" weight="inherit" tone="muted">
               {rejectReason.length} / {REJECT_REASON_MAX}
-            </span>
+            </Span>
             {rejectError ? (
-              <span className="text-xs text-destructive">{rejectError}</span>
+              <Span size="xs" weight="inherit" tone="destructive">
+                {rejectError}
+              </Span>
             ) : null}
-          </label>
-          <Flex gap="sm" justify="end">
+          </Label>
+          <Flex gap="md" justify="end">
             <Button
               type="button"
               variant="outline"
-              onClick={() => setRejectOpen(false)}
+              onClick={closeDecision}
               disabled={rejecting}
             >
               キャンセル
@@ -586,7 +511,7 @@ function ActionSection({
             <Button
               type="button"
               variant="destructive"
-              onClick={handleReject}
+              onClick={() => void reject()}
               disabled={rejecting}
             >
               {rejecting ? "拒否中..." : "拒否を確定"}
@@ -597,46 +522,45 @@ function ActionSection({
 
       {/* 検証中移行モーダル (メモは任意入力) */}
       <Modal
-        open={investigateOpen}
+        open={openDialog === "investigate"}
         onOpenChange={(o) => {
-          if (!investigating) setInvestigateOpen(o);
+          if (!o) closeDecision();
         }}
         title="検証中に移行しますか？"
         maxWidth={560}
       >
-        <Stack space={4}>
+        <Stack gap="md">
           <Para size="sm" tone="warning">
             通貨残高や購入リクエストの状態は変更されません。レビューを
             「検証中」に切り替え、ユーザーへの停止措置など追加対応が必要な
             ケースとして識別します。停止措置の実施自体は別画面・別オペレーションで
             運用してください。
           </Para>
-          <label className="flex flex-col gap-1">
-            <span className="text-xs text-muted-foreground">
+          <Label className={FIELD_LABEL_CLASS_NAME}>
+            <Span size="xs" weight="inherit" tone="muted">
               メモ (任意・{INVESTIGATE_NOTE_MAX} 文字以内)
-            </span>
-            <Manual.Textarea
+            </Span>
+            <Textarea
               value={investigateNote}
               rows={4}
               placeholder="例: 同一画像での複数申告の疑いあり。ユーザーへ確認連絡中"
-              onChange={(e: ChangeEvent<HTMLTextAreaElement>) => {
-                setInvestigateNote(e.target.value);
-                if (investigateError) setInvestigateError(null);
-              }}
+              onChange={(e: ChangeEvent<HTMLTextAreaElement>) => setInvestigateNote(e.target.value)}
               aria-invalid={Boolean(investigateError)}
             />
-            <span className="text-xs text-muted-foreground">
+            <Span size="xs" weight="inherit" tone="muted">
               {investigateNote.length} / {INVESTIGATE_NOTE_MAX}
-            </span>
+            </Span>
             {investigateError ? (
-              <span className="text-xs text-destructive">{investigateError}</span>
+              <Span size="xs" weight="inherit" tone="destructive">
+                {investigateError}
+              </Span>
             ) : null}
-          </label>
-          <Flex gap="sm" justify="end">
+          </Label>
+          <Flex gap="md" justify="end">
             <Button
               type="button"
               variant="outline"
-              onClick={() => setInvestigateOpen(false)}
+              onClick={closeDecision}
               disabled={investigating}
             >
               キャンセル
@@ -644,7 +568,7 @@ function ActionSection({
             <Button
               type="button"
               variant="primary"
-              onClick={handleInvestigate}
+              onClick={() => void investigate()}
               disabled={investigating}
             >
               {investigating ? "移行中..." : "検証中に移行"}
@@ -670,9 +594,9 @@ function NeedsCheckReasonSection({ review }: { review: BankTransferReviewDto }) 
   const summary = formatNeedsCheckContextSummary(review.needs_check_context);
 
   return (
-    <Stack space={2}>
+    <Stack gap="xs">
       <SecTitle>要確認の理由</SecTitle>
-      <Flex gap="sm" align="center" wrap="wrap">
+      <Flex gap="md" align="center" wrap="wrap">
         <SoftBadge variant="warning" size="sm">
           {reasonLabel}
         </SoftBadge>
@@ -704,14 +628,17 @@ function AdminMemoSection({
   initialMemo: string | null;
   onSaved: () => void;
 }) {
-  const { showToast } = useToast();
+  // 保存・toast・一覧と詳細の取り直しは公開 hook。ここは下書きと文字数の表示だけ
+  const { save, savingId } = useAdminBankTransferReviewMemo();
   const [draft, setDraft] = useState(initialMemo ?? "");
-  const [saving, setSaving] = useState(false);
+  const saving = savingId === reviewId;
 
-  // reviewId 切り替え時 / 親で再取得時に最新値へ追従
-  useEffect(() => {
+  // reviewId 切り替え時 / 親で再取得時に最新値へ追従(effect 内の setState を避け、レンダー中に前回の値と比べる)
+  const [synced, setSynced] = useState({ reviewId, initialMemo });
+  if (synced.reviewId !== reviewId || synced.initialMemo !== initialMemo) {
+    setSynced({ reviewId, initialMemo });
     setDraft(initialMemo ?? "");
-  }, [reviewId, initialMemo]);
+  }
 
   const normalizedDraft = draft.trim();
   const normalizedInitial = (initialMemo ?? "").trim();
@@ -720,32 +647,21 @@ function AdminMemoSection({
 
   const handleSave = async () => {
     if (!dirty || overflow) return;
-    setSaving(true);
-    try {
-      await adminUpdateBankTransferReviewAdminMemo({
-        reviewId,
-        adminMemo: normalizedDraft === "" ? null : normalizedDraft,
-      });
-      showToast("管理者メモを保存しました", "success");
-      onSaved();
-    } catch (e) {
-      showToast(err(e, "管理者メモの保存に失敗しました"), "error");
-    } finally {
-      setSaving(false);
-    }
+    const saved = await save(reviewId, draft);
+    if (saved) onSaved();
   };
 
   return (
-    <Stack space={2}>
+    <Stack gap="xs">
       <SecTitle>管理者メモ</SecTitle>
-      <Manual.Textarea
+      <Textarea
         value={draft}
         rows={4}
         placeholder="運用上のメモ（公開されません）"
         onChange={(e: ChangeEvent<HTMLTextAreaElement>) => setDraft(e.target.value)}
         aria-invalid={overflow}
       />
-      <Flex justify="between" align="center" wrap="wrap" gap="sm">
+      <Flex justify="between" align="center" wrap="wrap" gap="md">
         <Para size="xs" tone={overflow ? "destructive" : "muted"}>
           {draft.length} / {ADMIN_MEMO_MAX}
         </Para>
@@ -766,6 +682,12 @@ function AdminMemoSection({
 // ----------------------------------------------------------------------------
 // 共通の定義リスト UI
 // ----------------------------------------------------------------------------
+
+/**
+ * 入力欄を包む Label の class。Label の既定(横並びの中央寄せ・text-sm・leading-none・font-medium)を、
+ * 生の label のときと同じ見た目(縦並び・幅いっぱい・入力欄の文字の太さは親のまま)に戻す
+ */
+const FIELD_LABEL_CLASS_NAME = "flex-col items-stretch gap-1 font-normal";
 
 function DefinitionList({ children }: { children: React.ReactNode }) {
   return (

@@ -1,6 +1,6 @@
 # UI レイヤーの概念とコンポーネント分割方法
 
-> **この文書が裏付ける CLAUDE.md の節**: COMPONENTS（ui_layers / data_seam）/ SCREENS
+> **この文書が裏付ける CLAUDE.md の節**: COMPONENTS（essentials の ui_layers。data_seam は .claude/rules/core/components.md）/ SCREENS
 
 コンポーネントの作成と子コンポーネントの切り分け方、フォルダ構成、フックの呼び出し位置など、
 責務に関するガイドラインです。プロジェクト内では役割の異なる複数種類のコンポーネントを使い、
@@ -31,7 +31,7 @@
 - **処理や状態を握るのはできるだけ上位**（セクションコンテナ）
 - **下位の要素で行う処理は上位から props で渡す**
 - **副作用（API 操作、通知表示など）をコンポーネントと混在させない**
-- **Screen が import してよいのは `features/<domain>/components/<Name>` まで**（部品を直接読まない。`pnpm test:screens` が検査）
+- **Screen が import してよいのは `features/<domain>/components/<Name>` まで**（部品を直接読まない。`pnpm test scripts/structure/routes/screens.test.mjs` が検査）
 
 ---
 
@@ -55,7 +55,7 @@ src/app/(user)/(protected)/wallet/[slug]/
 export { WalletBalanceScreen as default } from "./_screen/WalletBalanceScreen";
 ```
 
-`dynamic` 等のセグメント設定は page.tsx に書きます。`metadata` / `generateMetadata` は page.tsx に書くか、Screen 側に書いて `export { XScreen as default, metadata } from "./_screen/XScreen"` と一緒に re-export します。それ以外のロジック（JSX、セクションコンテナの import、`redirect` / `notFound`）は書きません（`pnpm test:screens` が page.tsx を自動検出して検査。登録は不要）。
+書けるセグメント設定(`preferredRegion` / `maxDuration`)は page.tsx に書きます(`dynamic`・`dynamicParams`・`fetchCache`・`revalidate`・`runtime` は cacheComponents と両立しないので書きません。lint `segment-config/cc-incompatible`)。`metadata` / `generateMetadata` は page.tsx に書くか、Screen 側に書いて `export { XScreen as default, metadata } from "./_screen/XScreen"` と一緒に re-export します。それ以外のロジック（JSX、セクションコンテナの import、`redirect` / `notFound`）は書きません（`pnpm test scripts/structure/routes/screens.test.mjs` が page.tsx を自動検出して検査。登録は不要）。
 
 ### `_screen/<Name>Screen.tsx`（ページ層の本体）
 
@@ -68,7 +68,7 @@ export async function WalletBalanceScreen(props: ScreenProps<{ slug: string }>) 
 
   return (
     <UserPage containerType="narrowStack">
-      <Stack space={6}>
+      <Stack gap="lg">
         <UserPageTitle>{data.label}管理</UserPageTitle>
         <WalletBalance
           slug={data.slug}
@@ -170,7 +170,7 @@ export const useMyWalletBalances = (userId?: string | null, { fallbackData }: { 
 };
 ```
 
-- 実装の前例: `wallet/[slug]/_screen/loader.ts` → `WalletBalanceScreen` → `WalletBalance`（`initialWallets`）→ `useMyWalletBalances`。SSR 時も `AuthSessionProvider` が cookie からユーザーを初期値で渡すので hook のキーが揃い、初回描画からデータが出る
+- 実装の前例: `wallet/[slug]/_screen/loader.ts` → `WalletBalanceScreen` → `WalletBalance`（`initialWallets`）→ `useMyWalletBalances`。SSR 時も `AuthSessionProvider` が cookie から解くセッションの promise を渡し、`useAuthSession` がそれを読むので hook のキーが揃い、初回描画からデータが出る
 - `revalidateOnMount` は明示が必要です。未指定だと SWR は `revalidateIfStale`（既定 true）に従い、`fallbackData` があってもマウント時に取り直します
 - SWR はキャッシュにその key のデータが既にあればそちらを `fallbackData` より優先します（`data = cached ?? fallbackData`）。クライアント遷移で同じ画面に戻ったときは loader の新しい初期データではなくキャッシュが表示されるので、**キャッシュがあるときはマウント時に再検証する**（上の `hasCachedData`）。初回ロード（キャッシュ空）だけが「往復なし」になります
 - loader は API route と同じ ServerService を呼びます。業務ロジックは二重化しません（どのデータを取るかの判断だけが loader に移る）
@@ -187,7 +187,7 @@ export const useMyWalletBalances = (userId?: string | null, { fallbackData }: { 
 **Screen が直接配置するコンポーネント**です。hook と状態を握り、部品を組み立てます。これ以外の条件（`<Section>` タグの有無、フォルダの有無）は定義に含みません。逆に、`components/` 直下の `AdminWalletAdjustModal/` のように `dir/index.tsx` の形でも、Screen が直接描かなければ部品です。
 1 つのルート（Screen）に対して 1 つ以上のセクションコンテナを配置します。同じセクションコンテナを別のルートから呼び出すことも許可されます。
 
-### Screen から見える公開パス（`pnpm test:screens` が検査）
+### Screen から見える公開パス（`pnpm test scripts/structure/routes/screens.test.mjs` が検査）
 
 Screen が import するのは **セクションコンテナそのもの** です。実体は次のどちらかです。
 
@@ -206,7 +206,7 @@ Screen が import するのは **セクションコンテナそのもの** で�
 
 複製してよいかの方針は [フォークでの拡張の方針](フォークでの拡張の方針_コピーと受け口の使い分け.md) を参照。ここでは複製できるようにするコンテナ側の条件を書きます。
 
-- `index.tsx` から部品を export する（部品は全部公開で、読むのは入口だけ。CLAUDE.md `core_ui`、lint `core-ui-entry`）。下流が `index.tsx` を `_components/` に複製したら、部品の import を入口（`@/features/core/wallet/components/WalletBalance`）へ向ける。無ければ上流へ `/order`
+- `index.tsx` から部品を export する（部品は全部公開で、読むのは入口だけ。CLAUDE.md `core_ui`、lint `entry/only-entries`）。下流が `index.tsx` を `_components/` に複製したら、部品の import を入口（`@/features/core/wallet/components/WalletBalance`）へ向ける。無ければ上流へ `/order`
 - HTTP は hook 経由のみ。client service の直叩きは hook に昇格する
 - トップレベルの props（例: `WalletBalance` の `slug / phoneVerifiedAt / currentPhoneNumber / initialWallets`）は公開契約。追加は自由（§3 の `initial<Name>` も追加）、改名・必須化は `.notices` で通知
 

@@ -4,8 +4,16 @@ import crypto from "node:crypto";
 import path from "node:path";
 import type { NextConfig } from "next";
 
+import { getAppEnv } from "./src/lib/appEnv";
+import { readForkIdentity } from "@/lib/forkOwnership/node.mjs";
+
 // ビルドごとに一意なID（デプロイ検知用）
 const buildId = crypto.randomUUID();
+
+// 門番の全開スイッチ FEATURE_GATE_OPEN を本番のビルドで効かせてよいか(Tier1 = fork_id が next-starter のときだけ)。
+// 実行時には .claude/rules/project.md を読めないので build 時に計算して inline する(fork の build では fork の project.md から "false")。
+// env の inline が勝つので Vercel の環境変数では上書きできない。読み手: src/featureGate/openSwitch.ts
+export const featureGateTier1 = String(readForkIdentity(__dirname).isTier1);
 
 // 画像最適化 (next/image) の有効化スイッチ。
 // IMAGE_OPTIMIZATION=enabled のときだけ Next/Vercel の画像最適化（リサイズ・WebP変換・srcset）を有効にする。
@@ -65,9 +73,15 @@ const imageRemotePatterns: ImageRemotePatterns = [
 
 /** @type {import('next').NextConfig} */
 const nextConfig: NextConfig = {
+  // AI エージェントの下の next dev(16.3 以降)が、追跡中の AGENTS.md に nextjs-agent-rules の塊を書き足すのを止める。
+  // エージェントへの案内の中身は CLAUDE.md の側で持つ(AGENTS.md はそこへの入口だけ)。false なら既にある塊も next dev が消す
+  agentRules: false,
   generateBuildId: () => buildId,
   env: {
     NEXT_BUILD_ID: buildId,
+    // 段階(@/lib/appEnv)。正規化した値(無い・知らない値 = production)をビルドに埋め込み、client でも同じ答えにする
+    APP_ENV: getAppEnv(),
+    FEATURE_GATE_TIER1: featureGateTier1,
   },
   serverExternalPackages: ["firebase-admin", "mediainfo.js"],
   // mediaProbe（@/lib/mediaProbe）が使う mediainfo.js の WASM をサーバーレス関数バンドルへ
@@ -79,11 +93,6 @@ const nextConfig: NextConfig = {
     "/api/**": [
       "./node_modules/.pnpm/mediainfo.js@*/node_modules/mediainfo.js/dist/MediaInfoModule.wasm",
       "./node_modules/mediainfo.js/dist/MediaInfoModule.wasm",
-      // sharp 0.35 が .node から OS 経由で読む libvips 本体。Next 16.1〜16.2 の Turbopack の追跡に載らず、
-      // 無いと本番（Vercel）で ERR_DLOPEN_FAILED になり画像の描き直しが全て失敗する。
-      // Next 16.3 以上では追跡に載る。更新したら、関数サイズと読み込みを確かめてこの指定を外す。
-      // ※ stripImageMetadata を API ルート以外から呼ぶフォークは、その route キーを追加すること。
-      "./node_modules/.pnpm/@img+sharp-libvips-linux-x64@*/node_modules/@img/sharp-libvips-linux-x64/lib/**",
     ],
   },
   images: {

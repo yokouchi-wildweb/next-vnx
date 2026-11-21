@@ -1,7 +1,7 @@
 // src/features/core/pairedDevice/services/server/session/principalGuard.test.mts
 // principalGuard / requireCurrentPrincipal の判定順と、orUser のユーザー判定の回帰テスト
 // 端末・ユーザーのセッションと next/navigation をモックして実際のガードを動かす
-// 実行: pnpm test:device-route
+// 実行: pnpm test src/features/core/pairedDevice/services/server/session/principalGuard.test.mts
 
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
@@ -16,7 +16,7 @@ mock.module("./getSessionDevice.ts", {
   namedExports: { getSessionDevice: async () => currentDevice },
 });
 mock.module("@/features/core/auth/services/server/session/getSessionUser", {
-  namedExports: { getSessionUser: async () => currentUser },
+  namedExports: { getSessionUser: async () => currentUser, getSessionUserForRoute: async () => currentUser },
 });
 mock.module("next/navigation", {
   namedExports: {
@@ -31,7 +31,7 @@ mock.module("next/navigation", {
 
 const { principalGuard, requireCurrentPrincipal } = await import("./principalGuard.ts");
 const { matchesPrincipalUserRule } = await import(
-  "@/features/core/pairedDevice/utils/principalUserRule.ts"
+  "@/features/pairedDevice/utils/principalUserRule.ts"
 );
 
 const staffTablet: FakeDevice = { deviceId: "d1", kind: "staff_tablet", label: "T", scope: { storeId: "s1" } };

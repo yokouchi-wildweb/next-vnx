@@ -6,7 +6,7 @@
 import { UserPageTitle } from "@/app/(user)/_layout/PageTitle";
 import { UserPage } from "@/app/(user)/_layout/UserPage";
 import { Stack } from "@/components/Layout/Stack";
-import type { ScreenProps } from "@/lib/screens/types";
+import type { ScreenProps } from "@/lib/screens";
 import { WalletBalance } from "@/features/core/wallet/components/WalletBalance";
 
 import { loadWalletBalanceScreen, type WalletBalanceScreenParams } from "./loader";
@@ -16,7 +16,7 @@ export async function WalletBalanceScreen(props: ScreenProps<WalletBalanceScreen
 
   return (
     <UserPage containerType="narrowStack">
-      <Stack space={6}>
+      <Stack gap="lg">
         <UserPageTitle>{data.label}管理</UserPageTitle>
         <WalletBalance
           slug={data.slug}

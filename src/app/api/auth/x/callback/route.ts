@@ -5,10 +5,7 @@ import { NextResponse } from "next/server";
 import { createApiRoute } from "@/wiring/apiRoute";
 import { sanitizeRedirectPath } from "@/lib/url";
 import { exchangeXCodeForToken } from "@/lib/x";
-import {
-  X_OAUTH_STATE_COOKIE,
-  X_OAUTH_CODE_VERIFIER_COOKIE,
-} from "@/lib/x/constants";
+import { X_OAUTH_STATE_COOKIE, X_OAUTH_CODE_VERIFIER_COOKIE } from "@/lib/x";
 import { userXProfileService } from "@/features/core/userXProfile/services/server/userXProfileService";
 
 /**
@@ -101,16 +98,14 @@ export const GET = createApiRoute(
         await exchangeXCodeForToken(code, codeVerifier, callbackUrl);
 
       // X ユーザー情報を取得
-      const { data: xUser } = await client.v2.me({
-        "user.fields": ["profile_image_url"],
-      });
+      // プロフィール画像は取らない(外部ログインの画像はどの provider でも保存しない)
+      const { data: xUser } = await client.v2.me();
 
       // ユーザーに X プロフィール + 暗号化トークンを紐付け
       await userXProfileService.linkXAccount(sessionUser.userId, {
         xUserId: xUser.id,
         username: xUser.username,
         displayName: xUser.name,
-        profileImageUrl: xUser.profile_image_url,
         accessToken,
         refreshToken: refreshToken ?? "",
         tokenExpiresAt: Date.now() + expiresIn * 1000,

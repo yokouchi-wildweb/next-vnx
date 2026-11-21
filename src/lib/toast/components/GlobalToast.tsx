@@ -5,13 +5,15 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-import { useFrameDimsStyle } from "@/hooks/useFrameDimsStyle";
-import { useIsClient } from "@/hooks/useIsClient";
 import { cn } from "@/lib/cn";
+import { useFrameDimsStyle } from "@/lib/frameDims";
+import { useIsClient } from "@/lib/isClient";
 import { useToastStore } from "../stores";
+import { toastConfig } from "../config";
 import { TOAST_EXIT_ANIMATION_DURATION } from "../constants";
-import type { ToastPosition, ToastLayer, Toast } from "../types";
+import type { ToastPosition, Toast } from "../types";
 import { ToastItem } from "./ToastItem";
+import { zLayerClass } from "@/lib/zLayer";
 
 const POSITION_CLASSES: Record<ToastPosition, string> = {
   center: "inset-0 flex items-center justify-center",
@@ -41,13 +43,6 @@ const EXIT_ANIMATION_CLASSES: Record<ToastPosition, string> = {
   "bottom-left": "animate-out slide-out-to-left fade-out duration-150 fill-forwards",
   "bottom-center": "animate-out slide-out-to-bottom fade-out duration-150 fill-forwards",
   "bottom-right": "animate-out slide-out-to-right fade-out duration-150 fill-forwards",
-};
-
-const LAYER_CLASSES: Record<ToastLayer, string> = {
-  alert: "alert-layer",
-  super: "super-layer",
-  ultimate: "ultimate-layer",
-  apex: "apex-layer",
 };
 
 /**
@@ -129,9 +124,11 @@ export function GlobalToast() {
   const animationClass = isExiting
     ? EXIT_ANIMATION_CLASSES[displayedToast.position]
     : ENTER_ANIMATION_CLASSES[displayedToast.position];
-  const layerClass = LAYER_CLASSES[displayedToast.layer];
+  // トーストの層はいつも toast(浮く物の floating より上、当議会 D189)
+  const layerClass = zLayerClass("toast");
 
   const content = isCenter ? (
+    // eslint-disable-next-line raw-elements/no-raw-element -- toast は components から読まれる土台で、components を読むと読み込みが輪になる (D208)
     <div
       className={cn(
         "fixed pointer-events-none",
@@ -139,8 +136,10 @@ export function GlobalToast() {
         POSITION_CLASSES[displayedToast.position],
       )}
       role="region"
-      aria-label="通知"
+      aria-label={toastConfig.ariaLabel}
+      data-slot="toast-region"
     >
+      {/* eslint-disable-next-line raw-elements/no-raw-element -- toast は components から読まれる土台で、components を読むと読み込みが輪になる (D208) */}
       <div className={animationClass}>
         <ToastItem
           key={displayedToast.id}
@@ -177,7 +176,8 @@ export function GlobalToast() {
 function FramedToastRegion({ className, children }: { className: string; children: ReactNode }) {
   const frameDims = useFrameDimsStyle();
   return (
-    <div className={className} style={frameDims} role="region" aria-label="通知">
+    // eslint-disable-next-line raw-elements/no-raw-element -- toast は components から読まれる土台で、components を読むと読み込みが輪になる (D208)
+    <div className={className} style={frameDims} role="region" aria-label={toastConfig.ariaLabel} data-slot="toast-region">
       {children}
     </div>
   );

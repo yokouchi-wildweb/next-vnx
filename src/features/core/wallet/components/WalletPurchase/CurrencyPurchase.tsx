@@ -5,14 +5,16 @@
 import { useState, useCallback, useMemo } from "react";
 import { Stack } from "@/components/Layout/Stack";
 import { useCoinPurchase } from "@/features/core/purchaseRequest/hooks/useCoinPurchase";
-import type { WalletType } from "@/config/app/currency.config";
+import type { WalletType } from "@/features/wallet/config";
 import type { PurchaseDiscountEffect } from "@/features/core/purchaseRequest/types/couponEffect";
 import { setActiveCoupon, clearActiveCoupon } from "@/features/core/wallet/utils/couponParam";
 import { useActiveBankTransfer } from "@/features/core/bankTransferReview/hooks/useActiveBankTransfer";
+import { useGate } from "@/featureGate/client";
+import { usePurchaseBonuses } from "@/features/core/wallet/hooks/usePurchaseBonuses";
 
 import { SupportedPaymentMethods, type BlockedPaymentMethod } from "../common/SupportedPaymentMethods";
 
-// payment.config.ts の paymentMethods[].id と一致させる（自社銀行振込のメソッド ID）
+// purchaseRequest の config.ts の payment. paymentMethods[].id と一致させる（自社銀行振込のメソッド ID）
 const INHOUSE_BANK_TRANSFER_METHOD_ID = "bank_transfer_inhouse";
 
 import { PurchaseButton } from "./PurchaseButton";
@@ -30,7 +32,14 @@ type CurrencyPurchaseProps = {
   walletType: WalletType;
 };
 
-export function CurrencyPurchase({
+/** 決済の機能が閉じていれば描かない(購入・振込の hook を呼ばない。購入の住所は門番が閉じるので通常は来ない) */
+export function CurrencyPurchase(props: CurrencyPurchaseProps) {
+  const gate = useGate();
+  if (!gate.enabled("payment")) return null;
+  return <CurrencyPurchaseBody {...props} />;
+}
+
+function CurrencyPurchaseBody({
   purchaseAmount,
   paymentAmount,
   currentBalance,
@@ -68,6 +77,19 @@ export function CurrencyPurchase({
     setSelectedPaymentMethod(null);
   }
 
+  // 購入の特典の表示(受け口 purchaseBonuses。提供元が 0 なら空 = 今まで通り)
+  const purchaseBonuses = usePurchaseBonuses();
+  const summaryBonuses = purchaseBonuses.forPurchase({
+    walletType,
+    purchaseAmount,
+    paymentMethod: selectedPaymentMethod,
+  });
+  const { forPaymentMethod } = purchaseBonuses;
+  const methodBonuses = useCallback(
+    (method: string) => forPaymentMethod({ walletType, method }),
+    [forPaymentMethod, walletType],
+  );
+
   // 実際の支払い金額（割引適用後）
   const actualPaymentAmount = couponEffect?.finalPaymentAmount ?? paymentAmount;
 
@@ -97,7 +119,7 @@ export function CurrencyPurchase({
   }, []);
 
   return (
-    <Stack space={6}>
+    <Stack gap="lg">
       <PurchaseSummaryCard
         purchaseAmount={purchaseAmount}
         paymentAmount={actualPaymentAmount}
@@ -105,6 +127,7 @@ export function CurrencyPurchase({
         walletType={walletType}
         discountAmount={couponEffect?.discountAmount}
         originalPaymentAmount={couponEffect ? paymentAmount : undefined}
+        bonuses={summaryBonuses}
       />
       <CouponInput
         paymentAmount={paymentAmount}
@@ -116,6 +139,7 @@ export function CurrencyPurchase({
         value={selectedPaymentMethod}
         onChange={setSelectedPaymentMethod}
         blockedMethods={blockedMethods}
+        methodBonuses={methodBonuses}
       />
       <PurchaseButton
         onPurchase={purchase}

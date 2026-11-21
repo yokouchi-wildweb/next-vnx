@@ -2,7 +2,7 @@
 // bulkAddRelation / bulkRemoveRelation の実 DB テスト。
 // 開発 DB に専用の表 test_crud_rel_*（本体・関連先・中間）を作り、終了時に DROP する（それ以外には書かない）。
 // DATABASE_URL が無ければ全件 skip。
-// 実行: pnpm test:crud-bulk-relation-db
+// 実行: pnpm test --db src/lib/crud/drizzle/bulkRelation.db.test.ts
 
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
@@ -14,7 +14,7 @@ import { config as loadEnv } from "dotenv";
 import { sql } from "drizzle-orm";
 import { pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
 
-const envFile = resolve(process.cwd(), process.env.APP_ENV ?? ".env.development");
+const envFile = resolve(process.cwd(), process.env.ENV_FILE ?? ".env.development");
 if (existsSync(envFile)) loadEnv({ path: envFile, quiet: true });
 
 const skip = (process.env.DATABASE_URL ?? "").trim().length === 0;
@@ -53,7 +53,7 @@ describe("bulkAddRelation / bulkRemoveRelation", { skip }, () => {
   };
 
   const buildService = async (bulkMode: "detail" | "aggregate") => {
-    const { createCrudService } = await import("@/lib/crud/drizzle");
+    const { createCrudService } = await import("../server");
     return createCrudService(OwnerTable, {
       idType: "uuid",
       useSoftDelete: true,

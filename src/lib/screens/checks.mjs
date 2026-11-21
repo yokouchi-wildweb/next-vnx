@@ -3,6 +3,21 @@
 // fork が独自の検査を書くときもここを import する(screens.test.mjs は import した時点でテストを登録する)。
 // 設計: src/lib/screens/README.md
 
+import { classifyDottedName, UI_CONFIG_FILE } from "../districtMap/index.mjs";
+
+/**
+ * @typedef {{ screenDir: string, file: string, name: string }} SwitchTarget 1 行スイッチの向け先(screenDir = 向け先のディレクトリ名、file = import パスの末尾、name = default に束ねた export 名)
+ * @typedef {"in-screen" | "orphan" | "no-default"} RouteReplaceReason
+ * @typedef {{ path: string, reason: RouteReplaceReason }} RouteReplaceProblem
+ */
+
+/**
+ * 素のオブジェクト(配列・null でない)か
+ * @param {unknown} value
+ * @returns {value is Record<string, unknown>}
+ */
+const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
+
 /**
  * コメントを除去する(行コメントとブロックコメント)。
  * 文字列・テンプレートリテラルの中は触らず、行コメント内の「/」+「*」をブロックコメントの開始と誤認しない
@@ -10,6 +25,8 @@
  * 行コメントは改行を残して消す(行番号を保つ)。
  * 既知の限界: 正規表現リテラルは追跡しない。`//` や引用符・バッククォートを含む正規表現が
  * page.tsx / Screen / loader にあると、その行以降の判定がずれることがある(検査対象のファイルでは稀)。
+ * @param {string} src
+ * @returns {string}
  */
 export function stripComments(src) {
   let out = "";
@@ -63,52 +80,150 @@ export function stripComments(src) {
 /** page.tsx が Screen を置けるディレクトリ(既定画面 / 下流の差し替え画面) */
 export const SCREEN_DIRS = ["_screen", "_components"];
 
-/** 提供者(upstream)の既定の実装を置くディレクトリ。fork のカスタムは隣にドット区切り名で置く(W) */
+/** 提供者(upstream)の既定の実装を置くディレクトリ。fork の丸ごと置き換えは隣に <名前>.replace.ts(x) で置く(W) */
 export const DEFAULT_IMPL_DIRS = ["_screen", "_layout"];
 
 /**
- * DEFAULT_IMPL_DIRS 配下のドット区切り名のファイル(拡張子を除いた名前に "." を含む: `UserLayout.custom.tsx`)を返す。
- * ドット区切り名 = fork のカスタムの印なので、upstream はこれを作らない(test:screens が Tier1 でだけ検査する)。
- * `*.test.*` は除く(test はカスタムではない)
+ * DEFAULT_IMPL_DIRS 配下の点つきの名前(テストを除く)と、その形(dottedNames.mjs の classifyDottedName の kind)
+ * @param {string[]} files repo 相対パス
+ */
+function dottedInImplDirs(files) {
+  const out = [];
+  for (const file of files) {
+    const segments = file.split("/");
+    const base = segments.pop() ?? "";
+    if (!segments.some((segment) => DEFAULT_IMPL_DIRS.includes(segment))) continue;
+    const { kind } = classifyDottedName(base);
+    // 素の名前とテスト(`UserLayout.test.tsx`、既定の隣に置いてよい)は点つきの名前として扱わない
+    if (kind === "plain" || kind === "test") continue;
+    out.push({ file, kind, base, dir: segments[segments.length - 1] });
+  }
+  return out;
+}
+
+/**
+ * DEFAULT_IMPL_DIRS 配下の fork の置き換えの印(classifyDottedName が replace = 丸ごと置き換え・override = 一部の上書きと判定する名前)を返す。
+ * 置き換えの印は fork の物なので upstream はこれを作らない(pnpm test scripts/structure/routes/screens.test.mjs が Tier1 でだけ検査する、設定 D101)。
+ * 点つきの名前を全部止めるのではない: 1 行スイッチの既定 `<名前>.default`・枠の描画用の設定 `config.ui.ts`(設定 D38)・テストは印でないので返さない
  * @param {string[]} files repo 相対パス
  */
 export function findDotNamedFiles(files) {
-  return files.filter((file) => {
-    const segments = file.split("/");
-    const base = segments.pop();
-    if (!segments.some((segment) => DEFAULT_IMPL_DIRS.includes(segment))) return false;
-    const stem = base.replace(/\.[^.]+$/, "");
-    // test(`UserLayout.test.tsx`)はカスタムではない(既定の隣に置いてよい)
-    if (/\.test$/.test(stem)) return false;
-    return stem.includes(".");
+  return dottedInImplDirs(files)
+    .filter(({ kind }) => kind === "replace" || kind === "override")
+    .map(({ file }) => file);
+}
+
+/**
+ * DEFAULT_IMPL_DIRS 配下で許さない点つきの名前を返す: 許すのは丸ごと置き換え `.replace`・テスト・1 行スイッチの既定 `.default` と、
+ * 枠の `_layout/` の直下の描画用の設定 `config.ui.ts`(地区の UI_CONFIG_FILE、設定 D38)だけ。旧い fork の名前の印(`UserLayout.acme.tsx`)・
+ * `.override` などは止める。全 Tier で検査する(移し方は dottedNames.mjs の MARKER_MIGRATION_NOTICE)
+ * @param {string[]} files repo 相対パス
+ */
+export function findMarkerNamedFiles(files) {
+  return dottedInImplDirs(files)
+    .filter(({ kind, base, dir }) => kind !== "replace" && kind !== "default" && !(base === UI_CONFIG_FILE && dir === "_layout"))
+    .map(({ file }) => file);
+}
+
+/**
+ * DEFAULT_IMPL_DIRS 配下の孤立した <名前>.replace.ts(x)(隣に置き換える既定 <名前>.ts(x) か <名前>/index.ts(x) が無い)を返す。全 Tier で検査する
+ * @param {string[]} files repo 相対パス(同じ一覧の中で既定を探す)
+ */
+export function findOrphanReplaceFiles(files) {
+  const present = new Set(files);
+  return findDotNamedFiles(files).filter((file) => {
+    const match = /^(.*)\/([^/]+)\.replace\.tsx?$/.exec(file);
+    if (!match) return false;
+    const [, dir, name] = match;
+    return ![`${name}.tsx`, `${name}.ts`, `${name}/index.tsx`, `${name}/index.ts`].some((rel) => present.has(`${dir}/${rel}`));
   });
+}
+
+/**
+ * DEFAULT_IMPL_DIRS 配下の <名前>.replace.ts(x) が置き換える既定を持つか(全 Tier。pnpm check extensions の孤立の検査 scripts/structure/extensions/orphans.mjs が回す)。
+ * 置き換えられる既定 = そのルートの page.tsx / layout.tsx の 1 行スイッチの向け先(`./_screen/<名前>`・`./_layout/<名前>`、向け先が <名前>.replace でも同じ)か、
+ * 隣の 1 行スイッチの既定 <名前>.default.ts(x)。隣に印なしの <名前> があるだけの部品(枠の中の部品など)は置き換えの口でない:
+ * fork の部品はルートの _components/ に印なしの名前で置く。
+ * `_screen/` の下の .replace は向け先でも .default の隣でも全部 in-screen(_screen/ に fork の物を混ぜない。
+ * 画面の丸ごとの差し替えは <ルート>/_components/<X>Screen.tsx + page.tsx のスイッチ、README §1「fork の物は _components/」)
+ * @param {string[]} files repo 相対パス
+ * @param {(path: string) => string | null} readText page.tsx / layout.tsx の中身
+ * @returns {RouteReplaceProblem[]} in-screen = `_screen/` の下 /
+ *   orphan = 隣に <名前> も無い / no-default = 隣にあるが既定でない
+ */
+export function findRouteReplaceProblems(files, readText) {
+  const present = new Set(files);
+  const targets = new Set();
+  for (const file of files) {
+    const name = file.slice(file.lastIndexOf("/") + 1);
+    const parse = /^page\.tsx?$/.test(name) ? parseSwitchPage : /^layout\.tsx?$/.test(name) ? parseSwitchLayout : null;
+    if (!parse || !file.startsWith("src/app/")) continue;
+    const target = parse(readText(file) ?? "").target;
+    if (target) targets.add(`${file.slice(0, file.lastIndexOf("/"))}/${target.screenDir}/${target.file.replace(/\.replace$/, "")}`);
+  }
+  const orphans = new Set(findOrphanReplaceFiles(files));
+  /** @type {RouteReplaceProblem[]} */
+  const problems = [];
+  for (const file of findDotNamedFiles(files)) {
+    const match = /^(.*)\/([^/]+)\.replace\.tsx?$/.exec(file);
+    if (!match) continue;
+    const [, dir, name] = match;
+    if (dir.split("/").includes("_screen")) {
+      problems.push({ path: file, reason: "in-screen" });
+      continue;
+    }
+    if (orphans.has(file)) {
+      problems.push({ path: file, reason: "orphan" });
+      continue;
+    }
+    const hasDefault = [`${name}.default.tsx`, `${name}.default.ts`].some((rel) => present.has(`${dir}/${rel}`));
+    if (!targets.has(`${dir}/${name}`) && !hasDefault) problems.push({ path: file, reason: "no-default" });
+  }
+  return problems.sort((a, b) => (a.path < b.path ? -1 : 1));
 }
 
 /** fork 所有のディレクトリ(下流の差し替え画面と page 専用部品)。upstream はここにファイルを置かない */
 export const FORK_OWNED_DIR = "_components";
 
 /**
+ * findRouteReplaceProblems の 1 件を直し方つきの文にする(pnpm test scripts/structure/routes/screens.test.mjs と pnpm check extensions が同じ文を出す)
+ * @param {RouteReplaceProblem} problem
+ * @returns {string}
+ */
+export function describeRouteReplaceProblem({ path, reason }) {
+  if (reason === "in-screen") {
+    const segments = path.split("/");
+    const route = segments.slice(0, segments.indexOf("_screen")).join("/");
+    const name = segments[segments.length - 1].replace(/\.replace\.tsx?$/, "");
+    const screen = name.endsWith("Screen") ? name : `${name}Screen`;
+    return `${path}: _screen/ に fork の物は置かない(.replace も不可)。画面を丸ごと替えるなら ${route}/${FORK_OWNED_DIR}/${screen}.tsx に置いて ${route}/page.tsx の 1 行スイッチを ./${FORK_OWNED_DIR}/${screen} に向け、部品なら ${route}/${FORK_OWNED_DIR}/ に印なしの名前で置いて import を直す`;
+  }
+  if (reason === "orphan") return `${path}: 隣に置き換える既定が無い(孤立した .replace。既定の名前に合わせるか消す)`;
+  return `${path}: 置き換えの口でない部品の .replace(置き換えられるのは page.tsx / layout.tsx の 1 行スイッチの向け先と <名前>.default の隣だけ)。fork の部品はルートの ${FORK_OWNED_DIR}/ に印なしの名前で置き、import を直す`;
+}
+
+/**
  * src/app 配下で FORK_OWNED_DIR のセグメントを持つファイルを返す。
  * `_` の意味は場所で違う: `_screen/`・`_layout/` = 提供者の既定、`_components/` = fork 所有。
- * upstream が `_components/` に置くと fork の置き場と衝突するので、test:screens が Tier1 でだけ検査する
+ * upstream が `_components/` に置くと fork の置き場と衝突するので、pnpm test scripts/structure/routes/screens.test.mjs が Tier1 でだけ検査する
  * @param {string[]} files repo 相対パス
  */
 export function findForkOwnedDirFiles(files) {
   return files.filter((file) => file.startsWith("src/app/") && file.split("/").slice(0, -1).includes(FORK_OWNED_DIR));
 }
 
-/** Next.js が page.tsx で認める設定 export の名前(値は page.tsx 自体に書く。Next が静的解析するため re-export 不可) */
-const PAGE_CONFIG_EXPORTS = [
-  "metadata",
-  "viewport",
-  "dynamic",
-  "revalidate",
-  "dynamicParams",
-  "fetchCache",
-  "runtime",
-  "preferredRegion",
-  "maxDuration",
-];
+/** page.tsx に書ける設定 export の名前(値は page.tsx 自体に書く。Next が静的解析するため re-export 不可) */
+const PAGE_CONFIG_EXPORTS = ["metadata", "viewport", "preferredRegion", "maxDuration"];
+
+/**
+ * cacheComponents と両立しない segment config の名(書かない)。可否は lint segment-config/cc-incompatible が判じる
+ * (上流 error・fork warn)ので、切り替えの形の検査では取り除いて形だけを見る(lint と二重に落とさない)。
+ * cacheComponents を有効にする区切りで、ここからも外して形の違反にする
+ */
+const CC_INCOMPATIBLE_SEGMENT_CONFIG = ["dynamic", "dynamicParams", "fetchCache", "revalidate", "runtime"];
+
+/** 切り替えの形の検査が取り除く設定 export の名前(書ける物と、lint が判じる 5 つ) */
+const STRIPPED_CONFIG_EXPORTS = [...PAGE_CONFIG_EXPORTS, ...CC_INCOMPATIBLE_SEGMENT_CONFIG];
 
 /** Screen のファイルから default と一緒に re-export してよい名前(Next が実行時に読む値・関数) */
 export const REEXPORTABLE_FROM_SCREEN = ["metadata", "generateMetadata", "viewport", "generateViewport"];
@@ -116,9 +231,15 @@ export const REEXPORTABLE_FROM_SCREEN = ["metadata", "generateMetadata", "viewpo
 /**
  * `start` 以降で最初に現れる open と対応する close の位置(括弧の釣り合い)を返す。
  * 文字列リテラル・テンプレートリテラル内の括弧は数えない。見つからなければ -1
+ * @param {string} src
+ * @param {number} start
+ * @param {string} open
+ * @param {string} close
+ * @returns {number}
  */
 export function findBalancedEnd(src, start, open, close) {
   let depth = 0;
+  /** @type {string | null} */
   let quote = null;
   for (let i = start; i < src.length; i += 1) {
     const ch = src[i];
@@ -140,9 +261,13 @@ export function findBalancedEnd(src, start, open, close) {
   return -1;
 }
 
-/** `export const metadata = {...};` / `export const dynamic = "force-dynamic";` などの設定 export を 1 つ取り除く */
+/**
+ * `export const metadata = {...};` / `export const dynamic = "force-dynamic";` などの設定 export を 1 つ取り除く
+ * @param {string} src
+ * @returns {string | null} 取り除いた後の中身。無ければ null
+ */
 function stripConfigExport(src) {
-  const re = new RegExp(`export\\s+(const|let)\\s+(${PAGE_CONFIG_EXPORTS.join("|")})\\b[^=]*=\\s*`);
+  const re = new RegExp(`export\\s+(const|let)\\s+(${STRIPPED_CONFIG_EXPORTS.join("|")})\\b[^=]*=\\s*`);
   const m = re.exec(src);
   if (!m) return null;
   const valueStart = m.index + m[0].length;
@@ -164,7 +289,11 @@ function stripConfigExport(src) {
   return src.slice(0, m.index) + src.slice(cut);
 }
 
-/** `export async function generateMetadata(...) {...}` / `generateViewport` を 1 つ取り除く */
+/**
+ * `export async function generateMetadata(...) {...}` / `generateViewport` を 1 つ取り除く
+ * @param {string} src
+ * @returns {string | null} 取り除いた後の中身。無ければ null
+ */
 function stripGenerateMetadata(src) {
   const m = /export\s+(async\s+)?function\s+(generateMetadata|generateViewport)\s*\(/.exec(src);
   if (!m) return null;
@@ -178,7 +307,11 @@ function stripGenerateMetadata(src) {
   return src.slice(0, m.index) + src.slice(braceEnd + 1);
 }
 
-/** import 文を 1 つ取り除き、import 元を返す */
+/**
+ * import 文を 1 つ取り除き、import 元を返す
+ * @param {string} src
+ * @returns {{ src: string, source: string } | null}
+ */
 function stripImport(src) {
   const m = /import\s+(type\s+)?[\s\S]*?\s+from\s+["']([^"']+)["']\s*;?/.exec(src);
   if (!m) return null;
@@ -192,6 +325,8 @@ export const ROUTE_LOADER_FILE = "loader";
  * page.tsx が許される import 元か。
  * 設定 export(metadata / generateMetadata)に必要なもの: next(型)、lib、config、ルート内 loader。
  * 画面ロジックに当たるもの(セクションコンテナ・hook・next/navigation 等)は不可
+ * @param {string} source
+ * @returns {boolean}
  */
 function isAllowedImportSource(source) {
   if (source === "next") return true;
@@ -201,7 +336,7 @@ function isAllowedImportSource(source) {
   return false;
 }
 
-/** layout.tsx のスイッチ先のディレクトリ(既定の組み立て `_layout/<Name>Layout.tsx`、fork のカスタムはその隣のドット区切り名) */
+/** layout.tsx のスイッチ先のディレクトリ(既定の組み立て `_layout/<Name>Layout.tsx`、fork の丸ごと置き換えはその隣の <Name>Layout.replace.tsx) */
 export const LAYOUT_DIRS = ["_layout"];
 
 /** スイッチの種類ごとの文言(page と layout は同じ検査関数を共有する。報告書 §2「Screen と Layout は同じ概念の対」) */
@@ -216,13 +351,14 @@ const SWITCH_KINDS = {
  * 設定 export(metadata / dynamic 等)、generateMetadata、それらに必要な import。
  * @param {string} source ファイルの内容
  * @param {"page" | "layout"} kind
- * @returns {{ problems: string[], target: { screenDir: string, file: string, name: string } | null }}
+ * @returns {{ problems: string[], target: SwitchTarget | null }}
  *   problems が空ならスイッチ形。target は参照先(screenDir = 参照先のディレクトリ名、file = import パスの末尾、name = default に束ねた export 名)
  */
 function parseSwitchModule(source, kind) {
   const { file: fileLabel, dirs, target: targetLabel, example } = SWITCH_KINDS[kind];
   const dirLabel = dirs.map((dir) => `./${dir}/`).join(" または ");
   const problems = [];
+  /** @type {SwitchTarget | null} */
   let target = null;
   let src = stripComments(source);
 
@@ -240,13 +376,18 @@ function parseSwitchModule(source, kind) {
     } else {
       const name = defaultSpec.replace(/\s+as\s+default$/, "").trim();
       target = { screenDir, file: file.replace(/\.tsx?$/, ""), name };
+      // 指す先は既定(印なし)か丸ごと置き換え <X>.replace だけ
+      const kind = classifyDottedName(`${target.file.split("/").pop()}.tsx`).kind;
+      if (kind !== "plain" && kind !== "replace") {
+        problems.push(`指す先 ./${screenDir}/${target.file} は既定の <X> か丸ごと置き換えの <X>.replace だけ(旧い fork の印は共有の棚の印の移行の notice で改名する)`);
+      }
     }
     for (const spec of specifiers) {
       if (spec === defaultSpec) continue;
       if (REEXPORTABLE_FROM_SCREEN.includes(spec)) continue;
       if (spec === "default") {
         problems.push(`${targetLabel} は default export しない。\`export { ${example} as default } from ...\` の形で束ねる`);
-      } else if (PAGE_CONFIG_EXPORTS.includes(spec)) {
+      } else if (STRIPPED_CONFIG_EXPORTS.includes(spec)) {
         problems.push(`\`${spec}\` は ${targetLabel} から re-export できない(Next が静的解析するため ${fileLabel} 自体に書く)`);
       } else {
         problems.push(`${targetLabel} から re-export できる名前は default と ${REEXPORTABLE_FROM_SCREEN.join(" / ")} だけ(${spec})`);
@@ -280,7 +421,7 @@ function parseSwitchModule(source, kind) {
  * 許されるもの: `./_screen/<X>` または `./_components/<X>` からの `export { <Name> as default[, metadata, generateMetadata] }` 1 つ、
  * 設定 export(metadata / dynamic 等)、generateMetadata、それらに必要な import。
  * @param {string} source page.tsx の内容
- * @returns {{ problems: string[], target: { screenDir: string, file: string, name: string } | null }}
+ * @returns {{ problems: string[], target: SwitchTarget | null }}
  *   problems が空ならスイッチ形。target は参照先(screenDir = "_screen" | "_components"、file = import パスの末尾、name = default に束ねた export 名)
  */
 export function parseSwitchPage(source) {
@@ -291,7 +432,7 @@ export function parseSwitchPage(source) {
  * 枠を描く layout.tsx を解析し、1 行スイッチ形かどうかと参照先を返す(page.tsx と同じ検査。参照先は `./_layout/<X>`)。
  * 例: `export { UserLayout as default } from "./_layout/UserLayout";`
  * @param {string} source layout.tsx の内容
- * @returns {{ problems: string[], target: { screenDir: string, file: string, name: string } | null }} screenDir は常に "_layout"
+ * @returns {{ problems: string[], target: SwitchTarget | null }} screenDir は常に "_layout"
  */
 export function parseSwitchLayout(source) {
   return parseSwitchModule(source, "layout");
@@ -354,6 +495,35 @@ export function checkScreenFile(source, name) {
   return problems;
 }
 
+/** 管理のページ(src/app/admin の下)の枠の行を描く部品 */
+export const ADMIN_PAGE_COMPONENT = "AdminPage";
+const ADMIN_PAGE_IMPORT = /import\s+(?:type\s+)?(?:(\w+)\s*,?\s*)?(?:\{([^}]*)\})?\s*from\s*["']((?:@\/app\/admin|\.{1,2}(?:\/\.\.)*)\/_layout\/AdminPage)["']/g;
+
+/**
+ * 管理のページの Screen の検査(全 Tier、例外なし)。管理のヘッダーの行は AdminPage が描くので、AdminPage を描かないページには
+ * ヘッダーが出ない(D134)。Screen のファイル自身が AdminPage を import して `<AdminPage …>` を描くことを字面で読む。
+ * 限界: 子の部品の中で AdminPage を描く形(Screen が `<MyShell>` を返し、その中で AdminPage)は読まずに止める
+ * (ページがヘッダーの行を描く決定のとおり、Screen が AdminPage を描き、子はその中に置く)
+ * @param {string} source Screen ファイルの内容
+ * @returns {string[]} 問題(空なら合格)
+ */
+export function checkAdminPageScreen(source) {
+  const src = stripComments(source);
+  const locals = new Set();
+  for (const m of src.matchAll(ADMIN_PAGE_IMPORT)) {
+    if (m[1]) locals.add(m[1]);
+    for (const spec of (m[2] ?? "").split(",")) {
+      const named = /^\s*(?:type\s+)?(\w+)(?:\s+as\s+(\w+))?\s*$/.exec(spec);
+      if (named && named[1] === ADMIN_PAGE_COMPONENT) locals.add(named[2] ?? named[1]);
+    }
+  }
+  const renders = [...locals].some((local) => new RegExp(`<${local}[\\s>/]`).test(src));
+  if (renders) return [];
+  return [
+    `管理のページの Screen が <${ADMIN_PAGE_COMPONENT}> を描いていない(管理のヘッダーの行は AdminPage が描く。題・中央・右の操作は <${ADMIN_PAGE_COMPONENT} title="…" center={…} actions={…}> で渡し、子の部品は AdminPage の中に置く。ヘッダーを出さないページも AdminPage で包み、隣の frame.ts の宣言 { page: { hide: { header: { sp: true, pc: true } } } } で隠す)`,
+  ];
+}
+
 /**
  * Screen は `@/features/<domain>/components/` 配下のセクションコンテナを読み、その内側(部品、契約外)を直接読まない(must-read §4)。
  * 「部品を持つコンテナ」= `index.tsx` を持つディレクトリ。import 先の途中のディレクトリがコンテナなら違反。
@@ -392,6 +562,9 @@ export function checkScreenImports(source, options) {
 
 /**
  * Screen ファイルが barrel(`export { X } from "./Y"`)なら、実体のファイル名(拡張子なし)を返す。そうでなければ null
+ * @param {string} source Screen ファイルの内容
+ * @param {string} name Screen の名前(named export)
+ * @returns {string | null}
  */
 export function barrelTarget(source, name) {
   const src = stripComments(source);
@@ -403,6 +576,8 @@ export function barrelTarget(source, name) {
  * 再 export しか持たないファイルか(barrel / 旧パス互換の shim)。
  * 全ての export 文が `from` 句付き(`export { X } from` / `export type { X } from` / `export * from` / `export * as ns from`)なら true。
  * 宣言や `export { local }`(from 無し)が 1 つでもあれば false。loader の検査対象から外すために使う(本体は別の場所にある)
+ * @param {string} source
+ * @returns {boolean}
  */
 export function isReexportOnlyFile(source) {
   const src = stripComments(source);
@@ -411,7 +586,12 @@ export function isReexportOnlyFile(source) {
   return !/\bexport\b/.test(rest);
 }
 
-/** 相対 import(`./x` / `../x`)を from ファイルの位置から解決する(node:path に依存しない。`/` 区切り、`\` は `/` に正規化) */
+/**
+ * 相対 import(`./x` / `../x`)を from ファイルの位置から解決する(node:path に依存しない。`/` 区切り、`\` は `/` に正規化)
+ * @param {string} fromFile repo 相対パス
+ * @param {string} source 相対の import 元
+ * @returns {string}
+ */
 function resolveRelative(fromFile, source) {
   const segments = fromFile.replace(/\\/g, "/").split("/").slice(0, -1);
   for (const seg of source.split("/")) {
@@ -425,6 +605,9 @@ function resolveRelative(fromFile, source) {
  * loader が import してはいけない相手: `_components/`(契約外の部品)と Screen ファイル。型だけの import も不可(契約の型を契約外が決める逆転になる)。
  * 相対 import は loader の場所(path)から解決して判定する(`_components/loader.ts` からの `./Part` は `_components/` 内を指す)。
  * Screen 名の判定は相対 import か `_screen/` / `_components/` 配下に限る(`features/<domain>/types/XScreen` のような型ファイルを誤検出しない)
+ * @param {string} source import 元
+ * @param {string} loaderPath loader の repo 相対パス(空なら相対 import を解決しない)
+ * @returns {boolean}
  */
 function isInvertedLoaderImport(source, loaderPath) {
   const resolved = /^\.\.?\//.test(source) && loaderPath ? resolveRelative(loaderPath, source) : source;
@@ -458,7 +641,7 @@ export function checkLoaderFile(source, options) {
 }
 
 // ---------------------------------------------------------------------------
-// 守りの鎖の解析(ルート地図の verified と test:screens の D21 が共有する。字面だけを読む)
+// 守りの鎖の解析(ルート地図の verified と pnpm test scripts/structure/routes/screens.test.mjs の D21 が共有する。字面だけを読む)
 // page.tsx → 採用 Screen → 同じルートの loader → 最寄りの guard.ts → extend の親 → root(defineRootGuard)
 // ---------------------------------------------------------------------------
 
@@ -474,9 +657,10 @@ export function parseLiteral(text) {
   const ws = () => {
     while (i < src.length && /\s/.test(src[i])) i += 1;
   };
-  const expr = (start) => {
+  const expr = (/** @type {number} */ start) => {
     // 値の終わり(同じ深さの , } ])まで読み、字面のまま返す
     let depth = 0;
+    /** @type {string | null} */
     let quote = null;
     for (; i < src.length; i += 1) {
       const ch = src[i];
@@ -494,12 +678,14 @@ export function parseLiteral(text) {
     }
     return { expr: src.slice(start, i).trim() };
   };
+  /** @returns {unknown} */
   const value = () => {
     ws();
     const start = i;
     const ch = src[i];
     if (ch === "{") {
       i += 1;
+      /** @type {Record<string, unknown>} */
       const obj = {};
       for (;;) {
         ws();
@@ -557,16 +743,25 @@ export function parseLiteral(text) {
   return result;
 }
 
-/** parseLiteral の結果に字面で読めない値(`{ expr }`)が含まれるか */
+/**
+ * parseLiteral の結果に字面で読めない値(`{ expr }`)が含まれるか
+ * @param {unknown} value
+ * @returns {boolean}
+ */
 export function hasExpression(value) {
   if (value && typeof value === "object") {
-    if (!Array.isArray(value) && Object.keys(value).length === 1 && typeof value.expr === "string") return true;
+    if (isRecord(value) && Object.keys(value).length === 1 && typeof value.expr === "string") return true;
     return Object.values(value).some(hasExpression);
   }
   return false;
 }
 
-/** `name(` の直後の最初の引数の字面(括弧の釣り合いで切る)。見つからなければ null */
+/**
+ * `name(` の直後の最初の引数の字面(括弧の釣り合いで切る)。見つからなければ null
+ * @param {string} src
+ * @param {string} name
+ * @returns {{ text: string, value: unknown } | null}
+ */
 function firstCallArgument(src, name) {
   const m = new RegExp(`\\b${name}\\s*(?:<[^()]*>)?\\(`).exec(src);
   if (!m) return null;
@@ -578,7 +773,12 @@ function firstCallArgument(src, name) {
   return { text: inner.trim(), value: parseLiteral(inner) };
 }
 
-/** 名前付き import の import 元(`import { a, b as c } from "x"` の a / c)を探す。無ければ null */
+/**
+ * 名前付き import の import 元(`import { a, b as c } from "x"` の a / c)を探す。無ければ null
+ * @param {string} src
+ * @param {string} localName
+ * @returns {{ source: string, imported: string } | null} imported = import 元での名前
+ */
 function namedImportSource(src, localName) {
   for (const m of src.matchAll(/import\s+(?!type\b)\{([^}]*)\}\s*from\s*["']([^"']+)["']/g)) {
     const names = m[1].split(",").map((s) => s.trim()).filter(Boolean);
@@ -591,7 +791,13 @@ function namedImportSource(src, localName) {
   return null;
 }
 
-/** import 元(`@/...` / 相対)を repo 相対のファイルに解決する(fileSet で .ts / .tsx / index を探す)。見つからなければ null */
+/**
+ * import 元(`@/...` / 相対)を repo 相対のファイルに解決する(fileSet で .ts / .tsx / index を探す)。見つからなければ null
+ * @param {string} fromFile import するファイル(repo 相対)
+ * @param {string} source import 元
+ * @param {Set<string>} fileSet repo 相対のファイルの集合
+ * @returns {string | null}
+ */
 export function resolveImportFile(fromFile, source, fileSet) {
   let base;
   if (source.startsWith("@/")) base = `src/${source.slice(2)}`;
@@ -600,7 +806,10 @@ export function resolveImportFile(fromFile, source, fileSet) {
   return [`${base}.ts`, `${base}.tsx`, `${base}/index.ts`, `${base}/index.tsx`, base].find((c) => fileSet.has(c)) ?? null;
 }
 
-/** 管理画面の共通部品の組(src/wiring/adminScreenParts.ts)と、それぞれが serviceRegistry から解く操作 */
+/**
+ * 管理画面の共通部品の組(src/wiring/adminScreenParts.ts)と、それぞれが serviceRegistry から解く操作
+ * @type {Readonly<Record<string, string>>}
+ */
 export const ADMIN_PARTS_OPERATIONS = {
   adminListParts: "search",
   adminEditParts: "get",
@@ -621,7 +830,7 @@ export function checkScreenLoaderCall(source, name) {
   const loaderNames = imp
     ? imp[1].split(",").map((s) => s.trim()).filter((s) => /^load[A-Z]\w*$/.test(s))
     : [];
-  if (loaderNames.length === 0) return { problems: ["同じルートの loader(./loader の load<Name>)を import していない"], loaderName: null, loaderImport: null };
+  if (!imp || loaderNames.length === 0) return { problems: ["同じルートの loader(./loader の load<Name>)を import していない"], loaderName: null, loaderImport: null };
   const fm = new RegExp(`export\\s+(?:async\\s+)?function\\s+${name}\\s*\\(`).exec(src)
     ?? new RegExp(`export\\s+const\\s+${name}\\s*=\\s*(?:async\\s*)?\\(`).exec(src);
   if (!fm) return { problems: [`${name} の関数本体が読めない(export function / export const = (…) => の形にする)`], loaderName: null, loaderImport: null };
@@ -632,6 +841,7 @@ export function checkScreenLoaderCall(source, name) {
   // return 以降(JSX)は読まない: JSX のテキストの引用符で括弧の釣り合いが崩れるため。loader の await は return より前に置く
   let depth = 0;
   let top = "";
+  /** @type {string | null} */
   let quote = null;
   for (let i = bodyOpen + 1; i < src.length; i += 1) {
     const ch = src[i];
@@ -671,7 +881,11 @@ export function checkScreenLoaderCall(source, name) {
 
 const PARTS_CALL_HEAD = /^(admin(?:List|Edit|Create|Sort)Parts)\s*(?:<[^()]*>)?\(\s*["']([\w]+)["']/;
 
-/** `text` の先頭が `adminXxxParts("<domain>"…)` の呼び出しなら、組の名前・domain・閉じ括弧の位置。読めなければ null */
+/**
+ * `text` の先頭が `adminXxxParts("<domain>"…)` の呼び出しなら、組の名前・domain・閉じ括弧の位置。読めなければ null
+ * @param {string} text
+ * @returns {{ partsName: string, domain: string, end: number } | null}
+ */
 function partsCallAt(text) {
   const m = PARTS_CALL_HEAD.exec(text);
   if (!m) return null;
@@ -680,14 +894,16 @@ function partsCallAt(text) {
   return { partsName: m[1], domain: m[2], end };
 }
 
-const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const escapeRegExp = (/** @type {string} */ s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
  * createLoader({ access: <式> }) の式が管理画面の共通部品の組の access か。組の access = domainAccess(domain, 操作) なので、
  * 引数まるごとの形(createLoader(adminListParts("d")))と同じ registry:<domain>.<operation> に読める。
  * 受け付ける形: `adminXxxParts("d"…).access` / 同じファイルで 1 回だけ `const x = adminXxxParts("d"…)` と束ねた `x.access`
- * (組の関数は @/wiring/adminScreenParts から import、domain は文字列の字面)。
+ * (組の関数は `@/wiring/adminScreenParts` から import、domain は文字列の字面)。
  * それ以外(分割代入・別ファイルの組・let / var・名前の再宣言や再代入・`.access` の先まで辿る式)は null(字面で読めない扱い)。
+ * @param {string} src loader の内容(コメントを除いた物)
+ * @param {string} expr access の式の字面
  * @returns {{ partsName: string, domain: string } | null}
  */
 function partsAccessOf(src, expr) {
@@ -717,6 +933,7 @@ function partsAccessOf(src, expr) {
  * loader の createLoader の import 元と access を読む。
  * access はオブジェクトの access の字面、または管理画面の共通部品の組(registry:<domain>.<operation>)。
  * 組は引数まるごと(createLoader(adminListParts("d")))か、access: <組>.access(partsAccessOf の形)。
+ * @param {string} source loader の内容
  * @returns {{ problems: string[], guardImport: string | null, access: unknown, allowStatuses: unknown }}
  */
 export function parseLoaderGuard(source) {
@@ -741,12 +958,12 @@ export function parseLoaderGuard(source) {
     };
   }
   const config = arg.value;
-  if (!config || typeof config !== "object" || Array.isArray(config) || "expr" in config) {
+  if (!isRecord(config) || "expr" in config) {
     return { problems: ["createLoader の引数が字面のオブジェクトでない({ access, … } か管理画面の組 admin*Parts(…))"], guardImport: imp.source, access: null, allowStatuses: null };
   }
   if (!("access" in config)) return { problems: ["createLoader に access が無い"], guardImport: imp.source, access: null, allowStatuses: null };
   const partsAccess =
-    config.access && typeof config.access === "object" && typeof config.access.expr === "string" && Object.keys(config.access).length === 1
+    isRecord(config.access) && typeof config.access.expr === "string" && Object.keys(config.access).length === 1
       ? partsAccessOf(src, config.access.expr)
       : null;
   if (partsAccess) {
@@ -772,6 +989,7 @@ export const GUARD_POLICY_KEYS = ["access", "allowStatuses", "redirectTo", "forb
 
 /**
  * guard.ts を読む: root(@/wiring/pageGuard の defineRootGuard)か、親の extend を import して呼ぶ子か。
+ * @param {string} source guard.ts の内容
  * @returns {{ problems: string[], root: boolean, parentImport: string | null, policy: Record<string, unknown> | null }}
  */
 export function parseGuardFile(source) {
@@ -792,17 +1010,22 @@ export function parseGuardFile(source) {
   }
   const arg = firstCallArgument(src, callee);
   const policy = arg?.value;
-  if (!policy || typeof policy !== "object" || Array.isArray(policy) || "expr" in policy) {
+  if (!isRecord(policy) || "expr" in policy) {
     return { problems: [...problems, `${callee}(…) の方針が字面のオブジェクトでない`], root: Boolean(root), parentImport, policy: null };
   }
   if (hasExpression(policy)) problems.push(`方針に字面で読めない値がある(${JSON.stringify(policy)})`);
+  /** @type {Record<string, unknown>} */
   const ordered = {};
   for (const key of GUARD_POLICY_KEYS) if (key in policy) ordered[key] = policy[key];
   for (const key of Object.keys(policy)) if (!GUARD_POLICY_KEYS.includes(key)) problems.push(`方針の未知のキー ${key}`);
   return { problems, root: Boolean(root), parentImport, policy: ordered };
 }
 
-/** layout(か 1 行スイッチ先)が `guard()` を呼んでいるか(`./guard` から import して await) */
+/**
+ * layout(か 1 行スイッチ先)が `guard()` を呼んでいるか(`./guard` から import して await)
+ * @param {string} source
+ * @returns {boolean}
+ */
 export function layoutCallsGuard(source) {
   const src = stripComments(source);
   const imp = namedImportSource(src, "guard");

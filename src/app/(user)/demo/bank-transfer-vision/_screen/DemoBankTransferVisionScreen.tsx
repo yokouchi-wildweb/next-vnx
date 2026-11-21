@@ -1,10 +1,12 @@
 // src/app/(user)/demo/bank-transfer-vision/_screen/DemoBankTransferVisionScreen.tsx
 // /demo/bank-transfer-vision(デモ)の既定画面。
 
-import type { ScreenProps } from "@/lib/screens/types";
+import type { ScreenProps } from "@/lib/screens";
 import { Section } from "@/components/Layout/Section";
 import { Stack } from "@/components/Layout/Stack";
-import { Main, PageTitle, Para } from "@/components/TextBlocks";
+import { Main } from "@/components/Layout/Main";
+import { PageTitle } from "@/components/TextBlocks/PageTitle";
+import { Para } from "@/components/TextBlocks/Para";
 
 import { BankTransferVisionDemo } from "../BankTransferVisionDemo";
 
@@ -16,7 +18,7 @@ export async function DemoBankTransferVisionScreen(props: ScreenProps) {
   return (
     <Main containerType="contentShell">
       <Section>
-        <Stack space={4}>
+        <Stack gap="md">
           <PageTitle size="xxl" className="font-semibold">
             Bank Transfer Vision
           </PageTitle>

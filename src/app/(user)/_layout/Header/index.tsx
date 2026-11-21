@@ -2,8 +2,8 @@
 
 import type { ReactNode } from "react";
 
-import { APP_HEADER_ELEMENT_ID } from "@/components/AppFrames/constants";
-import { Button } from "@/components/Form/Button/Button";
+import { Button } from "@/components/Button/Button";
+import { Section } from "@/components/Layout/Section";
 
 import { useHeaderData } from "../hooks";
 import { Brand } from "./Brand";
@@ -17,7 +17,7 @@ import { SpNavSwitch } from "./Sp/SpNavSwitch";
  * fork は UserLayout の header slot に `<UserNavigation leading={…} actions={…} menuActions={…} />` を渡す。手順: ../README.md
  */
 export type UserNavigationProps = {
-  /** ブランドの前(#header-left の先頭)。例: 戻るボタン。既定 = なし */
+  /** ブランドの前(header-left の先頭)。例: 戻るボタン。既定 = なし */
   readonly leading?: ReactNode;
   /**
    * ヘッダー右(SP メニューの開閉ボタンの前)。既定 = PC だけに出る「お問い合わせ」。
@@ -30,9 +30,7 @@ export type UserNavigationProps = {
 
 export const UserNavigation = ({ leading, actions, menuActions }: UserNavigationProps = {}) => {
   const {
-    enabled,
     navItems,
-    navEnabled,
     showIcons,
     isMenuOpen,
     closeMenu,
@@ -41,21 +39,15 @@ export const UserNavigation = ({ leading, actions, menuActions }: UserNavigation
     headerOffset,
   } = useHeaderData();
 
-  // ヘッダー自体が無効の場合は何も表示しない
-  if (!enabled) {
-    return null;
-  }
-
-  // ナビの可否は config(HEADER_NAV_ENABLED)。ページ単位で隠すのは Hide* の印の CSS
-  const showSpNav = navEnabled.sp;
-  const showPcNav = navEnabled.pc;
-
+  // ヘッダーとナビを隠す端末・ページ(各ルートの枠の宣言 frame.ts / frame.override.ts)では styles/core/frame.css が display: none にする。
+  // 項目が空(例: ログイン中の項目を [] にした fork)なら、ナビの部品(PC のナビ・SP の開閉ボタンとパネル)を描かない
+  const hasNav = navItems.length > 0;
   return (
-    <header
-      id={APP_HEADER_ELEMENT_ID}
-      data-frame-part="header"
+    <Section
+      as="header"
+      data-slot="header"
       ref={headerRef}
-      className="fixed shadow inset-x-0 top-[var(--app-banner-height,0px)] header-layer border-b border-border bg-header text-header-foreground"
+      className="fixed shadow inset-x-0 top-[var(--app-banner-height,0px)] header-layer border-b border-border bg-header text-header-foreground pt-[max(0px,calc(var(--app-safe-area-top)_-_var(--app-banner-height,0px)))] pl-[var(--app-safe-area-left)] pr-[var(--app-safe-area-right)]"
     >
       <HeaderShell
         left={
@@ -64,7 +56,7 @@ export const UserNavigation = ({ leading, actions, menuActions }: UserNavigation
             <Brand />
           </>
         }
-        center={showPcNav && <PcNavigation items={navItems} showIcons={showIcons} />}
+        center={hasNav ? <PcNavigation items={navItems} showIcons={showIcons} /> : undefined}
         right={
           <>
             {actions === undefined ? (
@@ -75,12 +67,12 @@ export const UserNavigation = ({ leading, actions, menuActions }: UserNavigation
             ) : (
               actions
             )}
-            {showSpNav && <SpNavSwitch isMenuOpen={isMenuOpen} onToggle={toggleMenu} />}
+            {hasNav && <SpNavSwitch isMenuOpen={isMenuOpen} onToggle={toggleMenu} />}
           </>
         }
       />
 
-      {showSpNav && (
+      {hasNav && (
         <SpNavigation
           isOpen={isMenuOpen}
           items={navItems}
@@ -99,6 +91,6 @@ export const UserNavigation = ({ leading, actions, menuActions }: UserNavigation
           }
         />
       )}
-    </header>
+    </Section>
   );
 };

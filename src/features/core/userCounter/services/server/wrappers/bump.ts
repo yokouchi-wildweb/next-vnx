@@ -2,8 +2,8 @@
 
 import { UserCounterTable } from "@/features/core/userCounter/entities/drizzle";
 import { db } from "@/lib/drizzle";
-import type { TransactionClient } from "@/lib/drizzle/transaction";
-import { DomainError } from "@/lib/errors/domainError";
+import type { TransactionClient } from "@/lib/drizzle";
+import { DomainError } from "@/lib/errors";
 import { sql } from "drizzle-orm";
 
 /**

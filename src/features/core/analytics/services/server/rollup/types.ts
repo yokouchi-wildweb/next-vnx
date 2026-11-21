@@ -2,7 +2,7 @@
 // 日次ロールアップ（事前集計）フレームワークの型定義。
 //
 // downstream は RollupMetricConfig を満たす値を
-// src/features/core/analytics/rollupMetrics/<名前>.<fork の名前>.ts に export const metric を置くだけで、
+// src/features/core/analytics/rollupMetrics/<名前>.ts に export const metric を置くだけで、
 // 日次 cron / バックフィル / 読み取りヘルパーの対象になる。
 
 /**
@@ -70,8 +70,19 @@ export type RollupMetricConfig = {
    * 日次 cron のルックバックもこの日より前へは遡らない。
    */
   backfillFrom?: string;
+  /**
+   * 日次 cron が昨日から遡って計算し直す日数（省略 = cron の既定 3 日）。遅れて来るデータ（開封・既読など）を
+   * 後から数え直すメトリクスだけ長くする。実際の日数 = max(この値, cron の実行の lookbackDays)
+   */
+  lookbackDays?: number;
   /** バケット境界のタイムゾーン（省略時 DEFAULT_TIMEZONE） */
   timezone?: string;
+  /**
+   * 有効か（省略 = 常に有効）。false の間は登録が無いものとして扱い、
+   * 一覧・日次 cron・バックフィル・読み取りのどれからも外れる。
+   * 例: 依存する機能が閉じている間は外す `enabled: () => gate.enabled("<機能>")`
+   */
+  enabled?: () => boolean;
 };
 
 /** runDailyRollup の実行結果（メトリクス単位） */

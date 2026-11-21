@@ -3,8 +3,8 @@
 import { Block } from "@/components/Layout/Block";
 import { Flex } from "@/components/Layout/Flex";
 import { Section } from "@/components/Layout/Section";
-import { Span } from "@/components/TextBlocks";
-import type { WalletType } from "@/config/app/currency.config";
+import { Span } from "@/components/TextBlocks/Span";
+import type { WalletType } from "@/features/wallet/config";
 import type { CurrencyConfig } from "@/features/core/wallet/types/currency";
 import { CurrencyDisplay } from "../common/CurrencyDisplay";
 
@@ -16,7 +16,7 @@ type BalanceCardProps = {
 export function BalanceCard({ balance, config }: BalanceCardProps) {
   return (
     <Section className="-mx-4 bg-muted px-4 py-4">
-      <Block className="rounded-lg bg-card" padding="lg">
+      <Block className="rounded-lg bg-card" padding={{ base: "md", sm: "lg" }}>
         <Flex direction="column" align="center" gap="xs">
           <Span size="sm" tone="muted">
             保有{config.label}

@@ -9,13 +9,14 @@ import { Block } from "@/components/Layout/Block";
 import { Stack } from "@/components/Layout/Stack";
 import { Flex } from "@/components/Layout/Flex";
 import { Para } from "@/components/TextBlocks/Para";
-import { Spinner } from "@/components/Overlays/Loading/Spinner";
-import { LinkButton } from "@/components/Form/Button/LinkButton";
+import { InlineLoader } from "@/components/Overlays/Loading";
+import { LinkButton } from "@/components/Button/LinkButton";
 import { useAuthSession } from "@/features/core/auth/hooks/useAuthSession";
 import { useMyWalletBalances } from "@/features/core/wallet/hooks/useMyWalletBalances";
 import { isPurchaseSuspended, getPurchaseSuspensionMessage } from "@/features/core/wallet/utils/purchaseSuspension";
 import { getCurrencyConfigBySlug } from "@/features/core/wallet/utils/currency";
 import { ActiveTransferBanner } from "@/features/core/bankTransferReview/components/ActiveTransferBanner";
+import { useGate } from "@/featureGate/client";
 
 import { PurchaseSuspended } from "@/features/core/wallet/components/common/PurchaseSuspended";
 import { CurrencyPurchase } from "@/features/core/wallet/components/WalletPurchase/CurrencyPurchase";
@@ -40,11 +41,13 @@ export function WalletPurchase({ slug }: WalletPurchaseProps) {
   const config = getCurrencyConfigBySlug(slug);
   const { user } = useAuthSession();
   const { data, isLoading, error } = useMyWalletBalances(user?.userId);
+  // 振込の案内は決済の機能(bankTransferReview は payment の規則のフォルダ)が開いているときだけ
+  const showTransferBanner = useGate().enabled("payment");
 
   // 無効なスラッグ
   if (!config) {
     return (
-      <Block padding="lg">
+      <Block padding={{ base: "md", sm: "lg" }}>
         <Para tone="destructive" align="center">
           無効な通貨タイプです。
         </Para>
@@ -57,7 +60,7 @@ export function WalletPurchase({ slug }: WalletPurchaseProps) {
   // パラメータ不足チェック
   if (!amountParam || !priceParam) {
     return (
-      <Stack space={8}>
+      <Stack gap="xl">
         <Para tone="destructive" align="center">
           購入情報が指定されていません。
         </Para>
@@ -76,7 +79,7 @@ export function WalletPurchase({ slug }: WalletPurchaseProps) {
   // 数値バリデーション
   if (isNaN(purchaseAmount) || isNaN(paymentAmount) || purchaseAmount <= 0 || paymentAmount <= 0) {
     return (
-      <Stack space={8}>
+      <Stack gap="xl">
         <Para tone="destructive" align="center">
           無効な購入情報です。
         </Para>
@@ -92,16 +95,14 @@ export function WalletPurchase({ slug }: WalletPurchaseProps) {
   // ローディング中
   if (isLoading) {
     return (
-      <Flex justify="center" padding="lg">
-        <Spinner className="h-8 w-8" />
-      </Flex>
+      <InlineLoader size="lg" />
     );
   }
 
   // エラー
   if (error) {
     return (
-      <Block padding="lg">
+      <Block padding={{ base: "md", sm: "lg" }}>
         <Para tone="destructive" align="center">
           残高情報の取得に失敗しました。
         </Para>
@@ -112,14 +113,14 @@ export function WalletPurchase({ slug }: WalletPurchaseProps) {
   // 購入一時停止チェック
   if (isPurchaseSuspended()) {
     return (
-      <Stack space={6}>
+      <Stack gap="lg">
         <Flex justify="end">
           <LinkButton href={backUrl} variant="outline" size="sm">
             {config.label}管理に戻る
           </LinkButton>
         </Flex>
         {/* 進行中の自社銀行振込バナー（active が null なら自動的に非描画） */}
-        <ActiveTransferBanner />
+        {showTransferBanner && <ActiveTransferBanner />}
         <PurchaseSuspended message={getPurchaseSuspensionMessage()} />
       </Stack>
     );
@@ -130,14 +131,14 @@ export function WalletPurchase({ slug }: WalletPurchaseProps) {
   const currentBalance = wallet?.balance ?? 0;
 
   return (
-    <Stack space={6}>
+    <Stack gap="lg">
       <Flex justify="end">
         <LinkButton href={backUrl} variant="outline" size="sm">
           {config.label}管理に戻る
         </LinkButton>
       </Flex>
       {/* 進行中の自社銀行振込バナー（active が null なら自動的に非描画） */}
-      <ActiveTransferBanner />
+      {showTransferBanner && <ActiveTransferBanner />}
       <CurrencyPurchase
         purchaseAmount={purchaseAmount}
         paymentAmount={paymentAmount}

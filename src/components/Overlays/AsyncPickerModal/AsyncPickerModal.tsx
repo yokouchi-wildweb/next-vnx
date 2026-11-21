@@ -3,7 +3,7 @@
 // src/components/Overlays/AsyncPickerModal/AsyncPickerModal.tsx
 //
 // 「大量マスタからレコードを選んでリストに入れる」アクション用のモーダル版ピッカー。
-// 取得エンジンは Form/Input/Manual/AsyncOptionSource/useAsyncOptionSource を
+// 取得エンジンは Input/AsyncOptionSource/useAsyncOptionSource を
 // AsyncMultiSelectInput（Popover 版）と共有し、クローム（Modal 本体 + footer）だけが異なる。
 //
 //  - 本体: 検索欄（autofocus）+ 候補リスト（無限スクロール、内側だけがスクロール）
@@ -17,33 +17,29 @@
 //  - multiple=false: 行クリックで即 onConfirm([value], [item]) → close
 
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Loader2 } from "lucide-react";
 
-import { Command, CommandInput } from "@/components/_shadcn/command";
-import { Button } from "@/components/Form/Button/Button";
+import { Command, CommandInput } from "@/components/Primitives/Command";
+import { Button } from "@/components/Button/Button";
 import {
   AsyncOptionInitialState,
   AsyncOptionList,
   AsyncOptionListFooter,
+  type AsyncOptionRenderer,
   PendingOptionLabel,
   isAsyncOptionInitialState,
   useAsyncOptionSource,
   useSelectionSnapshot,
-} from "@/components/Form/Input/Manual/AsyncOptionSource";
-import {
-  normalizeOptionValues,
-  toggleOptionValue,
-  type OptionPrimitive,
-} from "@/components/Form/utils";
-import { type Options } from "@/components/Form/types";
+} from "@/components/Input/AsyncOptionSource";
+import { normalizeOptionValues, toggleOptionValue, type OptionPrimitive } from "@/components/Input/options";
+import { type Options } from "@/components/Input/options";
 import { Flex } from "@/components/Layout/Flex";
 import { StateTabs, StateTabsContent } from "@/components/Navigation/StateTabs";
 import Modal from "@/components/Overlays/Modal";
-import { ScreenLoader } from "@/components/Overlays/Loading/ScreenLoader";
+import { ScreenLoader } from "@/components/Overlays/Loading";
 import { Para } from "@/components/TextBlocks/Para";
 import { Span } from "@/components/TextBlocks/Span";
 import { useAsyncAction } from "@/hooks/useAsyncAction";
-import { type SearchParams, type PaginatedResult, type SearchRankSpec } from "@/lib/crud/types";
+import type { AsyncSearchParams, AsyncSearchResult, AsyncSearchRankSpec } from "@/components/Input/AsyncOptionSource";
 
 export type AsyncPickerModalProps<T> = {
   /** 表示状態（controlled） */
@@ -57,13 +53,13 @@ export type AsyncPickerModalProps<T> = {
 
   // ===== 検索関数（AsyncMultiSelectInput と同じ） =====
   /** 検索関数（既存の client.search をそのまま渡せる） */
-  searchFn: (params: SearchParams) => Promise<PaginatedResult<T>>;
+  searchFn: (params: AsyncSearchParams) => Promise<AsyncSearchResult<T>>;
   /** T → Options に変換 */
   getOptionFromResult: (item: T) => Options;
   /** 検索対象フィールド */
   searchFields?: string[];
   /** キーワード検索時の関連度ランキング（デフォルト: true）。AsyncMultiSelectInput と同じ */
-  searchRank?: boolean | SearchRankSpec;
+  searchRank?: boolean | AsyncSearchRankSpec;
   /** 最低入力文字数（デフォルト: 1） */
   minChars?: number;
   /** 1 ページあたりの取得件数（デフォルト: 20） */
@@ -99,7 +95,7 @@ export type AsyncPickerModalProps<T> = {
   /** 読み込み中のメッセージ */
   loadingMessage?: string;
   /** 行の表示を差し替える（name + かな の 2 行表示など）。item は fetch 済みのときだけ渡る */
-  renderOption?: (option: Options, item: T | undefined) => ReactNode;
+  renderOption?: AsyncOptionRenderer<T>;
   /** 最大幅（Modal へ透過。デフォルト: 560） */
   maxWidth?: number | string;
   /** 箱の高さ（Modal の固定高モード。デフォルト: 600。ビューポート上限でクランプされる） */
@@ -294,9 +290,9 @@ export function AsyncPickerModal<T>({
             type="button"
             variant="primary"
             onClick={() => void confirm(selected)}
-            disabled={isExecuting || selected.length === 0}
+            disabled={selected.length === 0}
+            loading={isExecuting}
           >
-            {isExecuting ? <Loader2 className="size-4 animate-spin" /> : null}
             {resolvedConfirmLabel}
           </Button>
         ) : null}

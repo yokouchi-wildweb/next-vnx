@@ -6,10 +6,14 @@
 import { useState, useCallback } from "react";
 import { Edit, Copy, Trash, MoreVertical, Settings, Send, Archive, Star } from "lucide-react";
 
-import { Button } from "@/components/Form/Button/Button";
+import { Button } from "@/components/Button/Button";
 import { Section } from "@/components/Layout/Section";
+import { Block } from "@/components/Layout/Block";
 import { Stack } from "@/components/Layout/Stack";
-import { PageTitle, Para, SecTitle } from "@/components/TextBlocks";
+import { PageTitle } from "@/components/TextBlocks/PageTitle";
+import { Para } from "@/components/TextBlocks/Para";
+import { SecTitle } from "@/components/TextBlocks/SecTitle";
+import { Span } from "@/components/TextBlocks/Span";
 import { useToast } from "@/lib/toast";
 
 // Popover コンポーネント群
@@ -22,12 +26,13 @@ import {
   ChecklistPopover,
   SelectPopover,
 } from "@/components/Overlays/Popover";
-import { RecordSelectionTable } from "@/lib/tableSuite";
-import { EnumFieldButton, BelongsToFieldButton, BelongsToManyFieldButton, BulkDeleteButton, BulkEnumFieldButton, BulkBelongsToFieldButton, BulkBelongsToManyFieldButton } from "@/lib/crud/components/Buttons";
+import { DataTable, RecordSelectionTable } from "@/lib/tableSuite";
+import { EnumFieldButton, BelongsToFieldButton, BelongsToManyFieldButton, BulkDeleteButton, BulkEnumFieldButton, BulkBelongsToFieldButton, BulkBelongsToManyFieldButton } from "@/lib/crud";
 import useSWR from "swr";
 import { sampleClient } from "@/features/sample/services/client/sampleClient";
 import type { SampleWithRelations } from "@/features/sample/entities/model";
 import { Flex } from "@/components/Layout/Flex";
+import { InlineLoader } from "@/components/Overlays/Loading";
 import { Tooltip } from "@/components/Overlays/Tooltip";
 import { HoverCard } from "@/components/Overlays/HoverCard";
 import { domainDisplay as sampleDisplay } from "@/features/sample/entities/display";
@@ -108,8 +113,8 @@ export function DemoPopoverDemo() {
   );
 
   return (
-    <div className="px-6 py-10">
-      <div className="mx-auto flex w-full max-w-5xl flex-col gap-8">
+    <Block className="px-6 py-10">
+      <Stack gap="xl" className="mx-auto w-full max-w-5xl">
         {/* ヘッダー */}
         <Section as="header" className="my-0 flex flex-col gap-2">
           <PageTitle size="xxxl" className="font-semibold tracking-tight">
@@ -122,14 +127,14 @@ export function DemoPopoverDemo() {
 
         {/* Tooltip */}
         <Section className="my-0 flex flex-col gap-5 rounded-lg border bg-background p-6 shadow-sm">
-          <Stack space={2}>
+          <Stack gap="xs">
             <SecTitle as="h2">Tooltip</SecTitle>
             <Para tone="muted" size="sm" className="mt-0">
               ホバーで短いテキストを表示。アイコンボタンの説明などに使用。
             </Para>
           </Stack>
 
-          <div className="flex flex-wrap gap-4">
+          <Flex wrap="wrap" gap="md">
             <Tooltip content="設定を開く">
               <Button variant="outline" size="icon">
                 <Settings className="size-4" />
@@ -159,25 +164,25 @@ export function DemoPopoverDemo() {
                 削除
               </Button>
             </Tooltip>
-          </div>
+          </Flex>
         </Section>
 
         {/* Popover（基本） */}
         <Section className="my-0 flex flex-col gap-5 rounded-lg border bg-background p-6 shadow-sm">
-          <Stack space={2}>
+          <Stack gap="xs">
             <SecTitle as="h2">Popover（基本）</SecTitle>
             <Para tone="muted" size="sm" className="mt-0">
               汎用的なポップオーバー。タイトル、説明、コンテンツ、フッターを自由に配置可能。
             </Para>
           </Stack>
 
-          <div className="flex flex-wrap gap-4">
+          <Flex wrap="wrap" gap="md">
             <Popover
               trigger={<Button variant="outline">基本</Button>}
               title="ポップオーバー"
               description="シンプルな説明文を表示できます"
             >
-              <p>ここに任意のコンテンツを配置できます。</p>
+              <Para size="inherit" weight="inherit" align="inherit" className="my-0">ここに任意のコンテンツを配置できます。</Para>
             </Popover>
 
             <Popover
@@ -185,7 +190,7 @@ export function DemoPopoverDemo() {
               title="矢印付き"
               showArrow
             >
-              <p>矢印でトリガー要素を指し示します。</p>
+              <Para size="inherit" weight="inherit" align="inherit" className="my-0">矢印でトリガー要素を指し示します。</Para>
             </Popover>
 
             <Popover
@@ -193,7 +198,7 @@ export function DemoPopoverDemo() {
               title="閉じるボタン"
               showClose
             >
-              <p>右上に閉じるボタンが表示されます。</p>
+              <Para size="inherit" weight="inherit" align="inherit" className="my-0">右上に閉じるボタンが表示されます。</Para>
             </Popover>
 
             <Popover
@@ -208,7 +213,7 @@ export function DemoPopoverDemo() {
                 </>
               }
             >
-              <p>フッターにボタンを配置できます。</p>
+              <Para size="inherit" weight="inherit" align="inherit" className="my-0">フッターにボタンを配置できます。</Para>
             </Popover>
 
             <Popover
@@ -217,21 +222,21 @@ export function DemoPopoverDemo() {
               size="lg"
               showArrow
             >
-              <p>size=&quot;lg&quot; で幅が広くなります。</p>
+              <Para size="inherit" weight="inherit" align="inherit" className="my-0">size=&quot;lg&quot; で幅が広くなります。</Para>
             </Popover>
-          </div>
+          </Flex>
         </Section>
 
         {/* ConfirmPopover */}
         <Section className="my-0 flex flex-col gap-5 rounded-lg border bg-background p-6 shadow-sm">
-          <Stack space={2}>
+          <Stack gap="xs">
             <SecTitle as="h2">ConfirmPopover</SecTitle>
             <Para tone="muted" size="sm" className="mt-0">
               確認用ポップオーバー。モーダルより軽量な確認UIを提供。
             </Para>
           </Stack>
 
-          <div className="flex flex-wrap gap-4">
+          <Flex wrap="wrap" gap="md">
             <ConfirmPopover
               trigger={<Button variant="destructive">削除</Button>}
               title="削除しますか？"
@@ -260,19 +265,19 @@ export function DemoPopoverDemo() {
               }}
               confirmLabel="実行"
             />
-          </div>
+          </Flex>
         </Section>
 
         {/* PromptPopover */}
         <Section className="my-0 flex flex-col gap-5 rounded-lg border bg-background p-6 shadow-sm">
-          <Stack space={2}>
+          <Stack gap="xs">
             <SecTitle as="h2">PromptPopover</SecTitle>
             <Para tone="muted" size="sm" className="mt-0">
               入力用ポップオーバー。単一入力 + 確定ボタンのパターン。
             </Para>
           </Stack>
 
-          <div className="flex flex-wrap gap-4">
+          <Flex wrap="wrap" gap="md">
             <PromptPopover
               trigger={<Button variant="outline">テキスト入力</Button>}
               title="名前を入力"
@@ -310,19 +315,19 @@ export function DemoPopoverDemo() {
                 showToast(`コメントを保存: ${value}`, "success");
               }}
             />
-          </div>
+          </Flex>
         </Section>
 
         {/* ActionPopover */}
         <Section className="my-0 flex flex-col gap-5 rounded-lg border bg-background p-6 shadow-sm">
-          <Stack space={2}>
+          <Stack gap="xs">
             <SecTitle as="h2">ActionPopover</SecTitle>
             <Para tone="muted" size="sm" className="mt-0">
               アクションメニュー用ポップオーバー。複数アクションのリスト表示。
             </Para>
           </Stack>
 
-          <div className="flex flex-wrap gap-4">
+          <Flex wrap="wrap" gap="md">
             <ActionPopover
               trigger={
                 <Button variant="outline" size="icon">
@@ -371,28 +376,28 @@ export function DemoPopoverDemo() {
                 },
               ]}
             />
-          </div>
+          </Flex>
         </Section>
 
         {/* InfoPopover */}
         <Section className="my-0 flex flex-col gap-5 rounded-lg border bg-background p-6 shadow-sm">
-          <Stack space={2}>
+          <Stack gap="xs">
             <SecTitle as="h2">InfoPopover</SecTitle>
             <Para tone="muted" size="sm" className="mt-0">
               情報・ヘルプ表示用ポップオーバー。?アイコンやiアイコンで詳細説明を表示。
             </Para>
           </Stack>
 
-          <div className="flex flex-wrap items-center gap-6">
-            <div className="flex items-center gap-2">
-              <span>税込価格</span>
+          <Flex wrap="wrap" align="center" gap="lg">
+            <Flex align="center" gap="xs">
+              <Span inline>税込価格</Span>
               <InfoPopover title="税込価格について">
                 消費税10%を含んだ価格です。軽減税率対象商品は8%で計算されます。
               </InfoPopover>
-            </div>
+            </Flex>
 
-            <div className="flex items-center gap-2">
-              <span>ステータス</span>
+            <Flex align="center" gap="xs">
+              <Span inline>ステータス</Span>
               <InfoPopover iconType="info" title="ステータスについて">
                 <ul className="list-disc pl-4">
                   <li>pending: 処理待ち</li>
@@ -400,32 +405,34 @@ export function DemoPopoverDemo() {
                   <li>completed: 完了</li>
                 </ul>
               </InfoPopover>
-            </div>
+            </Flex>
 
-            <div className="flex items-center gap-2">
-              <span>カスタムトリガー</span>
+            <Flex align="center" gap="xs">
+              <Span inline>カスタムトリガー</Span>
               <InfoPopover
                 trigger={
-                  <button className="text-primary underline">詳細を見る</button>
+                  <Button variant="none" size="none" propagateClick className="text-base font-normal text-primary underline">
+                    詳細を見る
+                  </Button>
                 }
               >
                 カスタムトリガーを使用した例です。任意の要素をトリガーにできます。
               </InfoPopover>
-            </div>
-          </div>
+            </Flex>
+          </Flex>
         </Section>
 
         {/* ChecklistPopover */}
         <Section className="my-0 flex flex-col gap-5 rounded-lg border bg-background p-6 shadow-sm">
-          <Stack space={2}>
+          <Stack gap="xs">
             <SecTitle as="h2">ChecklistPopover</SecTitle>
             <Para tone="muted" size="sm" className="mt-0">
               チェックリスト選択用ポップオーバー。タグ選択、カテゴリ割り当てなどに使用。
             </Para>
           </Stack>
 
-          <div className="flex flex-wrap items-start gap-4">
-            <div className="flex flex-col gap-2">
+          <Flex wrap="wrap" align="start" gap="md">
+            <Stack gap="xs">
               <ChecklistPopover
                 trigger={<Button variant="outline">タグを選択</Button>}
                 title="タグを選択"
@@ -437,12 +444,12 @@ export function DemoPopoverDemo() {
                   showToast(`${values.length}件のタグを適用しました`, "success");
                 }}
               />
-              <div className="text-xs text-muted-foreground">
+              <Block className="text-xs text-muted-foreground">
                 選択中: {selectedTags.join(", ") || "なし"}
-              </div>
-            </div>
+              </Block>
+            </Stack>
 
-            <div className="flex flex-col gap-2">
+            <Stack gap="xs">
               <ChecklistPopover
                 trigger={<Button variant="outline">カテゴリ（検索付き）</Button>}
                 title="カテゴリを選択"
@@ -458,12 +465,12 @@ export function DemoPopoverDemo() {
                   showToast(`${values.length}件のカテゴリを適用しました`, "success");
                 }}
               />
-              <div className="text-xs text-muted-foreground">
+              <Block className="text-xs text-muted-foreground">
                 選択中: {selectedCategories.length}件
-              </div>
-            </div>
+              </Block>
+            </Stack>
 
-            <div className="flex flex-col gap-2">
+            <Stack gap="xs">
               <ChecklistPopover
                 trigger={<Button variant="outline">最大3件まで</Button>}
                 title="優先タグ（最大3件）"
@@ -474,24 +481,24 @@ export function DemoPopoverDemo() {
                   showToast(`選択: ${values.join(", ")}`, "info");
                 }}
               />
-              <div className="text-xs text-muted-foreground">
+              <Block className="text-xs text-muted-foreground">
                 最大選択数の制限
-              </div>
-            </div>
-          </div>
+              </Block>
+            </Stack>
+          </Flex>
         </Section>
 
         {/* SelectPopover */}
         <Section className="my-0 flex flex-col gap-5 rounded-lg border bg-background p-6 shadow-sm">
-          <Stack space={2}>
+          <Stack gap="xs">
             <SecTitle as="h2">SelectPopover</SecTitle>
             <Para tone="muted" size="sm" className="mt-0">
               単一選択用ポップオーバー。enumフィールドの変更、ステータス変更などに使用。
             </Para>
           </Stack>
 
-          <div className="flex flex-wrap items-start gap-4">
-            <div className="flex flex-col gap-2">
+          <Flex wrap="wrap" align="start" gap="md">
+            <Stack gap="xs">
               <SelectPopover
                 trigger={<Button variant="outline">優先度を選択（確認ボタン付き）</Button>}
                 title="優先度を選択"
@@ -505,12 +512,12 @@ export function DemoPopoverDemo() {
                   showToast(`優先度を「${label}」に変更しました`, "success");
                 }}
               />
-              <div className="text-xs text-muted-foreground">
+              <Block className="text-xs text-muted-foreground">
                 選択中: {DEMO_PRIORITIES.find((p) => p.value === selectedPriority)?.label}
-              </div>
-            </div>
+              </Block>
+            </Stack>
 
-            <div className="flex flex-col gap-2">
+            <Stack gap="xs">
               <SelectPopover
                 trigger={<Button variant="outline">検索付き</Button>}
                 title="カテゴリを選択"
@@ -523,16 +530,16 @@ export function DemoPopoverDemo() {
                   showToast(`カテゴリを「${label}」に変更しました`, "success");
                 }}
               />
-              <div className="text-xs text-muted-foreground">
+              <Block className="text-xs text-muted-foreground">
                 searchable: 検索機能付き
-              </div>
-            </div>
-          </div>
+              </Block>
+            </Stack>
+          </Flex>
         </Section>
 
         {/* EnumFieldButton with DataTable */}
         <Section className="my-0 flex flex-col gap-5 rounded-lg border bg-background p-6 shadow-sm">
-          <Stack space={2}>
+          <Stack gap="xs">
             <SecTitle as="h2">EnumFieldButton + DataTable</SecTitle>
             <Para tone="muted" size="sm" className="mt-0">
               サンプルドメインのデータを表示。カテゴリ（BelongsTo）とselectフィールド（Enum）を変更可能。
@@ -540,11 +547,11 @@ export function DemoPopoverDemo() {
           </Stack>
 
           {isLoadingSamples ? (
-            <div className="py-8 text-center text-muted-foreground">読み込み中...</div>
+            <InlineLoader message="読み込み中..." />
           ) : samples.length === 0 ? (
-            <div className="py-8 text-center text-muted-foreground">
+            <Block className="py-8 text-center text-muted-foreground">
               サンプルデータがありません。管理画面からデータを追加してください。
-            </div>
+            </Block>
           ) : (
             <RecordSelectionTable<SampleWithRelations>
               items={samples.slice(0, 5)}
@@ -653,164 +660,161 @@ export function DemoPopoverDemo() {
 
         {/* HoverCard */}
         <Section className="my-0 flex flex-col gap-5 rounded-lg border bg-background p-6 shadow-sm">
-          <Stack space={2}>
+          <Stack gap="xs">
             <SecTitle as="h2">HoverCard</SecTitle>
             <Para tone="muted" size="sm" className="mt-0">
               ホバープレビュー。リンクやユーザー名にホバーで詳細を表示。
             </Para>
           </Stack>
 
-          <div className="flex flex-wrap gap-6">
+          <Flex wrap="wrap" gap="lg">
             <HoverCard
               trigger={
-                <span className="cursor-pointer text-primary underline">
+                <Span inline tone="primary" className="cursor-pointer underline">
                   @yamada_taro
-                </span>
+                </Span>
               }
               openDelay={200}
             >
-              <div className="flex flex-col gap-2">
-                <div className="flex items-center gap-3">
-                  <div className="size-10 rounded-full bg-muted" />
-                  <div>
-                    <p className="font-semibold">山田太郎</p>
-                    <p className="text-sm text-muted-foreground">@yamada_taro</p>
-                  </div>
-                </div>
-                <p className="text-sm">
+              <Stack gap="xs">
+                <Flex align="center" gap="sm">
+                  <Block className="size-10 rounded-full bg-muted" />
+                  <Block>
+                    <Para size="inherit" weight="semiBold" align="inherit" className="my-0">山田太郎</Para>
+                    <Para size="sm" weight="inherit" tone="muted" align="inherit" className="my-0">@yamada_taro</Para>
+                  </Block>
+                </Flex>
+                <Para size="sm" weight="inherit" align="inherit" className="my-0">
                   ソフトウェアエンジニア。React / Next.js が得意です。
-                </p>
-                <div className="flex gap-4 text-sm text-muted-foreground">
-                  <span>
+                </Para>
+                <Flex gap="md" className="text-sm text-muted-foreground">
+                  <Span inline>
                     <strong className="text-foreground">123</strong> フォロー中
-                  </span>
-                  <span>
+                  </Span>
+                  <Span inline>
                     <strong className="text-foreground">456</strong> フォロワー
-                  </span>
-                </div>
-              </div>
+                  </Span>
+                </Flex>
+              </Stack>
             </HoverCard>
 
             <HoverCard
               trigger={
-                <span className="cursor-pointer text-primary underline">
+                <Span inline tone="primary" className="cursor-pointer underline">
                   プロジェクトA
-                </span>
+                </Span>
               }
               size="lg"
             >
-              <div className="flex flex-col gap-2">
-                <p className="font-semibold">プロジェクトA</p>
-                <p className="text-sm text-muted-foreground">
+              <Stack gap="xs">
+                <Para size="inherit" weight="semiBold" align="inherit" className="my-0">プロジェクトA</Para>
+                <Para size="sm" weight="inherit" tone="muted" align="inherit" className="my-0">
                   次世代ECプラットフォームの開発プロジェクト。2024年Q2リリース予定。
-                </p>
-                <div className="flex gap-2">
-                  <span className="rounded bg-primary/10 px-2 py-0.5 text-xs text-primary">
+                </Para>
+                <Flex gap="xs">
+                  <Span size="xs" weight="inherit" tone="primary" className="rounded bg-primary/10 px-2 py-0.5">
                     進行中
-                  </span>
-                  <span className="rounded bg-muted px-2 py-0.5 text-xs">
+                  </Span>
+                  <Span size="xs" weight="inherit" className="rounded bg-muted px-2 py-0.5">
                     メンバー: 5名
-                  </span>
-                </div>
-              </div>
+                  </Span>
+                </Flex>
+              </Stack>
             </HoverCard>
-          </div>
+          </Flex>
         </Section>
 
         {/* 実践的なユースケース: 発送テーブル */}
         <Section className="my-0 flex flex-col gap-5 rounded-lg border bg-background p-6 shadow-sm">
-          <Stack space={2}>
+          <Stack gap="xs">
             <SecTitle as="h2">実践例: 発送管理テーブル</SecTitle>
             <Para tone="muted" size="sm" className="mt-0">
               追跡番号の入力にPromptPopoverを使用した例。
             </Para>
           </Stack>
 
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-sm">
-              <thead>
-                <tr className="border-b bg-muted/50">
-                  <th className="px-4 py-2 text-left font-medium">注文ID</th>
-                  <th className="px-4 py-2 text-left font-medium">ステータス</th>
-                  <th className="px-4 py-2 text-left font-medium">追跡番号</th>
-                  <th className="px-4 py-2 text-left font-medium">操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {shipments.map((shipment) => (
-                  <tr key={shipment.id} className="border-b">
-                    <td className="px-4 py-3">{shipment.orderId}</td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={`rounded px-2 py-0.5 text-xs ${
-                          shipment.status === "shipped"
-                            ? "bg-green-100 text-green-800"
-                            : "bg-yellow-100 text-yellow-800"
-                        }`}
-                      >
-                        {shipment.status === "shipped" ? "出荷済み" : "準備中"}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3">
-                      {shipment.trackingNumber || (
-                        <span className="text-muted-foreground">未登録</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex gap-2">
-                        {shipment.status === "shipped" && (
-                          <PromptPopover
-                            trigger={
-                              <Button size="sm" variant="outline">
-                                追跡番号
-                              </Button>
-                            }
-                            title="追跡番号を入力"
-                            description="配送業者から通知された追跡番号を入力してください"
-                            placeholder="例: 1234-5678-9012"
-                            defaultValue={shipment.trackingNumber}
-                            validation={(v) =>
-                              v.length > 0 ? null : "追跡番号を入力してください"
-                            }
-                            onConfirm={(value) =>
-                              handleUpdateTracking(shipment.id, value)
-                            }
-                          />
-                        )}
-                        <ActionPopover
-                          trigger={
-                            <Button size="sm" variant="ghost">
-                              <MoreVertical className="size-4" />
-                            </Button>
-                          }
-                          actions={[
-                            {
-                              label: "詳細を見る",
-                              onClick: () => handleAction("詳細表示"),
-                            },
-                            {
-                              label: "編集",
-                              icon: Edit,
-                              onClick: () => handleAction("編集"),
-                            },
-                            { type: "separator" },
-                            {
-                              label: "キャンセル",
-                              icon: Trash,
-                              onClick: () => handleAction("キャンセル"),
-                              variant: "destructive",
-                            },
-                          ]}
-                        />
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable
+            items={shipments}
+            getKey={(shipment) => shipment.id}
+            maxHeight="none"
+            columns={[
+              { header: "注文ID", render: (shipment) => shipment.orderId },
+              {
+                header: "ステータス",
+                render: (shipment) => (
+                  <Span
+                    inline
+                    size="xs"
+                    className={`rounded px-2 py-0.5 ${
+                      shipment.status === "shipped"
+                        ? "bg-green-100 text-green-800"
+                        : "bg-yellow-100 text-yellow-800"
+                    }`}
+                  >
+                    {shipment.status === "shipped" ? "出荷済み" : "準備中"}
+                  </Span>
+                ),
+              },
+              {
+                header: "追跡番号",
+                render: (shipment) =>
+                  shipment.trackingNumber || <Span inline tone="muted">未登録</Span>,
+              },
+              {
+                header: "操作",
+                render: (shipment) => (
+                  <Flex gap="xs">
+                    {shipment.status === "shipped" && (
+                      <PromptPopover
+                        trigger={
+                          <Button size="sm" variant="outline">
+                            追跡番号
+                          </Button>
+                        }
+                        title="追跡番号を入力"
+                        description="配送業者から通知された追跡番号を入力してください"
+                        placeholder="例: 1234-5678-9012"
+                        defaultValue={shipment.trackingNumber}
+                        validation={(v) =>
+                          v.length > 0 ? null : "追跡番号を入力してください"
+                        }
+                        onConfirm={(value) =>
+                          handleUpdateTracking(shipment.id, value)
+                        }
+                      />
+                    )}
+                    <ActionPopover
+                      trigger={
+                        <Button size="sm" variant="ghost">
+                          <MoreVertical className="size-4" />
+                        </Button>
+                      }
+                      actions={[
+                        {
+                          label: "詳細を見る",
+                          onClick: () => handleAction("詳細表示"),
+                        },
+                        {
+                          label: "編集",
+                          icon: Edit,
+                          onClick: () => handleAction("編集"),
+                        },
+                        { type: "separator" },
+                        {
+                          label: "キャンセル",
+                          icon: Trash,
+                          onClick: () => handleAction("キャンセル"),
+                          variant: "destructive",
+                        },
+                      ]}
+                    />
+                  </Flex>
+                ),
+              },
+            ]}
+          />
         </Section>
-      </div>
-    </div>
+      </Stack>
+    </Block>
   );
 }

@@ -3,22 +3,13 @@
 "use client";
 
 import * as React from "react";
-import * as TooltipPrimitive from "@radix-ui/react-tooltip";
+import { TooltipArrow, TooltipContent, TooltipPortal, TooltipProvider, TooltipRoot, TooltipTrigger } from "@/components/Primitives/Tooltip";
 
 import { cn } from "@/lib/cn";
+import { zLayerClass } from "@/lib/zLayer";
 
 import { useIsInsideTooltipProvider } from "./Provider";
 
-// レイヤータイプ
-export type TooltipLayer = "overlay" | "alert" | "super" | "ultimate" | "apex";
-
-const LAYER_CLASS: Record<TooltipLayer, string> = {
-  overlay: "overlay-layer",
-  alert: "alert-layer",
-  super: "super-layer",
-  ultimate: "ultimate-layer",
-  apex: "apex-layer",
-};
 
 export type TooltipProps = {
   /** ツールチップの内容 */
@@ -41,8 +32,6 @@ export type TooltipProps = {
    * 未指定なら共有 Provider の設定に従う。
    */
   skipDelayDuration?: number;
-  /** z-indexレイヤー */
-  layer?: TooltipLayer;
   /** 矢印を表示するか */
   showArrow?: boolean;
   /** triggerにasChildを適用するか */
@@ -84,7 +73,6 @@ export function Tooltip({
   sideOffset = 4,
   delayDuration = 200,
   skipDelayDuration,
-  layer = "overlay",
   showArrow = true,
   asChild = true,
   className,
@@ -98,17 +86,17 @@ export function Tooltip({
   const useLocalProvider = !isInsideProvider || skipDelayDuration !== undefined;
 
   const root = (
-      <TooltipPrimitive.Root
+      <TooltipRoot
         open={open}
         onOpenChange={onOpenChange}
         defaultOpen={defaultOpen}
         delayDuration={useLocalProvider ? undefined : delayDuration}
       >
-        <TooltipPrimitive.Trigger asChild={asChild}>
+        <TooltipTrigger asChild={asChild}>
           {children}
-        </TooltipPrimitive.Trigger>
-        <TooltipPrimitive.Portal>
-          <TooltipPrimitive.Content
+        </TooltipTrigger>
+        <TooltipPortal>
+          <TooltipContent
             side={side}
             align={align}
             sideOffset={sideOffset}
@@ -123,30 +111,30 @@ export function Tooltip({
               "data-[side=left]:slide-in-from-right-2",
               "data-[side=right]:slide-in-from-left-2",
               "data-[side=top]:slide-in-from-bottom-2",
-              LAYER_CLASS[layer],
+              zLayerClass("floating"),
               className
             )}
           >
             {content}
             {showArrow && (
-              <TooltipPrimitive.Arrow
+              <TooltipArrow
                 className="fill-foreground size-2.5 translate-y-[calc(-50%_-_2px)] rotate-45 rounded-[2px]"
               />
             )}
-          </TooltipPrimitive.Content>
-        </TooltipPrimitive.Portal>
-      </TooltipPrimitive.Root>
+          </TooltipContent>
+        </TooltipPortal>
+      </TooltipRoot>
   );
 
   if (!useLocalProvider) return root;
 
   return (
-    <TooltipPrimitive.Provider
+    <TooltipProvider
       delayDuration={delayDuration}
       skipDelayDuration={skipDelayDuration ?? 300}
     >
       {root}
-    </TooltipPrimitive.Provider>
+    </TooltipProvider>
   );
 }
 

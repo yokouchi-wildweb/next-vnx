@@ -1,22 +1,19 @@
 // src/lib/routeFactory/createApiRoute.ts
 
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, connection } from "next/server";
 
-import { APP_FEATURES } from "@/config/app/app-features.config";
-import type { RateLimitCategory } from "@/config/app/rate-limit.config";
-import {
-  runWithAuditContext,
-  type AuditActorType,
-  type AuditContext,
-} from "@/lib/audit";
-import type { RecaptchaAction } from "@/lib/recaptcha/constants";
-import { RECAPTCHA_V2_INTERNALS, RECAPTCHA_V3_INTERNALS, RECAPTCHA_DEBUG } from "@/lib/recaptcha/constants";
-import { verifyRecaptcha, verifyRecaptchaV2 } from "@/lib/recaptcha/server";
+import { routeFactoryConfig } from "./config";
+import { runWithAuditContext } from "@/lib/audit/server";
+import type { AuditActorType, AuditContext } from "@/lib/audit";
+import type { RecaptchaAction } from "@/lib/recaptcha";
+import { RECAPTCHA_DEBUG, RECAPTCHA_V2_INTERNALS, RECAPTCHA_V3_INTERNALS, verifyRecaptcha, verifyRecaptchaV2 } from "@/lib/recaptcha/server";
 import { isDomainError, toDomainErrorBody } from "@/lib/errors";
+import { readClientIp } from "@/lib/request";
 import { runWithUserDirtyTracking } from "@/lib/userDirty";
 
-import type { RouteRateLimitDeps, RouteUserBase, RouteUserDeps } from "./deps";
+import type { RouteGateDeps, RouteRateLimitDeps, RouteUserBase, RouteUserDeps } from "./deps";
 import { accessDenialResponse } from "./enforceAccess";
+import { resolveRouteUser } from "./routeUser";
 
 /** DomainError 以外の例外で返す汎用メッセージ（内部情報をクライアントへ出さない） */
 const INTERNAL_ERROR_MESSAGE = "サーバーでエラーが発生しました";
@@ -29,12 +26,12 @@ const INTERNAL_ERROR_MESSAGE = "サーバーでエラーが発生しました";
  *   - session.role に "admin" を含む → "admin"
  *   - それ以外 → "user"
  * - requestId: x-request-id ヘッダ優先、無ければ UUID 発番
- * - ip: x-forwarded-for の先頭エントリ
+ * - ip: readClientIp（@/lib/request。x-vercel-forwarded-for → cf-connecting-ip → x-forwarded-for の先頭 → x-real-ip）
  *
  * 派生ロールが増えた場合の actorType 判定は後方互換性のため寛容（小文字 includes）。
  */
 function buildAuditContext(req: NextRequest, session: RouteUserBase | null): AuditContext {
-  const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
+  const ip = readClientIp(req.headers);
   const userAgent = req.headers.get("user-agent") ?? null;
   const requestId = req.headers.get("x-request-id") ?? crypto.randomUUID();
 
@@ -95,7 +92,11 @@ export type RecaptchaConfig = {
 };
 
 /** 認可を除いた共通の設定（Factory どうしで共有する） */
-export type ApiRouteBaseConfig = {
+/**
+ * 全 Factory 共通の設定。TCategory = レート制限のカテゴリの名前(lib は名前を知らない。wiring がレート制限の持ち主
+ * features/core/rateLimit の RateLimitCategory を渡す、設定の議会 L1.25。既定 string)
+ */
+export type ApiRouteBaseConfig<TCategory extends string = string> = {
   /** 操作名（ログ・デバッグ用） */
   operation: string;
   /** 操作の種類 */
@@ -110,15 +111,15 @@ export type ApiRouteBaseConfig = {
   /**
    * レート制限カテゴリ
    * 指定するとIPベースのレート制限が適用される
-   * カテゴリは src/config/app/rate-limit.config.ts で定義
+   * カテゴリはレート制限の持ち主 src/features/core/rateLimit/config.ts が定義する(型は wiring が TCategory で渡す)
    */
-  rateLimit?: RateLimitCategory;
+  rateLimit?: TCategory;
   /**
    * サブネット単位（/24）のレート制限カテゴリ
    * 指定するとIPの上位3オクテットでレート制限が適用される
    * iCloud Private Relay 等でIPが分散する攻撃に有効
    */
-  rateLimitSubnet?: RateLimitCategory;
+  rateLimitSubnet?: TCategory;
   /**
    * reCAPTCHA v3 検証設定
    * 指定するとリクエストボディのrecaptchaTokenを検証する
@@ -129,7 +130,8 @@ export type ApiRouteBaseConfig = {
 /**
  * APIルートの設定
  */
-export type ApiRouteConfig<A extends RouteAccess = RouteAccess, TStatus extends string = string> = ApiRouteBaseConfig & {
+export type ApiRouteConfig<A extends RouteAccess = RouteAccess, TStatus extends string = string, TCategory extends string = string> = ApiRouteBaseConfig<TCategory> &
+  ApiRouteUserResolutionConfig<A> & {
   /**
    * アクセスポリシー（必須）。createApiRoute が認可を強制する。
    * 型必須のため、宣言し忘れるとコンパイルが通らない（fail-closed by construction）。
@@ -144,6 +146,17 @@ export type ApiRouteConfig<A extends RouteAccess = RouteAccess, TStatus extends 
    */
   allowStatuses?: readonly TStatus[];
 };
+
+/**
+ * 利用者の DB 引きを省く宣言（access "public" のときだけ型で書ける）。
+ * - user: "skip": 利用者を解かない（users を読まない）。ctx.user はいつも null
+ * - 省略: 今まで通り Factory が 1 回だけ DB 同期で解く
+ * 監査の actor とデモ判定は skip でも JWT だけ（DB を引かない）で今まで通り。
+ * "authenticated" / roles は書けない（実行時に届いても無視せず 500 route_access_invalid）
+ */
+export type ApiRouteUserResolutionConfig<A extends RouteAccess> = A extends "public"
+  ? { user?: "skip" }
+  : { user?: never };
 
 /**
  * APIルートハンドラーのコンテキスト
@@ -196,17 +209,27 @@ export function toRouteResponse(result: unknown): Response {
  * 全 Factory 共通の土台を作る（利用者の束を結ぶ）。
  * 認可（authorize）は各 Factory が渡す。土台が持つのは監査文脈・デモスキップ・レート制限・reCAPTCHA・
  * ハンドラ実行（監査文脈と userDirty の中）・応答の生成・エラー整形。
+ * 最初の文で connection() を待つ（どの早期 return より前）。門番の口（gate、省略可）があれば次に要求の住所を聞き、
+ * 閉なら not_found の 404（主体の解決・認可・ハンドラの前）。
  */
-export function makeRouteCore(
+export function makeRouteCore<TCategory extends string = string>(
   deps: { resolveTokenSession: () => Promise<RouteUserBase | null> },
-  rateLimit: RouteRateLimitDeps,
+  rateLimit: RouteRateLimitDeps<TCategory>,
+  gate?: RouteGateDeps,
 ) {
   return function runRoute<TParams, TGrant>(
-    config: ApiRouteBaseConfig,
+    config: ApiRouteBaseConfig<TCategory>,
     authorize: RouteAuthorizer<TParams, TGrant>,
     handler: (req: NextRequest, base: { params: TParams }, grant: TGrant) => Promise<unknown>,
   ): NextRouteHandler<TParams> {
     return async (req: NextRequest, context: { params: Promise<TParams> }) => {
+      // 本物のリクエストが来てから動く印。cacheComponents の build は request を読まずに返す早期 return
+      // （門番の 404 等）を静的な応答に焼き付けるので、どの return より前に置く。cacheComponents off では何も変えない
+      await connection();
+      // 門番: 閉じた機能の住所なら何も解かずに 404（proxy が先に止める。ここは通り抜けたときの安全網）
+      if (gate?.isClosed(req.nextUrl.pathname)) {
+        return accessDenialResponse("not_found") ?? new NextResponse("Not Found", { status: 404 });
+      }
       const params = await context.params;
       // 監査ログの actor_id / actorType とデモユーザー判定にしか使わないため、
       // DB 同期が不要な JWT-only 取得を選択する（認可は authorize が DB 同期の利用者で行う）。
@@ -233,7 +256,8 @@ export function makeRouteCore(
 
         // レート制限チェック
         if (config.rateLimit) {
-          const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
+          // IP の読み方は監査・端末の記録と同じ readClientIp に揃える（ヘッダーごとに別の値を鍵にしない）
+          const ip = readClientIp(req.headers) ?? "unknown";
           const limit = await rateLimit.checkRateLimit(config.rateLimit, ip);
           if (!limit.allowed) {
             const retryAfterSeconds = Math.max(1, Math.ceil((limit.resetAt.getTime() - Date.now()) / 1000));
@@ -252,7 +276,8 @@ export function makeRouteCore(
 
         // サブネット単位（/24）レート制限チェック
         if (config.rateLimitSubnet) {
-          const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
+          // IP の読み方は監査・端末の記録と同じ readClientIp に揃える（ヘッダーごとに別の値を鍵にしない）
+          const ip = readClientIp(req.headers) ?? "unknown";
           const subnet = ip.split(".").slice(0, 3).join(".");
           const limit = await rateLimit.checkRateLimit(config.rateLimitSubnet, subnet);
           if (!limit.allowed) {
@@ -275,8 +300,8 @@ export function makeRouteCore(
         // v3トークン: X-Recaptcha-Token ヘッダー
         // v2トークン: X-Recaptcha-V2-Token ヘッダー
         if (config.recaptcha) {
-          const threshold = config.recaptcha.threshold ?? APP_FEATURES.auth.signup.recaptchaThreshold;
-          const v2ThresholdConfig = config.recaptcha.v2Threshold ?? APP_FEATURES.auth.signup.recaptchaV2Threshold;
+          const threshold = config.recaptcha.threshold ?? routeFactoryConfig.recaptcha.threshold;
+          const v2ThresholdConfig = config.recaptcha.v2Threshold ?? routeFactoryConfig.recaptcha.v2Threshold;
 
           if (RECAPTCHA_DEBUG.enabled) {
             console.log("[reCAPTCHA] Config:", {
@@ -387,7 +412,7 @@ export function makeRouteCore(
   };
 }
 
-export type RouteCore = ReturnType<typeof makeRouteCore>;
+export type RouteCore<TCategory extends string = string> = ReturnType<typeof makeRouteCore<TCategory>>;
 
 /**
  * access が RouteAccess の形か（実行時の確認）。
@@ -410,16 +435,25 @@ function invalidAccessResponse(): Response {
  * Factory が 1 回だけ利用者を解き、access で認可する。許可なら ctx.user に渡す利用者を返す。
  * - "public": 認可しない。利用可能な status（または allowStatuses）のときだけ利用者、他は null
  * - それ以外: 評価して拒否なら 401 / 403（code 付き）
- * - 形の外の access: 利用者を解かずに 500（fail-closed、code: "route_access_invalid"）
+ * - 形の外の access・"public" 以外の user: "skip": 利用者を解かずに 500（fail-closed、code: "route_access_invalid"）
+ * - user: "skip"（"public" だけ）: 利用者を解かず user は null
+ * - 利用者を確認できない（束の throw = DB 障害）: RouteUserUnavailableError（503、code "route_user_unavailable"）
  */
 export function authorizeRouteUser<TUser extends RouteUserBase<TStatus>, TStatus extends string>(
   deps: RouteUserDeps<TUser, TStatus>,
   access: RouteAccess,
   allowStatuses: readonly TStatus[] | undefined,
+  userResolution?: unknown,
 ): () => Promise<Response | { user: TUser | null }> {
   if (!isRouteAccess(access)) return async () => invalidAccessResponse();
+  // user: "skip" は "public" だけ。形の外（他の access・未知の値）は利用者を解かずに 500（設定の書き誤り）
+  if (userResolution !== undefined && (userResolution !== "skip" || access !== "public")) {
+    return async () => invalidAccessResponse();
+  }
+  if (userResolution === "skip") return async () => ({ user: null });
   return async () => {
-    const resolved = await deps.resolveUser();
+    // DB 障害（束の throw）は RouteUserUnavailableError（503）。土台の try が応答にする
+    const resolved = await resolveRouteUser(deps);
     if (access === "public") {
       const allowed = allowStatuses ?? deps.availableStatuses;
       return { user: resolved && allowed.includes(resolved.status) ? resolved : null };
@@ -439,32 +473,36 @@ export function authorizeRouteUser<TUser extends RouteUserBase<TStatus>, TStatus
  * - エラーハンドリング（DomainError → { message, code?, details? } + status）
  * - ハンドラが返した Response はそのまま返す（NextResponse 以外も）
  */
-export function makeCreateApiRoute<TUser extends RouteUserBase<TStatus>, TStatus extends string>(
+export function makeCreateApiRoute<TUser extends RouteUserBase<TStatus>, TStatus extends string, TCategory extends string = string>(
   deps: RouteUserDeps<TUser, TStatus>,
-  runRoute: RouteCore,
+  runRoute: RouteCore<TCategory>,
 ) {
   return function createApiRoute<
     TParams = Record<string, string>,
     TResult = unknown,
     A extends RouteAccess = RouteAccess,
   >(
-    config: ApiRouteConfig<A, TStatus>,
+    config: ApiRouteConfig<A, TStatus, TCategory>,
     handler: ApiRouteHandler<TParams, TResult, ApiRouteUser<A, TUser>>,
   ): NextRouteHandler<TParams> {
-    const { access, allowStatuses, ...baseConfig } = config;
+    const { access, allowStatuses, user: userResolution, ...baseConfig } = config;
     if (!isRouteAccess(access)) {
       // build は止めない（fork の route 1 本で全体が落ちないように）。実行時は毎回 500 で拒否する
       console.error(
         `${baseConfig.operation}: access が不正です（${access === null ? "null" : Array.isArray(access) ? "array" : typeof access === "string" ? JSON.stringify(access) : typeof access}）。全リクエストを 500 で拒否します`,
       );
+    } else if (userResolution !== undefined && (userResolution !== "skip" || access !== "public")) {
+      console.error(
+        `${baseConfig.operation}: user: ${JSON.stringify(userResolution)} は access "public" でだけ "skip" と書けます。全リクエストを 500 で拒否します`,
+      );
     }
-    const authorize = authorizeRouteUser(deps, access, allowStatuses);
+    const authorize = authorizeRouteUser(deps, access, allowStatuses, userResolution);
     return runRoute<TParams, { user: TUser | null }>(baseConfig, () => authorize(), (req, base, grant) =>
       handler(req, { ...base, user: grant.user as ApiRouteUser<A, TUser> }),
     );
   };
 }
 
-export type CreateApiRoute<TUser extends RouteUserBase<TStatus>, TStatus extends string> = ReturnType<
-  typeof makeCreateApiRoute<TUser, TStatus>
+export type CreateApiRoute<TUser extends RouteUserBase<TStatus>, TStatus extends string, TCategory extends string = string> = ReturnType<
+  typeof makeCreateApiRoute<TUser, TStatus, TCategory>
 >;

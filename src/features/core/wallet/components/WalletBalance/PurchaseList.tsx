@@ -5,11 +5,14 @@
 import { Stack } from "@/components/Layout/Stack";
 import { Flex } from "@/components/Layout/Flex";
 import { Section } from "@/components/Layout/Section";
-import { SecTitle, Span } from "@/components/TextBlocks";
-import { LinkButton } from "@/components/Form/Button/LinkButton";
-import type { WalletType } from "@/config/app/currency.config";
+import { SecTitle } from "@/components/TextBlocks/SecTitle";
+import { Span } from "@/components/TextBlocks/Span";
+import { LinkButton } from "@/components/Button/LinkButton";
+import { SoftBadge } from "@/components/Badge/SoftBadge";
+import type { WalletType } from "@/features/wallet/config";
 import type { CurrencyConfig } from "@/features/core/wallet/types/currency";
 import type { PurchaseDiscountEffect } from "@/features/core/purchaseRequest/types/couponEffect";
+import type { PurchaseBonus, PurchaseBonusPackageContext } from "@/features/core/wallet/types/purchaseBonus";
 import { calculatePackageDiscount, formatPackageDiscountLabel } from "@/features/core/wallet/utils/discountCalculator";
 import { CurrencyDisplay } from "../common/CurrencyDisplay";
 
@@ -20,9 +23,11 @@ type PurchaseListProps = {
   config: CurrencyConfig & { walletType: WalletType };
   /** 適用中のクーポン効果（割引条件） */
   couponEffect?: PurchaseDiscountEffect | null;
+  /** パッケージごとの特典(usePurchaseBonuses().forPackage を渡す。省略 = 出さない) */
+  packageBonuses?: (ctx: PurchaseBonusPackageContext) => PurchaseBonus[];
 };
 
-export function PurchaseList({ slug, config, couponEffect }: PurchaseListProps) {
+export function PurchaseList({ slug, config, couponEffect, packageBonuses }: PurchaseListProps) {
   const hasDiscount = couponEffect != null;
   const isPerPackage = couponEffect?.discountMode === "per_package";
 
@@ -30,11 +35,11 @@ export function PurchaseList({ slug, config, couponEffect }: PurchaseListProps) 
 
   return (
     <Section>
-      <Stack space={4}>
+      <Stack gap="md">
         <SecTitle as="h2" size="lg">
           {config.label}購入
         </SecTitle>
-        <Stack space={0}>
+        <Stack gap="none">
         {config.packages.map((pkg) => {
           const discount = hasDiscount
             ? calculatePackageDiscount(couponEffect, pkg.price, pkg.amount)
@@ -45,6 +50,7 @@ export function PurchaseList({ slug, config, couponEffect }: PurchaseListProps) 
           const discountLabel = hasDiscount
             ? formatPackageDiscountLabel(couponEffect, isPerPackage ? pkg.amount : undefined)
             : null;
+          const bonuses = packageBonuses?.({ walletType: config.walletType, amount: pkg.amount }) ?? [];
 
           return (
             <Flex
@@ -65,8 +71,13 @@ export function PurchaseList({ slug, config, couponEffect }: PurchaseListProps) 
                     {pkg.bonus}
                   </Span>
                 )}
+                {bonuses.map((bonus, index) => (
+                  <SoftBadge key={bonus.key ?? index} variant="success" size="sm">
+                    {bonus.label}
+                  </SoftBadge>
+                ))}
               </Flex>
-              <Flex align="center" gap="sm">
+              <Flex align="center" gap="md">
                 {isDiscountValid && discountLabel && (
                   <Span size="sm" tone="accent" weight="bold">
                     {discountLabel}
@@ -80,11 +91,11 @@ export function PurchaseList({ slug, config, couponEffect }: PurchaseListProps) 
 
               >
                 {isDiscountValid ? (
-                  <Stack space={0} className="items-center">
-                    <span className="text-xs line-through opacity-50">
+                  <Stack gap="none" className="items-center">
+                    <Span size="xs" weight="inherit" className="line-through opacity-50">
                       ¥{pkg.price.toLocaleString()}
-                    </span>
-                    <span>¥{discountedPrice.toLocaleString()}</span>
+                    </Span>
+                    <Span inline>¥{discountedPrice.toLocaleString()}</Span>
                   </Stack>
                 ) : (
                   `¥${pkg.price.toLocaleString()}`

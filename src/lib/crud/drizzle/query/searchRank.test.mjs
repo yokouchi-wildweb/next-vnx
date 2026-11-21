@@ -1,8 +1,8 @@
-// searchRank（関連度ランキング）の契約テスト。
-// 実行: pnpm test:crud-search-rank （node:test + Node 組み込みの TypeScript type stripping。追加依存なし）
+// searchRank（関連度ランキング）の契約テスト（HTTP のパーサ parseSearchRank は src/app/api/[domain]/search/searchRank.test.mjs）。
+// 実行: pnpm test src/lib/crud/drizzle/query/searchRank.test.mjs （node:test + Node 組み込みの TypeScript type stripping。追加依存なし）
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { pgTable, text, PgDialect } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, char, uuid, integer, pgEnum, PgDialect } from "drizzle-orm/pg-core";
 
 import { normalizeSearchRankSpec } from "./searchRankSpec.ts";
 import {
@@ -11,10 +11,12 @@ import {
   buildWordStartRegex,
   escapeRegex,
 } from "./buildSearchRank.ts";
-import { parseSearchRank, BadRequestError } from "../../../../app/api/[domain]/search/utils.ts";
 
 const dialect = new PgDialect();
-const toSql = (chunk) => dialect.sqlToQuery(chunk);
+const toSql = (/** @type {import("drizzle-orm").SQL<unknown> | undefined} */ chunk) => {
+  assert.ok(chunk, "SQL 片が無い");
+  return dialect.sqlToQuery(chunk);
+};
 
 const UsersTable = pgTable("users", {
   id: text("id").primaryKey(),
@@ -122,39 +124,29 @@ test("buildSearchRankOrderBy は解決できるカラムが無ければ undefine
   assert.equal(buildSearchRankOrderBy(UsersTable, "ab", [{ field: "unknown", weight: 1 }]), undefined);
 });
 
-// ---- HTTP パーサ（fail-closed） ----
-
-test("parseSearchRank: boolean 表記", () => {
-  assert.equal(parseSearchRank(null), undefined);
-  assert.equal(parseSearchRank(""), undefined);
-  assert.equal(parseSearchRank("true"), true);
-  assert.equal(parseSearchRank("1"), true);
-  assert.equal(parseSearchRank("false"), false);
-  assert.equal(parseSearchRank("0"), false);
+// 指令 20261103-140459-search-where-non-text-columns: テキストでない列の ILIKE は Postgres が拒む(operator does not exist)
+const StatusEnum = pgEnum("session_status", ["active", "closed"]);
+const SessionsTable = pgTable("sessions", {
+  id: text("id").primaryKey(),
+  title: varchar("title", { length: 100 }),
+  code: char("code", { length: 4 }),
+  status: StatusEnum("status"),
+  userId: uuid("user_id"),
+  level: integer("level"),
 });
 
-test("parseSearchRank: JSON spec を受理し正規化する", () => {
-  assert.deepEqual(parseSearchRank('{"fields":["name",{"field":"email","weight":2},{"field":" phoneNumber "}]}'), {
-    fields: ["name", { field: "email", weight: 2 }, { field: "phoneNumber" }],
-  });
-  assert.equal(parseSearchRank("{}"), true);
+test("buildSearchWhere: テキストの列(text・varchar・char)は cast しない、enum・uuid・integer は ::text に cast", () => {
+  const { sql, params } = toSql(buildSearchWhere(SessionsTable, "ab", ["title", "code", "status", "userId", "level"]));
+  assert.match(sql, /"sessions"\."title" ilike \$1/);
+  assert.match(sql, /"sessions"\."code" ilike \$2/);
+  assert.match(sql, /"sessions"\."status"::text ILIKE \$3/);
+  assert.match(sql, /"sessions"\."user_id"::text ILIKE \$4/);
+  assert.match(sql, /"sessions"\."level"::text ILIKE \$5/);
+  assert.doesNotMatch(sql, /"title"::text|"code"::text/);
+  assert.deepEqual(params, ["%ab%", "%ab%", "%ab%", "%ab%", "%ab%"]);
+  assert.equal(toSql(buildSearchWhere(SessionsTable, "ab", ["missing"])).sql, "FALSE");
 });
 
-test("parseSearchRank: 不正入力は 400 相当の BadRequestError", () => {
-  const bad = [
-    "yes",
-    "[1]",
-    '{"fields":"name"}',
-    '{"fields":[""]}',
-    '{"fields":[{"field":"name","weight":0}]}',
-    '{"fields":[{"field":"name","weight":101}]}',
-    '{"fields":[{"field":"name","weight":"3"}]}',
-    '{"fields":[{"field":"name","sql":"1"}]}',
-    '{"fields":["name"],"tieBreak":[]}',
-    '{"fields":[1]}',
-    `{"fields":${JSON.stringify(Array.from({ length: 21 }, (_, i) => `f${i}`))}}`,
-  ];
-  for (const input of bad) {
-    assert.throws(() => parseSearchRank(input), BadRequestError, `should reject: ${input}`);
-  }
+test("buildSearchWhere: テキストの列だけなら前と同じ SQL", () => {
+  assert.equal(toSql(buildSearchWhere(UsersTable, "ab", ["name", "email"])).sql, '("users"."name" ilike $1 or "users"."email" ilike $2)');
 });

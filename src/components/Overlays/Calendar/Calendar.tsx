@@ -9,19 +9,18 @@
 
 "use client";
 
-import { ja } from "react-day-picker/locale";
 import { type ComponentProps } from "react";
 
-import { Calendar as ShadcnCalendar } from "@/components/_shadcn/calendar";
+import { Calendar as PrimitiveCalendar, calendarLocaleJa } from "@/components/Primitives/Calendar";
 
-export type CalendarProps = ComponentProps<typeof ShadcnCalendar>;
+export type CalendarProps = ComponentProps<typeof PrimitiveCalendar>;
 
 // 年ドロップダウンの選択肢範囲の既定値（生年月日〜遠い将来の予定まで賄える汎用値）
 const DEFAULT_START_MONTH = new Date(1900, 0);
 const DEFAULT_END_MONTH = new Date(2100, 11);
 
 export function Calendar({
-  locale = ja,
+  locale = calendarLocaleJa,
   weekStartsOn = 1,
   captionLayout = "dropdown",
   startMonth = DEFAULT_START_MONTH,
@@ -31,7 +30,7 @@ export function Calendar({
   ...props
 }: CalendarProps) {
   return (
-    <ShadcnCalendar
+    <PrimitiveCalendar
       locale={locale}
       weekStartsOn={weekStartsOn}
       captionLayout={captionLayout}

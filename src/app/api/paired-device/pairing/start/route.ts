@@ -5,16 +5,16 @@
 
 import { NextResponse } from "next/server";
 
-import { PAIRED_DEVICE_CONFIG } from "@/config/app/paired-device.config";
+import { pairedDeviceConfig } from "@/features/pairedDevice/config";
 import {
   rejectCrossSiteRequest,
   startDevicePairing,
   withPairedDeviceErrors,
-} from "@/features/core/pairedDevice/services/server";
+} from "@/features/pairedDevice/services/server";
 import {
   readDeviceRequestInfo,
   setPendingPairingCookie,
-} from "@/features/core/pairedDevice/services/server/session";
+} from "@/features/pairedDevice/services/server/session";
 import { createApiRoute } from "@/wiring/apiRoute";
 
 export const POST = createApiRoute(
@@ -34,7 +34,7 @@ export const POST = createApiRoute(
       const response = NextResponse.json({
         code: started.code,
         expiresAt: started.expiresAt,
-        pollIntervalSeconds: PAIRED_DEVICE_CONFIG.pairing.pollIntervalSeconds,
+        pollIntervalSeconds: pairedDeviceConfig.pairing.pollIntervalSeconds,
       });
       setPendingPairingCookie(response.cookies, started.pendingToken, started.expiresAt);
       return response;

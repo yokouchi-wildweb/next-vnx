@@ -22,16 +22,18 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import axios, { AxiosError } from "axios";
 import { Brain, CircleCheck, CircleX, RefreshCw } from "lucide-react";
 
-import { SoftBadge } from "@/components/Badge";
-import { Button } from "@/components/Form/Button/Button";
+import { SoftBadge } from "@/components/Badge/SoftBadge";
+import { Button } from "@/components/Button/Button";
 import { Block } from "@/components/Layout/Block";
 import { Flex } from "@/components/Layout/Flex";
 import { Stack } from "@/components/Layout/Stack";
-import { Spinner } from "@/components/Overlays/Loading/Spinner";
-import { Para, Span } from "@/components/TextBlocks";
+import { Para } from "@/components/TextBlocks/Para";
+import { Span } from "@/components/TextBlocks/Span";
+
+import { useBankTransferImageJudge } from "@/features/core/purchaseRequest/hooks/useBankTransferImageJudge";
+import type { JudgmentResult, StrictChecks } from "@/features/core/purchaseRequest/types/bankTransferJudgment";
 
 import { circledNumber } from "./stepNumber";
 
@@ -40,45 +42,6 @@ import { circledNumber } from "./stepNumber";
  * 表示用にのみ使用。実際のゲートはサーバー側で行われる。
  */
 const LIMIT_15M_FAILURES = 3;
-
-export type RateLimitInfo = {
-  /** 直近15分の残り失敗許容回数 */
-  remainingFailures15m: number;
-  /** 直近24時間の残り試行可能回数（UI には出さないが 429 判断に使う） */
-  remainingAttempts24h: number;
-  resetAt15m: string | null;
-  resetAt24h: string | null;
-};
-
-/**
- * ストリクトモード時の必須 3 点チェックの個別結果。
- * サーバー側 (lib/aiVision) の BankTransferStrictChecks と同期。
- */
-export type StrictChecks = {
-  /** 振込人名が明細内で読み取れたか */
-  senderNameConfirmed: boolean;
-  /** 振込人名の前後どちらかに識別数字があるか */
-  identifierConfirmed: boolean;
-  /** 振込金額が一致したか */
-  amountConfirmed: boolean;
-  /** 読み取れた振込人名（読み取れなかった場合は null） */
-  detectedSenderName: string | null;
-};
-
-export type JudgmentResult = {
-  /**
-   * サーバー側で確定した合否（isLikelyBankTransfer && confidence >= 閾値）。
-   * 閾値の定義は purchaseRequest/constants/bankTransferJudgment.ts に集約されている。
-   */
-  passed: boolean;
-  isLikelyBankTransfer: boolean;
-  confidence: number;
-  imageType: "photo" | "screenshot" | "other";
-  reason: string;
-  /** ストリクトモード時のみ付与される */
-  strictChecks?: StrictChecks;
-  rateLimit: RateLimitInfo;
-};
 
 /** 親側で判定通過の参照に使うヘルパー。合否はサーバーが返した passed をそのまま使う。 */
 export function isJudgmentPassed(result: JudgmentResult | null): boolean {
@@ -108,38 +71,18 @@ export function ImageJudgmentSection({
   onResultChange,
   strictMode,
 }: Props) {
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  // 直近の rate limit 情報。429 を受けた時 / 判定が完了した時の両方で更新される。
+  // 直近の rate limit 情報は判定のフックが持つ。429 を受けた時 / 判定が完了した時の両方で更新され、
   // result が null になっても保持して残量表示に使う（画像差し替え後でも見せる）。
-  const [rateLimit, setRateLimit] = useState<RateLimitInfo | null>(null);
+  const { judge, loading, error, rateLimit } = useBankTransferImageJudge(requestId);
 
   // 15分ウィンドウのリセットまでの相対時刻表示用（30秒ごとに更新）
   const resetText15m = useRelativeTimeFromNow(rateLimit?.resetAt15m ?? null);
 
   const handleJudge = async () => {
     if (!file || loading) return;
-    setLoading(true);
-    setError(null);
     onResultChange(null);
-    try {
-      const formData = new FormData();
-      formData.append("file", file);
-      const res = await axios.post<JudgmentResult>(
-        `/api/wallet/purchase/${requestId}/bank-transfer/judge-image`,
-        formData,
-      );
-      onResultChange(res.data);
-      setRateLimit(res.data.rateLimit);
-    } catch (e) {
-      const { message, rateLimit: limitFromError } = extractError(e);
-      setError(message);
-      if (limitFromError) {
-        setRateLimit(limitFromError);
-      }
-    } finally {
-      setLoading(false);
-    }
+    const judged = await judge(file);
+    if (judged) onResultChange(judged);
   };
 
   const isRateLimited =
@@ -154,8 +97,8 @@ export function ImageJudgmentSection({
   const is15mExhausted = rateLimit !== null && rateLimit.remainingFailures15m === 0;
 
   return (
-    <Block padding="md" className="rounded-lg border border-border bg-card">
-      <Stack space={3}>
+    <Block padding={{ base: "sm", sm: "md" }} className="rounded-lg border border-border bg-card">
+      <Stack gap="sm">
         <Span weight="semiBold" size="md">
           {circledNumber(step)} 画像の判定
         </Span>
@@ -188,7 +131,7 @@ export function ImageJudgmentSection({
             </Button>
           </Flex>
         ) : (
-          <Stack space={3}>
+          <Stack gap="sm">
             {/* 検証完了（承認候補）後は判定ボタンを非表示。不承認 / 未判定時のみ表示。 */}
             {buttonShouldShow && (
               <Flex justify="center">
@@ -198,9 +141,11 @@ export function ImageJudgmentSection({
                   size="lg"
                   className="w-full max-w-xs"
                   onClick={handleJudge}
-                  disabled={loading || isRateLimited}
+                  disabled={isRateLimited}
+                  loading={loading}
+                  loadingLabel="判定中..."
                 >
-                  {renderButtonContent({ loading, result, isRateLimited })}
+                  {renderButtonContent({ result, isRateLimited })}
                 </Button>
               </Flex>
             )}
@@ -220,22 +165,12 @@ export function ImageJudgmentSection({
 }
 
 function renderButtonContent({
-  loading,
   result,
   isRateLimited,
 }: {
-  loading: boolean;
   result: JudgmentResult | null;
   isRateLimited: boolean;
 }) {
-  if (loading) {
-    return (
-      <>
-        <Spinner className="h-4 w-4" />
-        判定中...
-      </>
-    );
-  }
   if (isRateLimited) {
     return "しばらく時間を置いてからお試しください";
   }
@@ -258,7 +193,7 @@ function renderButtonContent({
 function ResultView({ result }: { result: JudgmentResult }) {
   const isPassed = result.passed;
   return (
-    <Stack space={3} className="rounded-md border border-border bg-background p-3">
+    <Stack gap="sm" className="rounded-md border border-border bg-background p-3">
       <Flex justify="center">
         <SoftBadge variant={isPassed ? "success" : "destructive"} size="md">
           {isPassed ? "検証完了" : "不承認"}
@@ -290,7 +225,7 @@ function StrictCheckList({ checks }: { checks: StrictChecks }) {
   ];
 
   return (
-    <Stack space={1}>
+    <Stack gap="2xs">
       {items.map(({ label, confirmed }) => (
         <Flex key={label} gap="xs" align="center">
           {confirmed ? (
@@ -324,7 +259,7 @@ function ResultBar({ isPassed, confidence }: { isPassed: boolean; confidence: nu
           ? "bg-warning"
           : "bg-destructive";
     return (
-      <div>
+      <Block>
         <Flex justify="between">
           <Span tone="muted" size="sm">
             確信度
@@ -333,13 +268,13 @@ function ResultBar({ isPassed, confidence }: { isPassed: boolean; confidence: nu
             {confidence} / 100
           </Span>
         </Flex>
-        <div className="mt-1 h-2 w-full overflow-hidden rounded bg-muted">
-          <div
+        <Block className="mt-1 h-2 w-full overflow-hidden rounded bg-muted">
+          <Block
             className={`h-full transition-all ${tone}`}
             style={{ width: `${confidence}%` }}
           />
-        </div>
-      </div>
+        </Block>
+      </Block>
     );
   }
   const tone =
@@ -349,7 +284,7 @@ function ResultBar({ isPassed, confidence }: { isPassed: boolean; confidence: nu
         ? "bg-destructive/70"
         : "bg-destructive/40";
   return (
-    <div>
+    <Block>
       <Flex justify="between">
         <Span tone="destructive" size="sm">
           不正確信度
@@ -358,13 +293,13 @@ function ResultBar({ isPassed, confidence }: { isPassed: boolean; confidence: nu
           {confidence} / 100
         </Span>
       </Flex>
-      <div className="mt-1 h-2 w-full overflow-hidden rounded bg-muted">
-        <div
+      <Block className="mt-1 h-2 w-full overflow-hidden rounded bg-muted">
+        <Block
           className={`h-full transition-all ${tone}`}
           style={{ width: `${confidence}%` }}
         />
-      </div>
-    </div>
+      </Block>
+    </Block>
   );
 }
 
@@ -386,25 +321,4 @@ function useRelativeTimeFromNow(iso: string | null): string | null {
   if (minutes < 60) return `約${minutes}分`;
   const hours = Math.ceil(minutes / 60);
   return `約${hours}時間`;
-}
-
-type ExtractedError = {
-  message: string;
-  rateLimit: RateLimitInfo | null;
-};
-
-function extractError(e: unknown): ExtractedError {
-  if (e instanceof AxiosError) {
-    const data = e.response?.data as
-      | { message?: string; rateLimit?: RateLimitInfo }
-      | undefined;
-    return {
-      message: data?.message ?? e.message,
-      rateLimit: data?.rateLimit ?? null,
-    };
-  }
-  if (e instanceof Error) {
-    return { message: e.message, rateLimit: null };
-  }
-  return { message: "判定に失敗しました", rateLimit: null };
 }

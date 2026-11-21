@@ -1,92 +1,195 @@
 ---
 name: ship
-description: このリポの変更を出荷する(範囲の確定 → 検査 → 下流への影響の判定 → 要るなら DOWNSTREAM NOTICE を書く → コミット → push)。ユーザーがコミット・push・出荷を指示したとき、/inbox の対応完了のときに使う。取り込む側の /flux と対になる
-argument-hint: "[order:<指令 id>] [no-push] [hotfix] [補足メモ(任意)]"
+description: Ship this repo's changes (fix the range → checks → judge downstream impact → write a DOWNSTREAM NOTICE when needed → commit → push); the pair of the receiving side's /flux | When the user tells you to commit, push or ship, and on /inbox's completion
+argument-hint: "[order:<指令 id>] [no-push] [notice:defer] [notices:<下書きのパス,…>] [hotfix] [--safe] [--quick] [補足メモ(任意)]"
 ---
 
-あなたは今 **出荷**(このリポの変更をコミットして push し、下流 fork に追随作業が要るなら DOWNSTREAM NOTICE を同じコミットに入れる)を行います。受け取る側は下流の `/flux` で、notice の書き方はその読み方と揃える。仕様: `.notices/README.md`
+role: **ship** (commit and push this repo's changes; when downstream forks need follow-up work, put a DOWNSTREAM NOTICE in the same commit) | the receiving side is downstream's `/flux`; write notices to match how it reads them | spec: `.notices/README.md`
 
-## いつ使うか
-- ユーザーがコミット・push・出荷を指示したとき(「コミットして」「プッシュして」「出荷して」)。指示が無ければ使わない(behavior.md: 指示なしにコミットしない)。
-- `/inbox` の手順 4(「対応完了」)から。引数 `order:<id>` が付く。
-- 下流を持たないリポ(末端 fork)でも使う。下流の有無は `.claude/rules/project.md` の TIER 節で判断し、無ければ手順 3〜5(notice)を飛ばす。
+## WHEN TO USE
+- the user tells you to commit, push or ship (`コミットして`, `プッシュして`, `出荷して`) | no instruction → never use it (behavior.md: never commit without an instruction)
+- from `/inbox` step 4 (`対応完了`) | the argument `order:<id>` comes with it
+- from a tool or skill that ships for its caller (commit only with `--quick no-push`; a later plain ship of the commits already made: COMMITTED RANGE below)
+- also in repos without downstream (leaf forks) | whether downstream exists = `tier` of `repo.json` (root / middle = yes, leaf = none; only reader: `src/lib/forkOwnership/forkIds.mjs`): `node --input-type=module -e "import { readForkIdentity } from './src/lib/forkOwnership/node.mjs'; const i = readForkIdentity('.'); console.log(i.downstream ?? i.downstreamError)"`
+  - `none` → skip steps 3-5 (notice)
+  - other than `yes` / `none` (declaration missing or wrong) → never guess from the text; STOP: have `tier` declared in `repo.json` (`pnpm workflow repo-json set tier <root|middle|leaf>`; `pnpm workflow ownership check` is unverified too)
 
-引数: $ARGUMENTS(`order:<id>` = 指令から来た出荷、`no-push` = commit だけして push しない、`hotfix` = 緊急修正として出す(人間が指示したときだけ。自分の判断で付けない。全 fork の作業に割り込むため)、残りは補足メモ)
+args: $ARGUMENTS | `order:<id>` = shipping that came from an order | `no-push` = commit only, no push | `hotfix` = ship as an emergency fix (only when the human tells you; never add it on your own judgment, since it cuts into every fork's work) | the rest = extra notes
+- `notice:defer` = someone writes the notice later (a caller that collects the material of several commits into one notice): steps 3-4 judge as usual, step 5 writes no notice, the report gives the material instead
+- `notices:<path>,…` = notice drafts (one draft = one notice; a caller closing a segment it has drafted; the checkpoints are the draft's, never coarsened): step 5 writes one notice per draft from its `- ` items, `checkpoint:` = the draft's `segment:` header | with `no-push` | step 1 range empty → the commit holds the notices alone (step 2: `pnpm check notices` only)
+- which kind (pick it yourself when the caller gave none):
+  - more work follows in this session → `--quick`
+  - the last ship of the session → plain (no flag; the human's words, else your own reading of whether work goes on) | its area checks also cover the quick ships not yet checked (step 2) | its report may propose a safe point (step 8)
+- `--safe` = a safe ship: the full checks on the tip, and a safe point tag when they pass | forks stop /flux at a safe point before a production deploy; `--allow-unsafe=<reason>` for emergencies
+- `--quick` = a quick ship: skips even the light checks, makes no safe point, marks the commit `Ship: quick` (QUICK SHIP below)
 
-## 手順(確認を挟まず続けて行う。止まるのは下の「止まるとき」だけ)
-0. **指令の担当を確かめる**(引数 `order:<id>` があるときだけ): `node .claude/skills/order/mailbox.mjs inbox` の出力でその id の件を見る。先頭の語が `taken` で `taken_by:` に `(you)` が無い、または `routed` で `routed_to:` に `(you)` が無いなら、**他の担当の指令**なので「<id> は <担当> が持っています」と警告して止まる(他のセッションと二重に出荷しないため。続けるかは人が決める。人が続けると決めたら、/inbox の resolve は `--force=<理由>` が要る)。一覧に無い(既に done/)ときも止まって伝える。open・自分の担当ならそのまま次へ
-1. **範囲を確定する**:
-   - `git status --short` と `git diff --cached --name-only`。同じ作業ツリーで他のセッションがステージしていることがある。出荷するのはこの会話で自分が変えたファイルだけ(会話で触ったファイルと照合する)。どちらか分からないファイルがあれば止まる。
-   - 範囲が空なら「出荷するものなし」とだけ報告して終える(コミットも push もしない)。
-   - 削除・改名を洗い出す: `git status --short` の `D` / `R` 行と、作業ツリーで消したファイル。手順 3 の判定と `moved:` に使う。
-   - **他のセッションのコミットと重ならないか確かめる**: 基準 = 会話の冒頭の HEAD(環境の gitStatus の最新コミット。無ければ作業を始めたときに自分が見た HEAD)。`git log --format='%h %(trailers:key=Claude-Session,valueonly,separator=) %s' <基準>..HEAD -- <範囲のファイル(削除したものを含む)>` から、この会話のコミット(`Claude-Session:` がこの会話の session URL のもの)を除く。残りが空なら次へ。残ったコミットごとに `git show <sha> -- <file>` を読み、
-     - 自分が削除・移動したファイル、または丸ごと書き直したファイルなら、その変更を移し先に移す(移せないなら止まる)
-     - 部分的に編集しただけのファイルなら、`git diff HEAD -- <file>` でその変更を戻していないことを確かめる
-     移したものは報告とコミット本文に書く。部分的な編集は作業ツリーが HEAD の上にあるので他の変更が自然に残り、消えるのは削除・移動・丸ごとの書き直しのときだけ。
-2. **検査**(落ちたら直して再実行。直し方が自明でなければ止まる):
-   - コード(`.ts` / `.tsx` / `.js` / `.mjs`)を変えた: `pnpm typecheck` と `pnpm exec eslint <変えたコードのファイル>`。
-   - 変えた場所に応じたもの(当たるものは全部):
-     - `CLAUDE.md`・`.claude/rules/core/` → `pnpm test:core-rules`
-     - `src/lib/` の追加・削除・`src/lib/CATALOG.md` → `pnpm test:lib-catalog`
-     - `src/app/api/cron/` → `pnpm cron:check`
-     - `domainEntry.ts`・`domain.json` → `pnpm registry:check`(ずれていれば `pnpm registry:generate`)
-     - `entities/drizzle.ts`・`src/registry/schemaRegistry.ts` → `pnpm test:schema-registry`。index を変えたら `pnpm db:push:check` が出す差分の説明を報告に書く(db:push 自体は実行しない)
-     - `src/proxies/featureGateRules/`・`src/proxies/*.ts` の項目・cron の `task.ts` → `pnpm extensions:check`(ずれていれば `pnpm extensions:generate`)と `FEATURE_GATE_CHECK=all pnpm test:feature-gate`
-     - `src/config/ui/` → `pnpm test:config-module-load`
-     - ページ・ルートの追加・削除・移動、loader・guard.ts の変更 → `pnpm routes:map` で地図(`src/app/route-map.jsonl`)を作り直して範囲に含め、`pnpm test:route-map`
-     - `domain.json`・ロール定義(`*.role.json`)・`*.profile.json` → `pnpm forge`(生成と事後検査を 1 回で。生成物・`src/features/feature-map.txt`・ルート地図の変化を範囲に含める。表が変わった案内は報告に書く)
-     - `.claude/skills/` → 変えたスキルの隣の `*.test.mjs`(`node --test <file>`)。スキルを消した・改名したら `git grep -n "/<旧名>"` で参照が残っていないこと(`.notices/` と `docs/journal/` は記録なので除く)
-     - `package.json` の scripts → 足した・変えたスクリプトを 1 回実行して通ること(実行に DB・外部サービス・dev サーバーが要るものは実行せず、報告に「未実行: 理由」)
-     - 上のどれでもない: 変えたファイルの隣にある `*.test.*` と、package.json の `test:*` のうち変えた領域の名前のもの
-   - notice を含めるとき(手順 5 の後)は `pnpm test:notices`。
-3. **下流への影響を判定する**(下流を持つリポだけ): 次のどれかに当たれば notice が要る。当たらなければ「notice 不要: <理由>」を報告に 1 行書いて手順 6 へ。
-   - fork が手を入れうるファイル(docs・README・registry・config・core の部品など)の削除・移動(`.notices/README.md`「削除・移動は notice と同じ commit で出す」)
-   - fork の既存コードが新しい仕様とずれる: export の削除・改名、引数・props・戻り値の型の変更、config のキーの増減、生成器の出力・命名・置き場の規約の変更
-   - fork 側の手作業が要る: `db:push`(テーブル・列・index)、再生成、env、外部の準備、cron の増減・時刻変更(`pnpm cron:generate`)
-   - 挙動・権限が黙って変わる
-   - 変えた分野のルール・README が notice を求めている(CLAUDE.md や `.claude/rules/core/`、colocated README で「→ notice」「ship .notices」と書かれた条件。変えた分野のものを読んで確かめる)
-   - 前に出荷したものの修正(手順 4)
-   - 下流の fork から来た指令の解決: 引数 `order:<id>` があり、その指令の依頼元が自リポ以外のリポ(`node .claude/skills/order/mailbox.mjs` の requester で判定。指令の `from:` の先頭がリポの origin URL で自リポと違う)。notice に `resolves: <id>` を書く。他に notice が要らなくても `severity: info` + `required_actions: none` + `checkpoint:` の notice を出す(下流の一時許可の失効に使う。`.notices/README.md`「解決(resolves)」)。却下は書かない
-4. **修正かどうかを確かめる**: まず会話の文脈(不具合の報告・指令の need・「直して」)で判断する。
-   - 文脈で修正と分かる、またはコードの既存の行を変えた・消した → 下の blame で修正元を特定する
-   - 文書・スキル・設定の追記だけで、文脈にも不具合が無い → 確認を省き、報告に「修正ではない」と書く
-   - `fixes:` を付けるのは、修正元の区切りに留まった fork で、ビルド・起動・挙動・データのどれかに害がある(検査が落ちる・自前で直す・同じ不具合を再オーダーする原因になる)ときだけ。/flux はその区切りの手前で全 fork を止めて聞くので、害の無いもの(上流側の道具・スキル・文書の書き方の改善)は修正として扱わない(notice の要否は手順 3 の他の項目で判断する)
+## STEPS (run in a row without confirmation; stop only on STOP CASES below)
+0. **check the order's owner** (only with the argument `order:<id>`): find that id in the output of `node .claude/skills/order/mailbox.mjs inbox`
+   - first word `taken` with no `(you)` in `taken_by:`, or `routed` with no `(you)` in `routed_to:` → **an order someone else owns**: warn `<id> は <担当> が持っています`; STOP (avoids shipping twice with another session; the human decides whether to continue; if the human continues, /inbox's resolve needs `--force=<理由>`)
+   - not in the list (already done/) → STOP: say so
+   - open, or your own → go on
+1. **fix the range**:
+   - `git status --short` and `git diff --cached --name-only` | other sessions may have staged in the same work tree | ship only the files you changed in this conversation (match them against the files touched in the conversation) | any file you cannot tell → STOP
+   - range empty → HEAD has commits the push target lacks (COMMITTED RANGE below) → ship those | none → plain or `--safe`: SHIPPED TIP below | `--quick`: report only `出荷するものなし` (nothing to ship) and end (no commit, no push)
+   - **never put migrations kept out of git `src/features/**/scripts/migrations/*.local.ts` in the range** (emergency data fixes not sent downstream; one `.gitignore` line) | staged or tracked → STOP (gate ship's `pnpm check local-migrations` fails too; remove with `git rm --cached <path>`; needed downstream too → drop `.local` and make it a normal migration with `notice:`)
+   - list deletions and renames: the `D` / `R` lines of `git status --short` and files deleted in the work tree | used by the judgment of step 3 and by `moved:`
+   - **check for overlap with other sessions' commits**:
+     - base = the HEAD at the start of the conversation (latest commit of the environment's gitStatus; none → the HEAD you saw when starting the work)
+     - from `git log --format='%h %(trailers:key=Claude-Session,valueonly,separator=) %s' <base>..HEAD -- <range files (deleted ones included)>`, drop this conversation's commits (`Claude-Session:` = this conversation's session URL) | empty → next
+     - for each remaining commit read `git show <sha> -- <file>`:
+       - a file you deleted or moved, or rewrote whole → carry that change over to the destination (cannot → STOP)
+       - a file you only edited in part → confirm with `git diff HEAD -- <file>` that you did not revert that change
+     - write what you carried over in the report and the commit body | partial edits keep others' changes naturally since the work tree sits on HEAD; changes get lost only on delete, move or whole rewrite
+2. **checks** (failed → fix and rerun; the fix is not obvious → STOP):
+   - plain ship: `pnpm workflow notices safePoint quickFiles` first
+     - line 1 `<N> quick commits unchecked`, then the files the run of `Ship: quick` commits behind HEAD changed (the walk stops at an unmarked commit or this repo's own safe tag; it walks on through a merge with neither `Ship:` nor `downstream-notice:`, e.g. a work merge a cargo kept, so the side it joined counts too)
+     - add those files to the range the checks below look at (the commit range stays yours) | another session's quick change fails a check and the fix is not obvious → STOP | exit 2 → report `quick 分の検査: 未確認(<理由>)` and go on
+   - always: `pnpm check --gate=ship` | failed → fix and rerun (generator drift → `pnpm generate <target>`)
+     - it runs every check of the generators / checkers on gate ship, in order: role, domain, registry, routes, cron, cycles, config, eslint, and the watched rules (pnpm check rules when `CLAUDE.md` / `.claude/rules/` changed), notices (pnpm check notices when `.notices/` or the ship / flux skills changed)
+     - targets the watch does not hit are skipped with one line; `--all` runs all | `scripts/runner/gates/README.md`
+   - code changed (`.ts` / `.tsx` / `.js` / `.mjs`): `pnpm typecheck` and `pnpm exec eslint --no-warn-ignored <changed code files>` (an ignored file, e.g. a _template placeholder file, is skipped without a warning)
+   - by where you changed (run every one that applies; checks on the gate = pnpm check registry, pnpm check routes, pnpm check cron, pnpm test scripts/structure/config/moduleLoad.test.mjs, pnpm check eslint, pnpm test scripts/structure/cycles/cycles.test.mjs, pnpm check rules, pnpm check notices are run by `pnpm check --gate=ship` above, never repeat them):
+     - `pnpm test` skips the tests a gate runs unless named (D389)
+     - adding / deleting under `src/lib/`, `src/lib/CATALOG.md` → `pnpm test src/lib/folderCatalog/catalog.test.mjs`
+     - `domainEntry.ts`, `domain.json` → registry drift → `pnpm generate registry`
+     - `entities/drizzle.ts`, `src/registry/schemaRegistry.ts` → `pnpm test scripts/structure/registry/` | an index changed → write the explanation of the diff `pnpm db:push:check` prints in the report (never run db:push itself)
+     - `src/featureGate/rules/`, items of `src/proxies/*.ts`, cron `task.ts` → `pnpm check extensions` (drift → `pnpm generate extensions`) and `FEATURE_GATE_CHECK=all pnpm test src/featureGate scripts/structure/proxies`
+     - adding / deleting / moving pages or routes, changing loaders or guard.ts → rebuild the map (`src/app/route-map.jsonl`) with `pnpm generate routes` and include it in the range, `pnpm test 'src/lib/screens/routeMap*.test.mjs'` (check --gate=ship also checks the map matches)
+     - `domain.json`, role definitions (`*.role.json`), `*.profile.json` → `pnpm forge` (generation and post-checks in one go; include the generated files, the district map `src/registry/district-map.jsonl` and route-map changes in the range; write table-change guidance in the report)
+     - `.claude/skills/` → the `*.test.mjs` beside the changed skill (`node --test <file>`) | a skill deleted or renamed → confirm with `git grep -n "/<旧名>"` that no reference remains (`.notices/` and `docs/journal/` are records, excluded)
+     - scripts of `package.json` → run each added / changed script once and see it pass (one that needs a DB, external service or dev server → do not run it, report `未実行: 理由`)
+     - none of the above: `pnpm test --changed` (tests reached by import from the range + tests in the same folder; a test printed as `依存を辿れなかった` was picked by the same-folder rule; DB tests are not run: changed `*.db.test.*` → `pnpm test --changed --db`; `scripts/runner/test/README.md`)
+   - including a notice (after step 5) → `pnpm check notices` (called by name it runs without looking at the watch)
+3. **judge downstream impact** (repos with downstream only): any of the following → a notice is needed | none → write one line `notice 不要: <理由>` in the report and go to step 6
+   - deleting / moving files forks may touch (docs, READMEs, registry, config, core parts …) (`.notices/README.md` section `削除・移動は notice と同じ commit で出す`)
+   - forks' existing code drifts from the new spec: deleting / renaming exports, changing argument / props / return types, adding or removing config keys, changing generator output, naming or placement conventions
+   - manual work on the fork side: `db:push` (tables, columns, indexes), regeneration, env, external preparation, adding / removing / retiming cron (`pnpm generate cron`)
+   - behavior or permissions change silently
+   - the rules / README of the changed area ask for a notice (conditions in CLAUDE.md, `.claude/rules/core/` or a colocated README saying `→ notice` / `ship .notices`; read those of the changed area to confirm)
+   - a fix to something shipped earlier (step 4)
+   - renaming / moving / removing a rule key (a `key:` at the head of a line of CLAUDE.md, a core file `.claude/rules/core/*.md`, an item card `.claude/rules/items/**` or `.claude/rules/lineage.md`): forks name upstream rules by key (provisional rules, `(priority)` lines, their own rule files) → always a notice with the key table (NOTICE COMPOSITION)
+   - you changed your own section of `.claude/rules/lineage.md` (`## <own repo_id>`): a change of rules that act downstream → always a notice
+     - wording-only change = `severity: info` + `required_actions: none`
+     - deleting / renaming a key, or a contract change that needs downstream work → in `required_actions`, write how downstream repos that wrote the same key marked `(priority)` in their own context fix it (rewrite to the key's new name, drop the mark, etc.: `git grep -n '<key>' -- .claude/rules ':!.claude/rules/core' ':!.claude/rules/items'`)
+   - resolving an order from a downstream fork: the argument `order:<id>` is given and the order's sender is a repo other than this one (judged by `requester` of `node .claude/skills/order/mailbox.mjs`; the head of the order's `from:` is a repo origin URL different from this repo)
+     - write `resolves: <id>` in the notice | even when no other notice is needed, ship a notice with `severity: info` + `required_actions: none` + `checkpoint:` (used to expire downstream temporary permits; `.notices/README.md` section `解決(resolves)`) | also for orders closed by rejecting or withdrawing
+     - never tell forks to keep a temporary permit that cites the resolved id (it expires as expired-resolved when the fork takes the notice)
+     - fork-side work remains (e.g. moving its own data) → required_actions: re-cite that permit's `upreq:` with an order id the fork files to itself (before taking it or in the same segment) | verify: `pnpm workflow ownership check` shows the row valid | such a notice is not `required_actions: none` (`.notices/README.md` section `解決(resolves)`)
+4. **check whether it is a fix**: first judge by the conversation's context (a bug report, the order's need, `直して`)
+   - the context says it is a fix, or you changed / deleted existing lines of code → identify the origin by the blame below
+   - only additions to docs, skills or config, and no bug in the context → skip the check, write `修正ではない` (not a fix) in the report
+   - add `fixes:` only when a fork stopped at the origin's checkpoint is harmed in its build, boot, behavior or data (checks fail, it fixes it on its own, it re-orders the same bug)
+     - /flux stops every fork before that checkpoint and asks, so harmless ones (improvements to upstream-side tools, skills, doc wording) are not treated as fixes (whether a notice is needed is judged by the other items of step 3)
+   - identifying the origin: trace the changed lines
+     - run `git blame -L <range> HEAD -- <file>` on the lines before the change (or `git log -L`), see whether the commits found fall in a recent notice's segment (before / after each notice's adding commit of `git log --diff-filter=A --format=%H -- .notices/`)
+     - together with the context (bug report, the order's need), a fix of a bug of an earlier shipment → a `fixes:` candidate | the origin has a notice → its id; none → `commit:<短 sha>`
+     - even when this fix needs no fork follow-up, ship a notice to carry `fixes:` (`severity: info`, `required_actions: none`)
+5. **write the notice** (only when needed; write it out without asking first; NOTICE COMPOSITION below)
+   - `notice:defer` → write nothing here: list the material for the report instead (one line per item: what changed for forks, required_actions / `[user-run]` steps, `moved:` / deleted paths, `fixes:` origin, `resolves: <id>` when step 3 found an order to resolve — never dropped; `none` when step 3 found no need) and go to step 6
+   - `notices:` → one notice per draft: every `- ` item goes in (into change / required_actions / manual_steps / moved: as it reads; `resolves: <id>` items → `resolves:`, `fixes: <id>` items → `fixes:`), plus what steps 3-4 found in this ship's own range; `checkpoint:` = the draft's segment | an item left out → say it in the report (the caller records it)
+   - no index: the list of shipped notices is the history of `.notices/` (D350) | line 2 `from:` = this repo's origin URL (the owner forks read) | then pass step 2's `pnpm check notices`
+6. **commit**:
+   - put in only your own files (never sweep in other sessions' staging) | the notice goes in the same commit as the change itself:
+     - pass to `git add` only paths that exist in the work tree (passing deleted / move-source paths stops with a pathspec error; stage deletions with `git rm` or include them in the commit pathspec next)
+     - include deleted paths and directories in `git commit -- <paths>` (the commit pathspec picks up deletions)
+     - before committing, confirm with `git diff --cached --name-only` that only the range's files are in
+   - message in the behavior.md form (subject `<area>: <summary>`, blank line, body = decision record) | with `order:<id>`, a line `order: <id>` after the body | the trailer the environment specifies at the end | `--quick` → a trailer line `Ship: quick` in that same last paragraph (read by `safePoint quickFiles`)
+   - branch follows behavior.md and the repo's policy (already on a feature branch → stay)
+   - the change itself was committed already and only the notice was written later → make it the commit right after the change (no other notice commit in between) | not allowed with `hotfix` (change and notice always in the same commit; separate → undo and recombine)
+   - not with `no-push` (the push that follows runs it): after the commit, before the pick check, **move each notice's add to its last edit** (D353): `pnpm workflow notices reorder`
+     - rewrites only the unpushed range (`<push target>..HEAD`, the same target as step 7 / WORKTREE ROUTE): a notice added and then edited by a later commit of the range is added at that last commit instead (its checkpoint point = the add); commit count, the tip's tree, authors and messages stay
+     - never moves a `hotfix:` notice, a body the range deletes or renames, an edit past the next notice's add (the line `<id> は次の区切りの後で直されています` → a correction that needs fork work goes into a new notice with `fixes:`, D351), nor anything when the range has a merge | none of these stops the ship
+     - exit 2 → report `並べ替え: 未確認(<理由>)` and go on | the pick check, the hotfix check and the report use the shas after it | its lines (moved ids, not moved) go in the report
+   - a `fixes:` notice included → after the commit, before push, **judge whether it can be picked ahead** (`.notices/README.md` section `修正(fixes)`, part `先に取れる印(pick)`): `pnpm workflow notices pickCheck <this commit>`
+     - on a temporary tree that puts only this commit on the broken point (the commit of the origin's checkpoint; other `pick: clean` fixes the fork has picked ahead up to that point go on first), it checks:
+       - one commit, no lock / route-map, steps naming no later notice, no cherry-pick conflict, `pnpm typecheck`, `pnpm test scripts/structure/config/moduleLoad.test.mjs`, `pnpm check registry`, the prerequisite check
+       - changes to `.notices/shipped/` (older commits that still carry the removed index) are dropped when putting them on
+         - sunset: 20261120-122554-notice-history (remove once every fork has taken that notice)
+     - it writes `pick: clean` or `pick: -` in **that notice's body** (the line right after `fixes:`; humans never write or rewrite it; the body missing from the work tree → it writes nothing and exits 2)
+     - exit 0 / 1 (clean / -): put the written body in the same commit: `git commit --amend --no-edit -- .notices/<id>.md` (only your own commit before push; `pick:` does not affect the judgment) → `pnpm check notices` | with `-` too, ship without stopping (the fork receives it by the current fixes behavior) | write the failed conditions in the report
+     - exit 2 (cannot judge: origin not in history, dependencies cannot be installed): ship without the field (no field = same as `-`), report `pick 未確認: <理由>`
+     - `未実行: <検査>` (the base tree has no script for it) → write in the report
+   - with `hotfix`, before the commit, **keep it to one purpose** (`.notices/README.md` section `緊急修正(hotfix)`): one fix, never mixed with moving / renaming / relocating files (forks apply it file by file; a moved file is only found in a lagging fork by its old place)
+     - a fix of only the tools /flux reads from the upstream tip (`.claude/skills/flux/`) is never a hotfix (forks already read the tip's version) → ship it plainly
+   - with `hotfix`, after the commit, before push, **check that it can be picked** (`.notices/README.md` section `緊急修正(hotfix)`): pass `pnpm check notices` again
+     - with `fixes:`, the `pnpm workflow notices pickCheck` above doubles as this check: the reason for `-` is a conflict, a failed check or a dependency on a later notice → no push; STOP (STOP CASES)
+     - no `fixes:` → skip it (which version to apply to cannot be decided; report `未確認: 修正元なし`)
+7. **push** (not with `no-push`): first `pnpm workflow notices catchUp --onto=<push target>` every time (CATCH UP below: a tip that took the target into the line is rebuilt, else nothing) → `git push` | WORKTREE ROUTE below when it applies | failed → never paper over it, report the reason
+   - rejected because the remote moved → `pnpm workflow notices catchUp --onto=<remote>/<branch>` (CATCH UP below), rerun `pnpm check notices` when it applies, push again (the full checks of `--safe` come after the push, so a moving remote never restarts them)
+   - then, **with `--safe` only, run the full checks on the pushed HEAD** (a plain ship runs the area checks above instead and makes no tag; `.notices/README.md` section `区切り(checkpoint)と区間適用`, part `セーフポイント`): `pnpm workflow notices safePoint check`
+     - upstream does not check intermediate checkpoints (each fork's /flux checks every segment on its side); only the pushed tip of a `--safe` ship gets the full checks
+     - it needs a work tree equal to HEAD and runs on HEAD, in order: `pnpm test` (whole), `pnpm check`, `pnpm typecheck`, `pnpm lint`, the build (`next build` then `pnpm check --gate=build:post`: `pnpm build`'s own head gate is what `pnpm check` just ran); all pass → it records HEAD as checked (used by the tag below) | keep HEAD and the work tree as they are while it runs
+     - exit 1 (a check failed): no tag | fix it in a new commit and ship that with `--safe` (the push stands) | the fix is not obvious → STOP
+     - exit 2 (cannot run: uncommitted changes, a check changed tracked files, etc.): report `セーフポイントなし: <理由>` (no tag)
+   - then **tag the safe point** (`--safe` only, when the check passed): `pnpm workflow notices safePoint tag`
+     - it fetches `origin/<branch>` (WORKTREE ROUTE: `origin/main`, the tool's default), confirms the sha the check recorded is in it (equal or an ancestor: others may have pushed meanwhile), creates the annotated tag `safe/<own repo_id>/<YYYYMMDD>-<n>` (n = the next free number for that repo_id and day) on that sha and pushes it (`git push origin refs/tags/<tag>`)
+     - exit 1 → no tag; write the reason in the report (the push stands; the next `--safe` ship tags its own tip)
+     - a middle tier (`tier` middle) tags its own repo the same way (same /ship, same tool, its own repo_id in the tag name)
+8. **report** (Japanese):
+   - first line = downstream intake verdict (measured): `取り込み判定: 安全 | 要注意(理由)| 危険(理由)`
+     - `危険` (danger) = a plain merge breaks the fork's build, boot or existing behavior / needs manual work on the fork side / behavior or permissions change silently | `要注意` (caution) = only as far as merge conflicts may happen | no downstream → omit
+   - commit short sha, push target (or why not pushed), check results, the notice id and a summary of change (none written → `notice 不要: <理由>`; `notice:defer` → `notice: 後で書く(材料)` and the material lines), the reference of `fixes:` if added, the order id of `resolves:` if added
+   - a `fixes:` notice shipped → give the `pick:` judgment (clean / `-` with the failed conditions / unverified)
+   - `hotfix` → say it was shipped as an emergency fix, the result of the pick check, and that each fork needs `/flux` (forks do not notice until they run it)
+   - the safe point: the tag name, or `セーフポイントなし: <理由>` (plain ship, `--quick`, `no-push`, a full check failed / could not run, the tag step failed)
+   - plain ship (pushed): `pnpm workflow notices safePoint status` → write `セーフポイント: <line 1>` | line 2 `propose` → end the report with one line `セーフポイントを作りますか(/ship --safe、<line 1 の数>)` and wait for the human | exit 2 → `セーフポイント: 未確認(<理由>)` | not with `--quick` / `--safe`
+     - score = commits since the last own safe tag ÷ 80 + days ÷ 3 (`--first-parent`); ≥ 1 → propose | no safe tag yet → propose
+     - no human in this session (a team tool's executor that reports to its lead) → put that one proposal line in the result it hands back (RESOLUTION, status note, report) and end without waiting: the lead asks the human
+   - came from `/inbox` → do not stop here, return to the rest of `/inbox` step 4 (RESOLUTION) | use the commit sha and push result there
 
-   修正元の特定: 変えた行の元を辿る。変更前の行に `git blame -L <範囲> HEAD -- <file>` をかけ(または `git log -L`)、出てきた commit が最近の notice の区間に入っているか(`git log --diff-filter=A --format=%H -- .notices/` の各 notice の追加 commit との前後)を見る。会話の文脈(不具合の報告・指令の need)と合わせて、前の出荷の不具合を直すものなら `fixes:` の候補にする。修正元に notice があればその id、無ければ `commit:<短 sha>`。この修正に fork の追随作業が無くても、`fixes:` を伝えるために notice を出す(`severity: info`、`required_actions: none`)。
-5. **notice を書く**(要るときだけ。事前確認は取らずに書き出す。下記「notice の合成」)。書いたら手順 2 の `pnpm test:notices` を通す。
-6. **コミットする**:
-   - 自分のファイルだけを入れる(他のセッションのステージを巻き込まない)。notice は変更本体と同じコミットに入れる:
-     - `git add` には作業ツリーにあるパスだけを渡す(削除・移動元は渡すと pathspec エラーで止まる。削除は `git rm` でステージするか、次の commit の pathspec に含める)。
-     - `git commit -- <paths>` には削除したパス・ディレクトリも含める(commit の pathspec は削除も拾う)。
-     - コミットの前に `git diff --cached --name-only` で、範囲のファイルだけが入っていることを確かめる。
-   - メッセージは behavior.md の書式(件名 `<area>: <summary>`、空行、本文 = 判断の記録)。`order:<id>` があれば本文の後に `order: <id>` の行。末尾に環境指定のトレーラー。
-   - ブランチは behavior.md とチームの方針に従う(既にフィーチャーブランチ上ならそのまま)。
-   - 変更本体が既にコミット済みで notice だけ後から書いたときは、本体の直後のコミットにする(間に他の notice のコミットを挟まない)。`hotfix` では不可(本体と notice を必ず同じコミットに入れる。別なら取り消してまとめ直す)。
-   - `fixes:` の notice を含めたとき、commit の後・push の前に **先に取れるかを判定する**(`.notices/README.md`「修正(fixes)」の「先に取れる印(pick)」): `pnpm notices:pick-check <この commit>`。壊れた地点(修正元の区切りのコミット)にこの commit だけを載せた一時の木で、1 commit・lock / route-map なし・手順が後の notice を名指さない・cherry-pick の衝突なし・`pnpm typecheck`・`pnpm test:config-module-load`・前提の検査を見て、notice に `pick: clean` か `pick: -` を書く(人は書かない・書き換えない)。
-     - exit 0 / 1(clean / -): 書かれた notice を同じ commit に入れる: `git commit --amend --no-edit -- <notice>`(push 前の自分の commit だけ。`pick:` の行は判定に影響しない)→ `pnpm test:notices`。`-` でも止まらずに出荷する(fork は今の fixes の動きで受ける)。外れた条件を報告に書く
-     - exit 2(判定できない: 修正元が履歴に無い・依存を入れられない): 欄を書かずに出荷し(欄なし = `-` と同じ扱い)、報告に「pick 未確認: <理由>」
-     - 「未実行: <検査>」(その土台の木に script が無い)は報告に書く
-   - `hotfix` のとき、commit の後・push の前に **pick できるか確かめる**(`.notices/README.md`「緊急修正(hotfix)」): `pnpm test:notices` を通し直す。`fixes:` があれば上の `pnpm notices:pick-check` がその確かめを兼ねる: `-` の理由が衝突・検査の失敗・後の notice への依存なら push せず止まる(「止まるとき」)。`fixes:` が無ければ省く(どの版に当てるかが決まらないため。報告に「未確認: 修正元なし」)。
-     続けて **遅れた fork で前提が揃うか確かめる**: `pnpm notices:hotfix-check <この commit>`。fleet.conf の各 fork の位置(merge-base)に pick した木で、この commit が足した・変えたパス指定ルールの `paths:`、notice の手順の `pnpm <script>`、notice が名指すパスがあるかを見る(間の変更で届くものに頼っていないか)。exit 1 → push せず止まる(「止まるとき」)。exit 2(fork の位置が分からない)→ 報告に「未確認: 遅れた fork の位置」と書いて進む。位置が分かれば `--base=<sha>` で渡せる。
-7. **push する**(`no-push` のときはしない): `git push`。できなかったら取り繕わず理由を報告する。
-8. **報告**(日本語):
-   - 先頭に下流の取り込み判定(実測)を 1 行: `取り込み判定: 安全 | 要注意(理由)| 危険(理由)`。危険 = そのまま merge すると fork のビルド・起動・既存動作が壊れる / fork 側の手作業が要る / 挙動・権限が黙って変わる。要注意 = merge の衝突が起きうる程度。下流が無ければ省く。
-   - コミットの短 sha・push 先(またはしなかった理由)・検査の結果・notice の id と change の要約(書かなかったなら「notice 不要: <理由>」)・`fixes:` を付けたならその参照先・`resolves:` を付けたならその指令 id。
-   - `fixes:` の notice を出したときは、`pick:` の判定(clean / - と外れた条件 / 未確認)を伝える。
-   - `hotfix` のときは、緊急修正として出したことと pick の確認の結果、各 fork で `/flux` が要ること(打つまで fork は気づかない)を伝える。
-   - `/inbox` から来たときは、ここで止まらず `/inbox` の手順 4 の続き(RESOLUTION)に戻る。commit sha と push の結果をそこで使う。
+## STOP CASES
+- a file you cannot tell whether to put in the range (may be another session's change)
+- a check failed and the fix is not obvious
+- in the downstream impact judgment, the notice's required_actions cannot be written concretely enough for downstream Claude to run (the upstream change may be what should be fixed)
+- `hotfix` depending on earlier unshipped / unreceived changes, or the pick check (`pnpm workflow notices pickCheck`) reported a conflict or a failed check (show the dependent changes, ask whether to drop hotfix for a normal shipment or remove the dependency)
+- on stopping: show what you found and the options in plain text; STOP: wait
 
-## 止まるとき
-- 範囲に入れてよいか分からないファイルがある(他のセッションの変更かもしれない)。
-- 検査が落ち、直し方が自明でない。
-- 下流への影響の判定で、notice の required_actions が下流の Claude に実行できる具体度で書けない(上流の変更の側を直すべきかもしれない)。
-- `hotfix` で、前の未出荷・未取り込みの変更に依存している、または pick の確認(`notices:pick-check`)が衝突・検査の失敗を挙げた(依存する変更を示し、hotfix をやめて通常の出荷にするか、依存を外すかを聞く)。
-- `hotfix` で、`notices:hotfix-check` が遅れた fork の木に無いものを挙げた(その一覧を示し、選択肢を聞く: 依存を外す / notice の required_actions に、その fork で何が通らず何をするかを書き足す / hotfix をやめて通常の出荷にする / そのまま出す)。ルールの `paths:` を、検査を通すためだけに変えない(どのファイルで読まれなくなるかを言わずに変えない)。
-止まったら、見つけたことと選択肢を平文で示して待つ。
+## QUICK SHIP (`--quick`)
+- for every ship but the last of a session | makes no safe point | a run of quick ships is closed by a plain ship (its area checks take in the unchecked quick files, step 2) or a `--safe` ship (full checks on the tip)
+- runs no check except `pnpm check notices` (only when a notice is added or changed): skips step 2 entirely otherwise (`pnpm check --gate=ship` included), step 6's pickCheck, step 7's full checks and tag
+- keeps: steps 0, 1, 3-5 (notice judgment and writing), commit (with the `Ship: quick` trailer), push
+- ship route: anywhere | in a linked worktree → WORKTREE ROUTE below when it applies | the main checkout → a plain `git push`
 
-## notice の合成
-1. **provenance を Bash で取得**(推測しない): repo `git remote get-url origin`(無ければ `(no remote)`)/ branch `git rev-parse --abbrev-ref HEAD` / commit `git rev-parse --short HEAD`(これから作るコミットに入るなら `- (this commit)`)/ id 用 `date +%Y%m%d-%H%M%S`。
-2. **次のスキーマちょうど**に合成する(機械間ファイルなので英語・簡潔。散文や表は使わない):
+## WORKTREE ROUTE
+- applies: in a linked worktree (`git rev-parse --git-dir` differs from `git rev-parse --git-common-dir`) whose branch has no upstream of its own (`git rev-parse --abbrev-ref @{u}` fails, or prints `origin/main`) | a branch tracking its own remote branch → a plain `git push` of that branch
+- never touch the main checkout and never move its local `main` ref (no exception)
+- `git fetch origin main` → `pnpm workflow notices catchUp` every time (CATCH UP below: lays the line again when origin/main is not an ancestor of HEAD — then rerun `pnpm check notices` when it applies —, rebuilds a tip that took origin/main into the line, else nothing; the full checks of `--safe` run after the push, step 7) → `git merge-base --is-ancestor origin/main HEAD` must succeed
+- push with `git push origin HEAD:main` | the push target of this route = `origin/main` (COMMITTED RANGE, the safe point tag)
+- any condition fails → STOP
+
+## CATCH UP (laying your branch again on a moved push target — D395 (2))
+- `pnpm workflow notices catchUp [--onto=<ref>]` (default origin/main): the same commits in the same order on the target; a work merge (a guild ticket's merge a cargo kept) stays a merge, a merge that took main into the line is dropped (main's first-parent is one line), the line's root moves onto the target | never a plain `git rebase` (it flattens the work merges)
+- only for a line with one owner (the branch you /ship); a line several build on (a guild's junction) catches up by the tool's merge, never this | it never reorders (not a reorder of a run with merges, D383)
+- tip rebuild (D402): origin/main is an ancestor of HEAD but the tip is a merge that took the target itself into the line (first parent = the line, second = the target)
+  - → the same tree as a merge whose first parent is the target and second the line, the same author, subject `merge: <branch> を main へ`; one line `catchUp: 組み直した …`, never a stop
+  - why: pushed as is, the previous main would leave main's first-parent line | such a merge further down the line is not rebuilt
+- exit 1 = stopped on a conflict inside the rebase (git rerere replays what was solved before): solve, `git add`, `git rebase --continue` | exit 2 = cannot run (reason printed) → STOP
+
+## SHIPPED TIP (plain or `--safe`, step 1's range is empty, HEAD = the push target)
+- closes a tip already pushed (e.g. by `--quick` ships) without a new commit | no commit, no notice, no push of commits
+- `git fetch origin <branch>` → HEAD must equal the push target (`origin/<branch>`; WORKTREE ROUTE: `origin/main`) | HEAD behind or ahead → not this route (ahead = COMMITTED RANGE; behind → STOP: say so)
+- plain:
+  - `pnpm workflow notices safePoint quickFiles` | `0 quick commits unchecked` → report `出荷するものなし(検査していない quick の分もなし)` and end
+  - else step 2's checks on those files (`pnpm check --gate=ship`, the code checks and the area checks they hit) | failed → fix in a new commit and ship it as a plain ship (step 1 onward) | the fix is not obvious → STOP
+  - all pass → `pnpm workflow notices safePoint quickChecked` (records HEAD; the next `quickFiles` stops there) → step 8's report with `safePoint status` (may propose a safe point)
+- `--safe`:
+  - HEAD already carries an own safe tag (`pnpm workflow notices safePoint status` prints `at <tag>`) → report `セーフポイント: 既にある <tag>` and end
+  - step 7's full checks (`pnpm workflow notices safePoint check`) → step 7's tag (`pnpm workflow notices safePoint tag`) | exit codes as there
+- report: the checks' result, the quick commits covered, the tag name (or `セーフポイントなし: <理由>`) | an older commit than the tip → not covered here (needs a separate procedure)
+
+## COMMITTED RANGE (step 1's range is empty, HEAD ahead of the push target)
+- the commits on HEAD the push target lacks (`git log --format='%h %s' <target>..HEAD`; target = `origin/main` on the WORKTREE ROUTE, else `origin/<branch>`) = commits made earlier by /ship (e.g. `--quick no-push` ships, collected onto this branch): their notices are in them
+- skip: step 0 (the caller answers the orders), steps 2-5, step 6's commit | never with `hotfix`
+- keep:
+  - step 6's `pnpm workflow notices reorder` first (the range is unpushed; with `no-push` it waits for the push)
+  - each commit in the range that adds a `fixes:` notice → step 6's pickCheck on it (`pnpm workflow notices pickCheck <that commit>`; it writes `pick:` in the notice's body) → commit the bodies alone: `git commit -m "notices: pick marks" -- .notices/<id>.md`
+  - a notice in the range → `pnpm check notices`
+  - `--safe` → step 7's full checks on the pushed tip | plain → step 2's area checks on the range's files (`git diff --name-only <target>..HEAD`) plus `safePoint quickFiles --through=<target>` (it walks through the range whatever its marks and counts the quick commits pushed below it — from HEAD it would stop at the range's first unmarked commit)
+  - steps 7 and 8 (the report lists the commits shipped)
+
+## NOTICE COMPOSITION
+1. **get provenance with Bash** (never guess): repo `git remote get-url origin` (none → `(no remote)`) / branch `git rev-parse --abbrev-ref HEAD` / commit `git rev-parse --short HEAD` (goes into the commit about to be made → `- (this commit)`) / id timestamp `date +%Y%m%d-%H%M%S`
+2. compose into **exactly this schema** (a machine-to-machine file: English, terse, no prose or tables):
    ```
    # DOWNSTREAM NOTICE id:<ts>-<slug>
    from: <upstream repo> | branch:<branch> | commit:<short sha>
@@ -95,37 +198,70 @@ argument-hint: "[order:<指令 id>] [no-push] [hotfix] [補足メモ(任意)]"
    checkpoint: <label | ->
    moved: <old path> -> <new path>; ...   (only when the change moves/renames files or dirs; omit the line otherwise)
    fixes: <notice id | commit:<sha>>, ...   (only when this change fixes something shipped earlier; omit the line otherwise)
-   pick: <clean | ->   (written by `pnpm notices:pick-check` after the commit, never by hand; only with fixes:)
+   skip_checkpoint: <notice id>, ...   (only on a fix that cannot be picked ahead, see below; omit the line otherwise)
+   uses: <path>, ...   (only when required_actions run a migration / codemod shipped in this commit; omit the line otherwise)
    resolves: <order id>, ...   (only when this change resolves orders a downstream repo filed in this repo's inbox; omit the line otherwise)
    hotfix: <why forks must take this ahead of other changes, one line>   (only with the `hotfix` argument; omit the line otherwise)
    change: <what changed upstream, one line>
    why: <why downstream must follow up>
    required_actions:
    1. <step executable by downstream Claude as-is: target files, commands, order>
-   2. [user-run] <interactive command Claude cannot run (e.g. pnpm db:push) — /flux asks the user to run it in-session via `!` prefix, then continues>
+   2. [user-run] <a step the fork's policy may keep for the human (e.g. pnpm db:push) — /flux follows repo.json: off → the user runs it in-session via `!`, manual → /allow, then continues>
    verify: <how downstream Claude verifies the result itself: query / curl / test command>
    manual_steps: <steps outside Claude's reach (Vercel env vars, external dashboards) | - if none>
    refs: <upstream files / commits / docs / related order id>
    notes: <anything else downstream should know>
    ```
-   - `<slug>` は change から短い英語のケバブ。保存先は `.notices/<ts>-<slug>.md`。
-   - `hotfix:` の notice の required_actions は、間の変更と後の notice を前提にせず書く(fork は間を飛ばして適用する)。`pnpm-lock.yaml`・`src/app/route-map.jsonl` を commit に含めない(fork ごとに中身が違う。`pnpm test:notices` が検査)。
-   - **required_actions は「下流の Claude が承認 1 回で止まらずに実行できる具体度」**で書く。DB マイグレーション・バックフィル・再生成・データ移行も全部ここ。対話プロンプトを出すコマンド(db push 等)だけ `[user-run]`。ドメインの再生成は `pnpm dc:generate <Domain>`(既定で対話なし。`[user-run]` を付けない)で、必要なカテゴリだけ `--only` で指定する。設定を足した fork 側の一括の作り直しは `pnpm forge`。
-   - fork の既存コードが新しい仕様とずれる変更では、fork 側の対象コードを探せる目印(grep パターン等)と、新しい仕様へ揃える手順を書く。互換を残して放置させない。
-   - 自動化できないことだけ `manual_steps` に分ける(fail-auto)。
-   - **config のキーを足させる notice では、fork が同じキーを既に持つ場合の手順も書く**: fork の分を消して upstream の行に揃える手順と、探す `git grep`。fork と upstream が別の位置に足すと git は衝突なしに両方を取り込むので、「衝突したら」「無ければ足す」だけでは足りない(`.notices/README.md`)。
-   - fork の振る舞いの無い編集(コメントだけなど)を「残す」と書かない。upstream の文面に戻してよいと書く(`.notices/README.md`)。
-   - **移動・改名したら `moved:` を必ず書く**(リポジトリルートからの相対パス、ディレクトリ可、`;` 区切り)。`git diff --name-status -M <変更前> <変更後>`(未コミットなら `git diff --cached -M --name-status`)で漏れなく洗い出す。git が改名と認識しない「新規作成 + 旧パス shim」でも書く。移動先の無い削除は `notes:` に削除したパスと fork 独自の内容の移し先を書く。
-   - **特定の fork への影響を書くときは推測しない**。その fork のリポジトリで、この変更が触るファイル(移動元を含む)について fork 側の編集を差分で取り、結果をそのまま書く: `git -C <fork> diff --name-only $(git -C <fork> merge-base HEAD <fork 内の upstream remote>/<branch>) HEAD -- <files>`。空なら「上流ファイルの編集なし」、空でなければファイル名と `--stat` の規模。調べていない fork は `not checked`。
-   - **core のコンポーネント・hook・service の呼び出し側(`_screen/*` の Screen など)を足す・切り替える変更では、verify に次の標準行を入れる**: `pnpm typecheck passes including upstream _screen/* default screens even where your page.tsx points to _components/; a failure there = your fork's core edit is not backward compatible (CLAUDE.md CORE_FILES fork_core_edit_compat) — fix the core side, do not edit the upstream Screen`
-   - verify の型チェックは `pnpm typecheck` と書く(`tsc --noEmit` は使わない。`.notices/README.md`)。
-   - **`checkpoint` = 原則ラベル**(英語ケバブ、既存と重ならない。迷ったら `<slug>`)。「この notice まで適用すれば fork は整合した休憩点にある」の宣言。**区切りの commit は動く状態であること**: その notice を含める commit で `pnpm typecheck` と `pnpm test:config-module-load`(部品を re-export する config を最初に読んだときの循環 import の検査)を通す。通らなければ修正を同じ commit に入れる(後の commit に回すなら `checkpoint: -` + notes)。区切りで画面が落ちると、全 fork の /flux がそこで止まって commit・push する。`-` は「後続の notice が無いと fork が動かない中間点」と断言できるときだけで、理由を `notes:` に書く(例: `notes: checkpoint:- because <id> (step 2) is required for the build to pass`)。迷ったら `-` にしない。
-   - 追随作業は無いが区切りや `fixes:` だけ伝えたいときは `severity: info` + `required_actions: none` + `checkpoint: <label>`。
-   - notice は区切りに含めたい変更本体と同じ commit か、それより後の commit に入れる(先に出すと merge 先に本体が含まれない)。
-3. 出荷済みの notice を直すのは、その notice の書き間違い(手順が実態と合わない等)を直すときだけ。不具合の修正は修正元を編集せず、新しい notice の `fixes:` で示す(`.notices/README.md`「修正(fixes)」)。
+   - `<slug>` = a short English kebab from change | saved at `.notices/<ts>-<slug>.md`
+   - never write `pick:` yourself (step 6's pick-check writes it in the body)
+   - **`uses:`**: list the migrations (`src/features/<domain>/scripts/migrations/`) and codemods (`.notices/<id>.<名前>.mjs`) required_actions run, and put them in the same commit | a notice with `uses:` makes `checkpoint:` a label (`-` not allowed) | `pnpm check notices` checks they exist and the checkpoint (`.notices/README.md` section `使う移行・codemod の欄`)
+   - **`skip_checkpoint:`**: only when the `fixes:` origin's checkpoint does not work (the fork's checks fail there) and step 6's pick-check gives `-` → write the origin's id (each id must be in `fixes:`; the fix notice itself is a labeled checkpoint) | the origin has `uses:` → cannot be skipped
+     - added to the body after the pick-check → `git commit --amend --no-edit -- .notices/<id>.md` → `pnpm check notices` (`.notices/README.md` section `区切りを外す欄`)
+   - required_actions, verify and refs of a `fixes:` notice never name paths / scripts missing from the broken point's tree (tools added later etc.) (the fork takes it right after the broken point, so the pick-check's prerequisite check makes it `-`) | to mention later tools, write them in notes (the prerequisite check does not read notes)
+   - required_actions of a `hotfix:` notice are written without assuming the changes in between or later notices (the fork applies it skipping them; what its tree lacks the fork's hotfixApply skips and reports as `left-out` / `gap`, never a stop) | never include `pnpm-lock.yaml` or `src/app/route-map.jsonl` in the commit (contents differ per fork; `pnpm check notices` checks)
+   - **required_actions = "concrete enough for downstream Claude to run without stopping after one approval"**
+     - DB migrations, backfills, regeneration and data migrations all go here | only steps the fork's policy may keep for the human (db push, interactive prompts) get `[user-run]`
+     - regenerate a domain with `pnpm generate domain -- <Domain>` (no prompts by default; no `[user-run]`), naming only the needed categories with `--only` | the fork-side bulk rebuild after adding settings = `pnpm forge`
+   - a change that makes forks' existing code drift from the new spec → write markers to find the fork's target code (grep patterns etc.) and the steps to align it to the new spec | never leave compat for forks to sit on
+   - split only what cannot be automated into `manual_steps` (fail-auto)
+   - **a change that acts on the whole admin** (changing admin shared parts, the admin layout / guard / loader set, the Screen-building API, etc.): never end its notice with regenerating the generated admin (`pnpm generate domain`)
+     - forks have hand-written admin pages of domains with `"adminRoutes": false` and `_components/` copied from the generated ones | write the following into required_actions as is:
+     - (a) list domains with hand-written admin pages: `git grep -l '"adminRoutes": *false' -- 'src/features/**/domain.json'`
+     - (b) list admin files using the changed API: `git grep -l -E '<変えた API の名前>' -- 'src/app/admin/**'` | drop those whose head says `このファイルは pnpm generate domain が生成する` (regeneration fixes them) and those equal to upstream (`git diff --quiet <upstream>/<branch> -- <file>` shows no diff = merge fixes them); the rest = the fork's hand-written ones
+     - (c) the steps to align each remaining file to the new form | verify holds `pnpm typecheck` and "the rest of (b) is 0 files, or all aligned"
+   - **a notice that has forks add config keys also writes the steps for when the fork already has the same key**: the steps to drop the fork's part and align to upstream's line, and the `git grep` to find it | when fork and upstream add at different spots, git takes both without conflict, so "on conflict" / "add if missing" is not enough (`.notices/README.md`)
+   - never write "keep" for fork edits without behavior (comments only etc.) | write that they may be returned to upstream's text (`.notices/README.md`)
+   - **a rule key renamed / moved / removed (step 3) → the key table in required_actions**, one line per key: `<old file> <old key> -> <new file> <new key>` (`-> removed` when it is gone, then where its content went)
+     - the next step finds the fork's own references: `git grep -n -E '<old key>' -- .claude/rules ':!.claude/rules/core' ':!.claude/rules/items'` (provisional rules ending `(order: <id>)`, lines marked `(priority)`, its own rule files) → rewrite each to the new place or drop it
+     - a table of many moves (rule keys, README headings, old core file names → new places) uses this same form
+   - **moved or renamed → always write `moved:`** (paths from the repo root, directories allowed, `;`-separated)
+     - list them without gaps with `git diff --name-status -M <before> <after>` (uncommitted → `git diff --cached -M --name-status`)
+     - write `moved:` only when the move-source path is gone (`pnpm check notices` stops a remaining source)
+     - while the old path stays as a re-export shim → do not write it; write the new path and how to fix imports in `notes:` and `required_actions`, and write `moved:` in the later notice that removes the shim
+     - a deletion with no destination → write the deleted paths and where fork-specific content goes in `notes:`
+   - **writing the impact on a specific fork → never guess**
+     - in that fork's repo, take the fork-side edits of the files this change touches (move sources included) as a diff and write the result as is: `git -C <fork> diff --name-only $(git -C <fork> merge-base HEAD <fork 内の upstream remote>/<branch>) HEAD -- <files>`
+     - empty → `上流ファイルの編集なし`; not empty → file names and `--stat` scale | forks not examined → `not checked`
+     - a list of a fork's keys or values (currencies, categories, rules …) → enumerate them from that fork's file with a command and paste the output, never count by hand | write the command beside it so the fork can list them again (`.notices/README.md`)
+   - **a change that adds / switches callers of core components, hooks or services (`_screen/*` Screens etc.) puts this standard line in verify**:
+     ```
+     pnpm typecheck passes including upstream _screen/* default screens even where your page.tsx points to _components/; a failure there = your fork's core edit is not backward compatible (CLAUDE.md CORE_FILES fork_core_edit_compat) — fix the core side, do not edit the upstream Screen
+     ```
+   - the type check in verify is written `pnpm typecheck` (never `tsc --noEmit`; `.notices/README.md`)
+   - **`checkpoint` = a label by default** (English kebab, no clash with existing ones; unsure → `<slug>`) | declares "applying up to this notice puts the fork at a consistent resting point"
+     - **a checkpoint is the author's declaration**: upstream does not verify intermediate checkpoints (each fork's /flux checks every segment on its side; only the pushed tip of a `--safe` ship gets the full checks, step 7) | label only a point where you expect the fork to work; a change whose fix lands in a later commit → `checkpoint: -` + notes
+       - a checkpoint found broken later (a fork's report) → a fix notice with `fixes:` (and `skip_checkpoint:` when it cannot be picked ahead)
+     - `-` only when you can assert "an intermediate point where forks do not work without the following notice", with the reason in `notes:` (e.g. `notes: checkpoint:- because <id> (step 2) is required for the build to pass`) | unsure → never `-`
+   - no follow-up work, only a checkpoint or `fixes:` to pass on → `severity: info` + `required_actions: none` + `checkpoint: <label>`
+   - put the notice in the same commit as the change it should include in its checkpoint, or a later commit (shipped earlier, the merge target would not contain the change)
+3. your own commits before push (`origin/<branch>..HEAD`) may be fixed freely (amend / rebase to fix change and notice)
+   - a shipped (pushed) notice's body may be corrected (forks read every notice in its last version, D351) | a correction that needs work from forks that already took it → a new notice with `fixes:`, never only the edit
+   - typos, bug fixes and non-working checkpoints → shown by a new notice's `fixes:` (and `skip_checkpoint:` when needed) (`.notices/README.md` sections `修正(fixes)`, `区切りを外す欄`)
 
-## アーカイブ
-全 fork が適用済み・陳腐化したと判断した notice は、上流側で手動で `.notices/done/` へ `git mv` してよい(下流には merge で伝わり、/flux の走査対象から外れる)。台帳は上流へは流れないので、上流での適用状況の追跡はしない。
+## CLEANING UP BODIES
+- bodies of notices whose segment closed may be deleted on the upstream side (no deadline; never moved to `done/`; the history keeps the last version)
+- notices using migrations / codemods: ship → run on your own DB → delete the attachments and body in the next commit
+- a deletion that only cleans up needs no notice (`.notices/README.md` section `本文と添付物の片付け`)
+- ledgers do not flow upstream, so upstream does not track application status
 
-## 言語
-ユーザーとの会話は日本語。notice の中身は英語。
+language: reply Japanese | notice contents English

@@ -2,7 +2,7 @@
 // createCrudService の storage オプションの実 DB テスト（業務行と台帳が同じ TX で動くこと）。
 // 開発 DB に専用の表 test_storage_binding_items を作り、終了時に DROP する。台帳には用途 ID `testItem.*` の行を作り、消す。
 // ストレージは fake ポート。DATABASE_URL が無ければ全件 skip。先に storage_objects が push 済みであること。
-// 実行: pnpm test:storage-binding-db
+// 実行: pnpm test --db src/features/core/storageObject/crudBinding.db.test.ts
 
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
@@ -14,7 +14,7 @@ import { config as loadEnv } from "dotenv";
 import { sql } from "drizzle-orm";
 import { pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 
-const envFile = resolve(process.cwd(), process.env.APP_ENV ?? ".env.development");
+const envFile = resolve(process.cwd(), process.env.ENV_FILE ?? ".env.development");
 if (existsSync(envFile)) loadEnv({ path: envFile, quiet: true });
 
 const skip = (process.env.DATABASE_URL ?? "").trim().length === 0;
@@ -44,7 +44,7 @@ describe("storage オプション（実 DB の TX）", { skip }, () => {
   // 遅延 import（DATABASE_URL を読んでから @/lib/drizzle を初期化する）
   let db: typeof import("@/lib/drizzle").db;
   let ledger: typeof import("./services/server/ledger/drizzleLedger").drizzleLedger;
-  let fake: import("@/lib/storage/server/fake").FakeStoragePort;
+  let fake: import("@/lib/storage/server").FakeStoragePort;
   let storageService: import("./services/server/storageObjectService").StorageObjectService;
   let hard: any;
   let soft: any;
@@ -54,11 +54,11 @@ describe("storage オプション（実 DB の TX）", { skip }, () => {
   before(async () => {
     ({ db } = await import("@/lib/drizzle"));
     ({ drizzleLedger: ledger } = await import("./services/server/ledger/drizzleLedger"));
-    const { createFakeStoragePort, passThroughImageStrip } = await import("@/lib/storage/server/fake");
+    const { createFakeStoragePort, passThroughImageStrip } = await import("@/lib/storage/server");
     const { createStorageObjectService } = await import("./services/server/storageObjectService");
     const { storageBindingFor } = await import("./services/server/crudBinding");
-    const { createCrudService } = await import("@/lib/crud/drizzle");
-    const { runWithAuditContext } = await import("@/lib/audit");
+    const { createCrudService } = await import("@/lib/crud/server");
+    const { runWithAuditContext } = await import("@/lib/audit/server");
     const { uuidv7 } = await import("uuidv7");
 
     fake = createFakeStoragePort();
@@ -194,7 +194,7 @@ describe("storage オプション（実 DB の TX）", { skip }, () => {
       const row = fake.objects;
       return [...row.keys()].find((key) => key.endsWith(ref.split("/").at(-1)!));
     };
-    await soft.remove(item.id);
+    await soft.delete(item.id);
     assert.equal((await ledgerRow(ref))?.recordId, item.id);
     assert.ok(objectKey(), "論理削除では実物を残す");
     await soft.restore(item.id);

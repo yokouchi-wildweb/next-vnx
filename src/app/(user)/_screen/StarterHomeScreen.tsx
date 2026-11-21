@@ -3,21 +3,21 @@
 // 上流所有。下流は編集・削除せず、自前のトップページを ../_components/<Name>Screen.tsx に作って
 // ../page.tsx の import 先を差し替える(README.md 参照)。部品は ./StarterHome/ にある(Screen 専用、契約外)。
 //
-// レイアウト: <UserPage fill> でヘッダー下〜フッター上の残り高さちょうどに収め、
-// ページ自体はスクロールしない。内容が収まらない小さな画面では内側だけがスクロールする。
+// レイアウト: fill(../frame.ts の page: { fill: true })でヘッダー下〜フッター上の残り高さちょうどに収め、
+// ページ自体はスクロールしない(本文は flex-1 min-h-0 で残り高さを占める)。内容が収まらない小さな画面では内側だけがスクロールする。
 // 背景は FullScreen layer="background" でビューポート全体に敷く(コンテナ幅に閉じない)。
 
-import type { ScreenProps } from "@/lib/screens/types";
-import Link from "next/link";
+import type { ScreenProps } from "@/lib/screens";
+import { Link } from "@/components/Navigation/Link";
 
 import { UserPage } from "@/app/(user)/_layout/UserPage";
 import { Block } from "@/components/Layout/Block";
 import { Flex } from "@/components/Layout/Flex";
-import FullScreen from "@/components/Layout/FullScreen";
+import { FullScreen } from "@/components/Layout/FullScreen";
 import { Section } from "@/components/Layout/Section";
 import { Stack } from "@/components/Layout/Stack";
-import { Span } from "@/components/TextBlocks";
-import { APP_FEATURES } from "@/config/app/app-features.config";
+import { Span } from "@/components/TextBlocks/Span";
+import { gate } from "@/featureGate";
 
 import { Backdrop } from "./StarterHome/Backdrop";
 import { Capabilities } from "./StarterHome/Capabilities";
@@ -33,7 +33,7 @@ const RESOURCE_LINKS = [
 export async function StarterHomeScreen(props: ScreenProps) {
   await loadStarterHomeScreen(props);
 
-  const demoEnabled = APP_FEATURES.demo.samplePages;
+  const demoEnabled = gate.enabled("demoPages");
 
   return (
     <>
@@ -41,16 +41,20 @@ export async function StarterHomeScreen(props: ScreenProps) {
         <Backdrop />
       </FullScreen>
 
-      <UserPage fill padding="md" className="relative content-layer">
+      <UserPage
+        containerType="plain"
+        padding={{ base: "sm", sm: "md" }}
+        className="flex min-h-0 flex-1 flex-col overflow-clip overscroll-none relative content-layer"
+      >
         {/* 縦中央寄せは justify-center ではなく my-auto で行う（溢れた時に上端が切れないため） */}
         <Flex direction="column" className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
           <Block className="mx-auto my-auto w-full max-w-[var(--layout-width-content-shell)] py-6">
-            <Stack space={10} className="sm:gap-12">
+            <Stack gap="2xl" className="sm:gap-12">
               <Hero showDemoLink={demoEnabled} />
               <Capabilities />
 
               <Section as="footer">
-                <Flex justify="center" gap="md" wrap="wrap">
+                <Flex justify="center" gap="lg" wrap="wrap">
                   {RESOURCE_LINKS.map((link) => (
                     <Link
                       key={link.href}

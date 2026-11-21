@@ -2,9 +2,9 @@
 
 import { Block } from "@/components/Layout/Block";
 import { Flex } from "@/components/Layout/Flex";
-import { Span } from "@/components/TextBlocks";
+import { Span } from "@/components/TextBlocks/Span";
 import type { WalletHistoryBatchSummarySerialized } from "@/features/core/walletHistory/types/batch";
-import type { WalletType } from "@/config/app/currency.config";
+import type { WalletType } from "@/features/wallet/config";
 import { CurrencyDisplay } from "../common/CurrencyDisplay";
 import { formatDate } from "@/features/core/wallet/utils/formatters";
 import { extractReasons } from "@/features/core/wallet/utils/historyDisplay";
@@ -41,7 +41,7 @@ export function HistoryListItem({ history, walletType }: HistoryListItemProps) {
 
   return (
     <Block className="border-b border-border py-4 last:border-b-0">
-      <Flex justify="between" align="start" gap="md">
+      <Flex justify="between" align="start" gap="lg">
         {/* 左側: 日時と理由 */}
         <Flex direction="column" gap="xs" className="flex-1 min-w-0">
           <Span size="xs" tone="muted">

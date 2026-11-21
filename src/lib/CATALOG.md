@@ -5,61 +5,84 @@
 - 節 = 所有者(作ったリポジトリ)。見出しはそのリポの fork の名前(`.claude/rules/project.md` の `fork_id:`。`.notices/applied/` の台帳名と同じ)。節は上流から順に並べる(先頭 = Tier1)
 - 1 行 = 1 ライブラリ: `- src/lib/<name> — <一行説明>`
 - ライブラリを足したら**自分の節に 1 行足す**(自分の節が無ければ末尾に作る)。他の節は編集しない
-- 検査: `pnpm test:lib-catalog`(実在との不一致・重複・説明の欠落で失敗する)
+- 検査: `pnpm test src/lib/folderCatalog/catalog.test.mjs`(実在との不一致・重複・説明の欠落で失敗する)
 
 ## next-starter
 - src/lib/ai — Claude API を使う汎用エージェント基盤(runAgent のツール実行ループ、型付きイベント、SSE)
 - src/lib/aiVision — Claude Vision による画像の事前判定ユーティリティ
+- src/lib/appEnv — 段階(APP_ENV: development / staging / production、無い・知らない値は production)の唯一の読み手。NODE_ENV は読まない(lint app-env/single-reader)
+- src/lib/analyticsConsent — アクセス解析の送信の門(設定 enabled・consent(@lib-config/analyticsConsent)+ 同意の状態。計測サービスに依存しない、同意バナー / CMP の差し込み口)
+- src/lib/appStatus — メンテナンス・新しいデプロイを見張る useAppStatus(/api/health を定期的に読む。既定でメンテナンスの道へ移り・読み直す。道と間隔は @lib-config で上書き)と応答の型
 - src/lib/audit — 監査ログ基盤(ALS コンテキスト・diff・denylist)
+- src/lib/business — 事業の素性(サービス名・会社・ロゴ・メールの差出人)の型・例の値(examples/)・受付係の判定 resolveBusiness・本番の検査(sample のまま本番のビルドを止める)。読み手は @/business(src/wiring/business.ts が src/business/business.ts と結ぶ)
 - src/lib/browserStorage — localStorage / sessionStorage のクライアントと React フック
 - src/lib/clarity — Microsoft Clarity 解析タグ
 - src/lib/cn — Tailwind className 結合(clsx + tailwind-merge、独自トークンのクラス群登録)
 - src/lib/cron — /api/cron/* 定期タスク基盤(1 タスク 1 フォルダの task.ts から vercel.json を生成・検査)と CLI 実行、時間予算付きの再開可能ループ runBudgetedBatches
-- src/lib/crud — createCrudService 汎用 CRUD(サービス・フック・クエリ構築)
+- src/lib/crud — 汎用 CRUD: createCrudService(Drizzle)・createFirestoreCrudService(凍結)・汎用 hooks・HTTP の client・CRUD ボタンと一括操作の作成関数・一覧の列・クエリ構築。閉じた lib: 入口 "."(画面側。client でも server でも、server からは型だけ)・"./server"(保存側: サービス・集まり・ストレージ連動・秘匿カラム・SQL の部品)、peers components
 - src/lib/crypto — AES-256-GCM 対称暗号化(トークン・機密データの暗号化保存)と、ハッシュ照合用のランダムトークン・短いコード生成
 - src/lib/csv — CSV ダウンロードとヘッダ付きパース
+- src/lib/districtMap — 地区(lib・ドメイン・枠・proxies)の地図の読み手: 4 種の見つけ方と各地区の欄(config と上書き・描画用の config と上書きの有無・API のキー・表・requires・門・受け口)を字面で読み、集約 src/registry/district-map.jsonl を作る(pnpm generate district-map)。受け口の宣言 extensionPoints.ts の唯一の読み手(declarations.mjs)も持つ。入口 "."(ファイルを読まない)と "./node"(node:fs で読む)
 - src/lib/dataMigration — CSV + ZIP のエクスポート / インポート(管理画面・チャンク処理)
-- src/lib/date — dayjs ラッパと柔軟な日付パース
+- src/lib/date — dayjs ラッパと柔軟な日付パース、日付らしい値(string / number / Date / dayjs)を dayjs にする toDayjs と書式の formatDateLike(棚・tableSuite・utils/date が読む)。閉じた lib(入口 ".")
+- src/lib/defineConfig — lib の設定の共通の合成器(既定 + 規則 → 上書きを深く合成、配列の扱い replace / append / id で合わせる、null で削除、Standard Schema の検査、fork 独自キーの型引数)
 - src/lib/dbAgent — 自然言語で PostgreSQL を調べる管理者向け DB 調査エージェントのデータレイヤ
-- src/lib/domain — domain.json 設定の読み取り、フィールド・リレーション抽出、登録表（serviceRegistry）からドメイン名でサービス・表・主キーを引く汎用関数（結ぶのは src/wiring/domainRegistry.ts）
+- src/lib/domain — ドメインの定義と欄: domain.json 設定の読み取り、フィールド・リレーション抽出、欄の schema(日時)と表示(format*・FieldPresenter)・主キーの論理名・管理画面のパス(getAdminPaths)、登録表（serviceRegistry）からドメイン名でサービス・表・主キーを引く汎用関数（結ぶのは src/wiring/domainRegistry.ts）。閉じた lib: 入口 "."(client でも server でも)・"./server"(登録表から引く)・"./node"(scripts・eslint-rules が読む .mjs)
+- src/lib/domainAccess — 汎用ドメイン API と管理データ操作の権限の型・操作名・定型(ADMIN_ONLY など)。domainEntry.ts が値で読むので値だけのファイルで作る閉じた lib(入口 ".")
 - src/lib/drizzle — PostgreSQL(Neon)クライアントとトランザクションヘルパ、未設定判定
 - src/lib/errors — DomainError / HttpError の定義と正規化
 - src/lib/fingerprint — ブラウザのデバイス信号収集・ハッシュ化とフォーム操作の行動計測(ドメイン非依存)
-- src/lib/firebase — Firebase SDK のクライアント / サーバー初期化とユーティリティ、未設定判定
-- src/lib/firestore — Firestore のクライアント操作レイヤー
-- src/lib/folderCatalog — フォルダ目録(CATALOG.md)の読み込み・検査・所有判定
-- src/lib/forkOwnership — fork の所有の検査 pnpm ownership:check(直接の親との merge-base 比較・受け口の一覧・一時許可・鮮度)と、その部品(受け口の一覧 intake.txt・判定の核・一時許可の照合・registry の fork の区画と生成器の区画の読み取り)
-- src/lib/fonts — Web フォントの設定(defineFontsConfig、既定はシステムフォント)
+- src/lib/firebase — Firebase SDK のクライアント / サーバー初期化とユーティリティ、未設定判定。閉じた lib: 入口 "."(誤り・鍵の正規化・設定の型)・"./client"(ブラウザの SDK)・"./server"(Admin SDK)、設定は上書き src/config/lib/firebase.config.ts
+- src/lib/firestore — Firestore のクライアント操作レイヤー。閉じた lib: 入口 "./client"(ブラウザの SDK の操作)・"."(共通の型)
+- src/lib/folderCatalog — フォルダ目録(CATALOG.md)の読み込み・検査・所有判定(入口 "./node" だけの閉じた lib)
+- src/lib/forkOwnership — 入口 "./node" だけの閉じた lib。fork の所有の検査 pnpm workflow ownership check・持ち主の答え who(直接の親との merge-base 比較・受け口の一覧・一時許可・鮮度)と、その部品(受け口の一覧 intake.txt・判定の核・一時許可の照合・registry の fork の区画と生成器の区画の読み取り)
+- src/lib/formSuite — フォームの組み立て一式(AppForm・欄の枠 Field・react-hook-form の Controlled の入力・FieldRenderer・AutoSave・FormActions)。棚の入力部品(components/Input)を peers で読む
+- src/lib/fonts — Web フォントの設定(上書き @lib-config/fonts.ui を @/lib/defineConfig で合成した fontsConfig、既定はシステムフォント)
+- src/lib/frameDims — body 直下へ portal する部品に外枠の寸法変数(ヘッダー・バナー・下のナビの高さ)を写す useFrameDimsStyle(変数の名前と外枠の印は @lib-config で上書き)
+- src/lib/globalLoader — 画面全体のローダー(root layout の GlobalScreenLoader・出し入れの useGlobalLoader)。描画は棚の ScreenLoader fullscreen(peers で components を読む)
 - src/lib/googleTag — Google tag(gtag.js)と Google Ads コンバージョン計測(env 駆動、未設定なら no-op)
 - src/lib/gradient — グラデーションのデザイントークン(TS と CSS の単一ソース)とカラー値モデル
+- src/lib/httpDefaults — client の HTTP の既定。既定の axios に、自分のタイムアウトを持たない呼び出しだけへ既定のタイムアウトを付ける interceptor(設定 @lib-config/httpDefaults の timeoutMs、既定 null = 付けない。外す印 defaultTimeout: false)
+- src/lib/isClient — クライアントで描画できる状態か(ハイドレーション後に true)を返す useIsClient
 - src/lib/jwt — JWT の署名・検証・Cookie 抽出の薄いラッパ
+- src/lib/libPackage — lib の package.json(入口 exports・読む lib の一覧 libs・棚 peers・sideEffects)の唯一の読み手と形の検査(lint entry/only-entries・単体用 tsconfig・閉じたかの検査が読む)
 - src/lib/line — LINE 連携(Push 通知・Bot 応答・LIFF・Webhook 検証)
 - src/lib/mail — メール送信(Resend / SendGrid)と React Email テンプレート
-- src/lib/mediaInputSuite — メディア入力(メタデータ取得 → プレビュー → Storage アップロード)
-- src/lib/mediaProbe — Storage 上のメディアをサーバーで解析しストリーム構成を返す(エンジン差し替え可)
+- src/lib/mediaInputSuite — メディア入力(メタデータ取得 → プレビュー → Storage アップロード)。閉じた lib: 入口 "." だけ、棚 components を peers に
+- src/lib/mediaProbe — Storage 上のメディアをサーバーで解析しストリーム構成を返す(エンジン差し替え可)。閉じた lib: 入口 "."(結果の型・形の判定)・"./server"(probeMedia・エンジンの登録)
+- src/lib/messaging — 連絡の定義の型(defineMessage・経路ごとの欄 MessageContent・上書き MessageOverride)と定義の読み手の検査(validateMessageDefinition)、経路の失敗 ChannelError
 - src/lib/metadata — Next.js の generateMetadata 生成ヘルパ(createMetadata)
-- src/lib/pageGuard — ページの守りの汎用版(範囲の guard()・createLoader・extend、親子 AND。利用者の解き方と access の評価を差し込む。値 import は src/wiring だけ、guard.ts は @/wiring/pageGuard)
+- src/lib/pageGuard — ページの守りの汎用版(範囲の guard()・createLoader・extend、親子 AND。利用者の解き方と access の評価を差し込む。値 import は src/wiring だけ、guard.ts は @/wiring/pageGuard)。閉じた lib(入口 ".")
+- src/lib/pathPattern — 住所のパターン照合(セグメント境界の前方一致と = の完全一致、ルートを覆うか)
 - src/lib/realtimeRoom — ホットパス・リアルタイム基盤の SDK(servers/room 接続、購読フック、サーバー dispatch)
-- src/lib/recaptcha — Google reCAPTCHA v3 / v2 ハイブリッドのボット対策
+- src/lib/recaptcha — Google reCAPTCHA v3 / v2 ハイブリッドのボット対策(RecaptchaProvider は src/wiring/AppProviders が置く)。閉じた lib: 入口 "."(client の部品・フック・アクション名・サイトキー)・"./server"(検証・版ごとの設定)、キーは上書き src/config/lib/recaptcha.config.ts
 - src/lib/request — リクエスト情報の取得(getClientIp、ヘッダーを受け取る純粋版 readClientIp)
+- src/lib/plainObject — 素のオブジェクトの判定 isPlainObject の 1 つ(prototype が Object か null。lib・ドメイン・画面・Node の道具から同じ物を読む .mjs、入口 ".")
 - src/lib/requestMemo — リクエストスコープの無効化可能なメモ化(同一リクエスト内の重複読み取りを圧縮)
 - src/lib/routeFactory — 全 API ルートの生成ファクトリの汎用版(主体の解き方・access の評価・登録表を差し込む。値 import は src/wiring だけ、route は @/wiring/apiRoute)
-- src/lib/screens — page 層の構造(1 行スイッチ + _screen/ + loader)の型 ScreenProps と規律テスト、src/app 全体のページ発見とルート地図(routes:map)
-- src/lib/seamlessVideo — 変換済み fmp4 を MSE で継ぎ目なく連結再生(映像 + 音声・A/V 同期・BGM)
-- src/lib/siteTheme — エリア別のライト / ダーク解決と SSR 時のちらつき防止(defineSiteThemeConfig)
+- src/lib/screens — page 層の構造(1 行スイッチ + _screen/ + loader)の型 ScreenProps と規律テスト、src/app 全体のページ発見とルート地図(pnpm generate routes)
+- src/lib/seamlessVideo — 変換済み fmp4 を MSE で継ぎ目なく連結再生(映像 + 音声・A/V 同期・BGM)。閉じた lib: 入口 "."(再生・フック・部品・検証・マニフェスト・保存の ClientService)・"./server"(マニフェストの Firestore の保存)
+- src/lib/siteTheme — エリア別のライト / ダーク解決と SSR 時のちらつき防止(設定 @lib-config/siteTheme、<html> を書く唯一の SiteThemeSync、切替の useSiteThemeStore)
 - src/lib/sortableList — ドラッグ & ドロップの並べ替えリスト UI
+- src/lib/spacing — 余白の段(none…4xl)・余白 prop の型と class の引き当て・生成した class の表(Layout 部品と生成器が読む)
 - src/lib/spamGuard — 使い捨てメール / Hide My Email 等の検出とガード
-- src/lib/storage — ファイル保存の基盤(storage:// ref と表示解決、inline/attachment 配信規則、StoragePort と GCS 実装、保存先の解決、strip 用途の画像のメタデータ除去(サーバーの描き直し)、クライアントの uploadToStorage)
-- src/lib/storageCors — 別ドメインの Storage バイト読み取りの CORS 未設定を開発時に自己診断・案内
-- src/lib/structuredDocument — 構造化ドキュメント(文書タイプ別の構造定義とレンダラー、利用規約など)
-- src/lib/tableSuite — テーブル系 UI(DataTable / EditableGridTable / RecordSelectionTable)
+- src/lib/storage — ファイル保存の基盤(storage:// ref と表示解決、inline/attachment 配信規則、StoragePort と GCS 実装、保存先の解決、strip 用途の画像のメタデータ除去(サーバーの描き直し)、クライアントの uploadToStorage)。閉じた lib: 入口 "."(ref・表示・規則・型・設定・アップロードの部品)・"./server"(ポート・GCS・保存先・用途・旧 URL・描き直し・fake)、保存先と公開 base は上書き src/config/lib/storage.config.ts の env の関数
+- src/lib/storageCors — 別ドメインの Storage バイト読み取りの CORS 未設定を開発時に自己診断・案内。閉じた lib(入口 ".")
+- src/lib/stringCase — 名前の書き方の変換(camelCase / PascalCase / kebab-case / snake_case。生成器・lib・画面から同じ物を読む .mjs)
+- src/lib/structuredDocument — 構造化ドキュメント(文書タイプ別の構造定義とレンダラー、利用規約など)。閉じた lib: 入口 "." だけ、棚 components を peers に
+- src/lib/tableSuite — テーブル系 UI(DataTable / EditableGridTable / RecordSelectionTable / カードの一覧の RecordSelectionList)。閉じた lib: 入口 "." だけ、棚 components を peers に
+- src/lib/templateVariables — テキストの差し込み {{鍵}} の 1 本(replaceVariables / listVariables。リーガルドキュメント・連絡が読む)。依存なしの純関数の閉じた lib(入口 ".")
+- src/lib/seed — ドメインのシード(seed.ts)の書き方 defineSeed・ref と入れる順の計画 planSeeds(入れるのは scripts/runner/seed)
+- src/lib/task — ワンショット・任意タスク(pnpm task)の定義の型 OneShotTask
 - src/lib/toast — トースト通知(GlobalToast / useToast)
 - src/lib/transitionGuard — ページ遷移ガード(フロー離脱時に最初からやり直させる)
-- src/lib/url — 実行環境のオリジン取得(getAppBaseUrl)、リダイレクト先の同一オリジン検証(sanitizeRedirectPath)
+- src/lib/unsavedGuard — 未保存の編集の守り(編集済みの間の移動・戻る進む・再読み込みに確認、守り付きの useRouter)
+- src/lib/url — 実行環境のオリジン取得(getAppBaseUrl、本番の URL = 設定 baseUrl、上流の上書きが business.url を写す)、リダイレクト先の同一オリジン検証(sanitizeRedirectPath)
 - src/lib/userDirty — コミット後の再計算回収口(ALS で対象 user_id を集め post-commit で flush)
 - src/lib/variantOverrides — cva 互換のバリアント上書き(下流が形状だけを上書きする defineVariantOverrides)
+- src/lib/viewport — ビューポートの実寸(useViewportSize)・向きと高さ不足(useViewportOrientation)・メディアクエリ(useMediaQuery)、実寸と --viewport-height を書く唯一の ViewportHeightWatcher(root layout)
 - src/lib/webAudio — Web Audio の共有エンジン(効果音・ループ SE・BGM・デコードキャッシュ)
 - src/lib/x — X(Twitter)API(認証・投稿・メディア・Webhook 検証)
-- src/lib/zod — Zod スキーマからの既定値抽出(getZodDefaults)
+- src/lib/zLayer — 重なりの層の名(Z_LAYER_NAMES・型 ZLayerName・class を引く zLayerClass)。値と class は src/styles/core/z-layer.css、部品の layer の指定と fork の演出は名をここから選ぶ
 
 ## next-vnx

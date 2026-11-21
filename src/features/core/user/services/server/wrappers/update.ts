@@ -5,19 +5,19 @@ import { UserUpdateByAdminSchema } from "@/features/core/user/entities";
 import type { UpdateUserInput } from "@/features/core/user/services/types";
 import { base, baseOptions } from "../drizzleBase";
 import { DomainError } from "@/lib/errors";
-import { omitUndefined } from "@/utils/object";
-import { getServerAuth } from "@/lib/firebase/server/app";
-import { hasFirebaseErrorCode } from "@/lib/firebase/errors";
+import { omitUndefined } from "@/lib/crud/server";
+import { getServerAuth } from "@/lib/firebase/server";
+import { hasFirebaseErrorCode } from "@/lib/firebase";
 import { hasRoleProfile, type UserRoleType } from "@/features/core/user/constants";
 import { userProfileService } from "@/features/core/userProfile/services/server/userProfileService";
-import { syncBelongsToManyRelations } from "@/lib/crud/drizzle/belongsToMany";
+import { syncBelongsToManyRelations } from "@/lib/crud/server";
 import { db } from "@/lib/drizzle";
 import { invalidateSessionsForUser } from "@/features/core/auth/services/server/sessionInvalidation";
 import { resolveUserNameForGuard, withUserNameGuard } from "../helpers/nameAvailability";
 import { planPasswordChange } from "../helpers/passwordChange";
 import { assertSelfUpdateAllowed, selfUpdateSchema } from "../helpers/selfUpdate";
 import { userFacingValidationMessage } from "../helpers/validationMessage";
-import { USER_UPDATE_VALIDATION } from "@/config/app/user-update.config";
+import { userConfig } from "@/features/user/config";
 
 async function updateFirebaseEmail(uid: string, email: string): Promise<void> {
   const auth = getServerAuth();
@@ -127,7 +127,7 @@ async function applyUpdate(
       result.error.errors.map((issue) => ({ path: issue.path.join("."), code: issue.code })),
     );
     throw new DomainError(
-      userFacingValidationMessage(result.error.errors[0], USER_UPDATE_VALIDATION.fallbackMessage),
+      userFacingValidationMessage(result.error.errors[0], userConfig.updateValidation.fallbackMessage),
       { status: 400 },
     );
   }

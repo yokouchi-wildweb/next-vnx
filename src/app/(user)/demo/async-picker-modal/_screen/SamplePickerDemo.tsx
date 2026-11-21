@@ -6,12 +6,14 @@
 
 import { useCallback, useMemo, useState } from "react";
 
-import { Button } from "@/components/Form/Button/Button";
-import { type Options } from "@/components/Form/types";
+import { Button } from "@/components/Button/Button";
+import { type Options } from "@/components/Input/options";
 import { Flex } from "@/components/Layout/Flex";
 import { Stack } from "@/components/Layout/Stack";
 import { AsyncPickerModal } from "@/components/Overlays/AsyncPickerModal";
-import { Para, SecTitle, Span } from "@/components/TextBlocks";
+import { Para } from "@/components/TextBlocks/Para";
+import { SecTitle } from "@/components/TextBlocks/SecTitle";
+import { Span } from "@/components/TextBlocks/Span";
 import type { Sample } from "@/features/sample/entities/model";
 import { sampleClient } from "@/features/sample/services/client/sampleClient";
 import { useToast } from "@/lib/toast";
@@ -47,8 +49,8 @@ export function SamplePickerDemo() {
   );
 
   return (
-    <Stack space={8}>
-      <Stack space={3}>
+    <Stack gap="xl">
+      <Stack gap="sm">
         <SecTitle>複数選択（追加済みは選択不可）</SecTitle>
         <Flex gap="xs" align="center">
           <Button type="button" onClick={() => setMultiOpen(true)}>
@@ -61,7 +63,7 @@ export function SamplePickerDemo() {
         {added.length === 0 ? (
           <Para size="sm" tone="muted">まだ追加されていません</Para>
         ) : (
-          <Stack space={1}>
+          <Stack gap="2xs">
             {added.map((s) => (
               <Span key={s.id} size="sm">
                 {s.name}
@@ -82,7 +84,7 @@ export function SamplePickerDemo() {
           searchFields={["name", "description"]}
           disabledValues={addedIds}
           renderOption={(option, item) => (
-            <Stack space={0}>
+            <Stack gap="none">
               <Span size="sm" className="truncate">{option.label}</Span>
               {item?.description ? (
                 <Span size="xs" tone="muted" className="truncate">{item.description}</Span>
@@ -93,7 +95,7 @@ export function SamplePickerDemo() {
         />
       </Stack>
 
-      <Stack space={3}>
+      <Stack gap="sm">
         <SecTitle>単一選択（行クリックで即確定）</SecTitle>
         <Flex gap="xs" align="center">
           <Button type="button" variant="outline" onClick={() => setSingleOpen(true)}>

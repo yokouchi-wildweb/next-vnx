@@ -3,10 +3,11 @@
 "use client";
 
 import { useMemo } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/lib/unsavedGuard";
 import { RefreshCw, type LucideIcon } from "lucide-react";
 
-import { Button, type ButtonStyleProps } from "@/components/Form/Button/Button";
+import { Button } from "@/components/Button/Button";
+import { type ButtonStyleProps } from "@/components/Button/variants";
 import {
   SelectPopover,
   type SelectOption,
@@ -14,9 +15,9 @@ import {
 import { useToast } from "@/lib/toast";
 import { err } from "@/lib/errors";
 import { getFieldOptions, getFieldLabel } from "@/lib/domain";
-import type { DomainDisplay } from "@/lib/domain/types/display";
-import { createApiClient } from "@/lib/crud/client";
-import { useUpdateDomain } from "@/lib/crud/hooks";
+import type { DomainDisplay } from "@/lib/domain";
+import { createApiClient } from "../../client";
+import { useUpdateDomain } from "../../hooks";
 
 export type EnumFieldButtonProps = ButtonStyleProps & {
   /** ドメインの表示用の写し（<domain>/entities/display.ts の domainDisplay） */

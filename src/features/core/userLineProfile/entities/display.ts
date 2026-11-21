@@ -1,7 +1,7 @@
-// 生成物・編集不可: pnpm registry:generate が src/features/core/userLineProfile/domain.json から生成する
+// 生成物・編集不可: pnpm generate registry が src/features/core/userLineProfile/domain.json から生成する
 // client に出す表示用の写し(秘密・内部の項目は持たない)。詳細: src/lib/domain/README.md
 
-import type { DomainDisplay } from "@/lib/domain/types/display";
+import type { DomainDisplay } from "@/lib/domain";
 
 export const domainDisplay: DomainDisplay = {
   "singular": "user_line_profile",
@@ -18,13 +18,6 @@ export const domainDisplay: DomainDisplay = {
     {
       "name": "display_name",
       "label": "LINE表示名",
-      "fieldType": "string",
-      "formInput": "none",
-      "required": false
-    },
-    {
-      "name": "picture_url",
-      "label": "LINEプロフィール画像URL",
       "fieldType": "string",
       "formInput": "none",
       "required": false

@@ -1,7 +1,7 @@
 // src/lib/crud/collections/collectionEntries.db.test.ts
 // 集まりのエントリ（従属の行 id 付き）の読み出しと、値 → 従属の行 id の解決の実 DB テスト。
 // 開発 DB に専用の表 test_crud_ent_* を作り、終了時に DROP する（それ以外には書かない）。DATABASE_URL が無ければ全件 skip。
-// 実行: pnpm test:crud-collections-db
+// 実行: pnpm test --db src/lib/crud/collections/collectionEntries.db.test.ts
 
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
@@ -13,7 +13,7 @@ import { config as loadEnv } from "dotenv";
 import { sql } from "drizzle-orm";
 import { pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 
-const envFile = resolve(process.cwd(), process.env.APP_ENV ?? ".env.development");
+const envFile = resolve(process.cwd(), process.env.ENV_FILE ?? ".env.development");
 if (existsSync(envFile)) loadEnv({ path: envFile, quiet: true });
 
 const skip = (process.env.DATABASE_URL ?? "").trim().length === 0;
@@ -41,7 +41,7 @@ type Row = Record<string, any>;
 
 describe("集まりのエントリと値 → 従属の行 id の解決（実 DB）", { skip }, () => {
   let db: typeof import("@/lib/drizzle").db;
-  let crud: typeof import("@/lib/crud/drizzle");
+  let crud: typeof import("../server");
   let collection: any;
   let secretCollection: any;
   const parents = { a: randomUUID(), b: randomUUID(), empty: randomUUID(), deleted: randomUUID() };
@@ -55,8 +55,8 @@ describe("集まりのエントリと値 → 従属の行 id の解決（実 DB�
 
   before(async () => {
     ({ db } = await import("@/lib/drizzle"));
-    crud = await import("@/lib/crud/drizzle");
-    const { defineHiddenColumns } = await import("@/lib/crud/drizzle/hiddenColumns");
+    crud = await import("../server");
+    const { defineHiddenColumns } = await import("../drizzle/hiddenColumns");
     defineHiddenColumns(SecretItemTable, ["token"]);
 
     await dropTables();

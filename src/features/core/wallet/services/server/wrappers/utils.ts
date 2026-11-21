@@ -4,16 +4,16 @@ import type { Wallet } from "@/features/core/wallet/entities";
 import { WalletTable } from "@/features/core/wallet/entities/drizzle";
 import type { WalletTypeValue } from "@/features/core/wallet/types/field";
 import type { WalletHistoryMeta, WalletHistoryMetaInput } from "@/features/core/walletHistory/types/meta";
-import { DomainError } from "@/lib/errors/domainError";
-import { isPgUniqueViolation, handleConstraintError } from "@/lib/crud/drizzle/service";
+import { DomainError } from "@/lib/errors";
+import { isPgUniqueViolation, handleConstraintError } from "@/lib/crud/server";
 import { db } from "@/lib/drizzle";
 import { and, eq } from "drizzle-orm";
 import { randomUUID } from "crypto";
 
 // トランザクション関連は共通モジュールから import & re-export
-import type { TransactionClient as TxClient } from "@/lib/drizzle/transaction";
-export type { TransactionClient } from "@/lib/drizzle/transaction";
-export { runWithTransaction } from "@/lib/drizzle/transaction";
+import type { TransactionClient as TxClient } from "@/lib/drizzle";
+export type { TransactionClient } from "@/lib/drizzle";
+export { runWithTransaction } from "@/lib/drizzle";
 
 type TransactionClient = TxClient;
 

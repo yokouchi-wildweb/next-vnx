@@ -2,12 +2,14 @@
 
 import { NextRequest, NextResponse } from "next/server";
 
-import { resolveAccessRule, type DomainCrudOperation, type DomainRegistry } from "@/lib/domain";
-import { toCamelCase } from "@/utils/stringCase.mjs";
+import { resolveAccessRule, type DomainRegistry } from "@/lib/domain";
+import { type DomainCrudOperation } from "@/lib/domainAccess";
+import { toCamelCase } from "@/lib/stringCase/index.mjs";
 
 import type { OperationType, ApiRouteContext, RouteCore } from "./createApiRoute";
 import type { RouteUserBase, RouteUserDeps } from "./deps";
 import { accessDenialResponse } from "./enforceAccess";
+import { resolveRouteUser } from "./routeUser";
 
 /**
  * ドメインルートの設定
@@ -79,10 +81,10 @@ function ensureSupports<TService>(
  * 認可は URL のドメイン名から登録表の行を引き、domainEntry.ts の access でドメインごとに強制する。
  * ctx.user は Factory が解いた利用者（access が "public" の操作では null 可）。
  */
-export function makeDomainRoutes<TUser extends RouteUserBase<TStatus>, TStatus extends string>(
+export function makeDomainRoutes<TUser extends RouteUserBase<TStatus>, TStatus extends string, TCategory extends string = string>(
   deps: RouteUserDeps<TUser, TStatus>,
   registry: DomainRegistry,
-  runRoute: RouteCore,
+  runRoute: RouteCore<TCategory>,
 ) {
   function createDomainRoute<
     TService = any,
@@ -111,7 +113,8 @@ export function makeDomainRoutes<TUser extends RouteUserBase<TStatus>, TStatus e
         // access が当該操作をカバーしない場合は fail-closed（admin カテゴリのみ）に倒れる。
         // サービスの読み込み（遅延 import）より先に判定し、拒否される要求でサービスを読み込まない。
         const rule = resolveAccessRule(entry.access, crudOp, config.operationType);
-        const resolved = await deps.resolveUser();
+        // DB 障害（束の throw）は RouteUserUnavailableError（503）
+        const resolved = await resolveRouteUser(deps);
         const denied = accessDenialResponse(deps.evaluateAccess(rule, resolved, { allowStatuses }), {
           domain: normalizedDomain,
           operation: crudOp,

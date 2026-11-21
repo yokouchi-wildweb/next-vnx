@@ -1,8 +1,10 @@
 // src/app/(user)/demo/seamless-av/_screen/DemoSeamlessAvScreen.tsx
 // /demo/seamless-av(デモ)の既定画面。
 
-import type { ScreenProps } from "@/lib/screens/types";
-import { Main, PageTitle, Para } from "@/components/TextBlocks";
+import type { ScreenProps } from "@/lib/screens";
+import { Main } from "@/components/Layout/Main";
+import { PageTitle } from "@/components/TextBlocks/PageTitle";
+import { Para } from "@/components/TextBlocks/Para";
 import { Section } from "@/components/Layout/Section";
 import { Stack } from "@/components/Layout/Stack";
 
@@ -18,9 +20,9 @@ export async function DemoSeamlessAvScreen(props: ScreenProps) {
   await loadDemoSeamlessAvScreen(props);
 
   return (
-    <Main padding="xl">
-      <Stack space={6}>
-        <Stack space={2}>
+    <Main padding={{ base: "lg", sm: "2xl" }}>
+      <Stack gap="lg">
+        <Stack gap="xs">
           <PageTitle>Seamless A/V(音声付きフラグメント連結)</PageTitle>
           <Para tone="muted" size="sm">
             各フラグメントに「映像(fmp4)＋音声」をセットで登録し、抽選のように順番を入れ替えて連続再生するデモです。

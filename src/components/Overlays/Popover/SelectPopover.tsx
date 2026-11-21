@@ -6,10 +6,10 @@ import { type ReactNode, useState, useCallback, useId, useMemo } from "react";
 import { Search } from "lucide-react";
 
 import { cn } from "@/lib/cn";
-import { Button } from "@/components/Form/Button/Button";
-import { type ButtonStyleProps } from "@/components/Form/Button/button-variants";
-import { Input } from "@/components/Form/Input/Manual/Input";
-import { RadioGroup, RadioGroupItem } from "@/components/_shadcn/radio-group";
+import { Button } from "@/components/Button/Button";
+import { type ButtonStyleProps } from "@/components/Button/variants";
+import { Input } from "@/components/Input/Input";
+import { RadioGroup, RadioGroupItem } from "@/components/Primitives/RadioGroup";
 import {
   PopoverRoot,
   PopoverTrigger,
@@ -19,7 +19,7 @@ import {
   PopoverDescription,
   PopoverFooter,
   type PopoverContentProps,
-} from "./PopoverPrimitives";
+} from "@/components/Primitives/Popover";
 
 const CLEAR_VALUE = "__POPOVER_CLEAR__";
 
@@ -153,7 +153,6 @@ export function SelectPopover({
   clearLabel = "選択解除",
   // PopoverContent props
   size = "md",
-  layer,
   showArrow,
   side,
   sideOffset,
@@ -249,7 +248,6 @@ export function SelectPopover({
       <PopoverTrigger asChild={asChild}>{trigger}</PopoverTrigger>
       <PopoverContent
         size={size}
-        layer={layer}
         showArrow={showArrow}
         side={side}
         sideOffset={sideOffset}

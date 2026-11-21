@@ -10,26 +10,36 @@ import {
   type ChangeEvent,
   type DragEvent,
   type KeyboardEvent,
+  type MouseEvent,
 } from "react";
 import { GripVerticalIcon, ImagePlusIcon, XIcon } from "lucide-react";
 import { uuidv7 } from "uuidv7";
 
-import { Button } from "@/components/Form/Button/Button";
-import { Para } from "@/components/TextBlocks";
-import { PseudoButton } from "@/components/Form/Button/PseudoButton";
+import { Button } from "@/components/Button/Button";
+import { Input } from "@/components/Input/Input";
+import { Block } from "@/components/Layout/Block";
+import { Flex } from "@/components/Layout/Flex";
+import { Stack } from "@/components/Layout/Stack";
+import { Para } from "@/components/TextBlocks/Para";
+import { Span } from "@/components/TextBlocks/Span";
+import { PseudoButton } from "@/components/Button/PseudoButton";
 import { cn } from "@/lib/cn";
+import { useUnsavedGuard } from "@/lib/unsavedGuard";
 import {
   isStorageUploadCanceled,
   pickerAcceptFor,
+  shrinkImageForPurpose,
   uploadToStorage,
   usePurposeMetadata,
   type UploadProgress,
-} from "@/lib/storage/client";
+} from "@/lib/storage";
 
 import { MediaPreview } from "./MediaPreview";
 import { MediaThumbGrid } from "./MediaThumbGrid";
 import type { FileValidationError, FileValidationRule } from "../types";
 import { validateFile } from "../utils";
+import { uploadUnsavedGuard } from "../hooks/uploadGuard";
+import { hasFailedUpload } from "./uploadFailure";
 
 /**
  * 複数枚アップローダ用の追加バリデーション
@@ -51,12 +61,23 @@ export type MediaUploaderMultiProps = {
   initialUrls?: string[] | null;
   onUrlsChange?: (urls: string[]) => void;
   onUploadingChange?: (isUploading: boolean) => void;
+  /**
+   * 失敗した枠の有無が変わったら呼ぶ（失敗の枠がある = true。その枠を外すと false）。
+   * 利用者が自分で中止した枠は失敗に数えない。フォームはこれで送信を止める（AppForm）
+   */
+  onUploadFailedChange?: (failed: boolean) => void;
   /** アップロード完了直後の URL を pending upload に登録するためのフック */
   onRegisterPendingUpload?: (url: string | null) => void;
   /** 削除確定時の URL を pending delete に登録するためのフック */
   onRegisterPendingDelete?: (url: string | null) => void;
   validationRule?: MediaUploaderMultiValidationRule;
   onValidationError?: (error: FileValidationError) => void;
+  /**
+   * 選んだファイルをサイズの検査の前に整える呼び出し側の処理（任意。1 ファイルずつ）。
+   * その後に用途の宣言の画像の縮小（shrinkImageForPurpose、用途に image があるときだけ）を必ずかける。
+   * 投げたら元のファイルのまま（失敗に数えない。枠を error にするのはアップロードの失敗だけ）
+   */
+  prepareFile?: (file: File) => Promise<File>;
   accept?: string;
   helperText?: string;
   /** 並び替え可否（既定 true） */
@@ -67,6 +88,8 @@ export type MediaUploaderMultiProps = {
   dropLabel?: string;
   /** 削除ボタンのラベル */
   clearButtonLabel?: string;
+  /** 送信中(アップロード中)のページの移動・再読み込みを未保存の守り(lib/unsavedGuard、理由 = 処理の途中)で止めるか(既定 true) */
+  guardUnsaved?: boolean;
 };
 
 /** 既定の最大件数 */
@@ -76,7 +99,7 @@ const DEFAULT_MAX_ITEMS = 10;
 type SlotState =
   | { kind: "uploaded"; id: string; url: string }
   | { kind: "uploading"; id: string; file: File; progress: UploadProgress | null; cancel: () => void; objectUrl: string }
-  | { kind: "error"; id: string; file: File; message: string; objectUrl: string };
+  | { kind: "error"; id: string; file: File; message: string; objectUrl: string; canceled: boolean };
 
 // URL 配列の比較用キー（URL に含まれない制御文字で連結）
 const toUrlsKey = (urls: readonly string[]): string => urls.join("\u0001");
@@ -90,16 +113,19 @@ export const MediaUploaderMulti = ({
   initialUrls,
   onUrlsChange,
   onUploadingChange,
+  onUploadFailedChange,
   onRegisterPendingUpload,
   onRegisterPendingDelete,
   validationRule,
   onValidationError,
+  prepareFile,
   accept,
   helperText,
   reorderable = true,
   disabled = false,
   dropLabel = "クリックまたはドラッグ＆ドロップで追加",
   clearButtonLabel = "削除",
+  guardUnsaved = true,
 }: MediaUploaderMultiProps) => {
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -155,12 +181,24 @@ export const MediaUploaderMulti = ({
 
   // アップロード中の有無を通知
   const isUploading = useMemo(() => slots.some(slotIsUploading), [slots]);
+  // 送信中は移動・戻る進む・再読み込みに確認を出す(フォームの中でも元が 1 つ増えるだけ。確認は 1 回)
+  const guard = uploadUnsavedGuard({ uploading: isUploading, guardUnsaved });
+  useUnsavedGuard(guard.when, { reason: guard.reason });
   const lastUploadingRef = useRef<boolean>(false);
   useEffect(() => {
     if (lastUploadingRef.current === isUploading) return;
     lastUploadingRef.current = isUploading;
     onUploadingChange?.(isUploading);
   }, [isUploading, onUploadingChange]);
+
+  // 失敗した枠の有無を通知（中止した枠は数えない）
+  const hasFailed = useMemo(() => hasFailedUpload(slots), [slots]);
+  const lastFailedRef = useRef<boolean>(false);
+  useEffect(() => {
+    if (lastFailedRef.current === hasFailed) return;
+    lastFailedRef.current = hasFailed;
+    onUploadFailedChange?.(hasFailed);
+  }, [hasFailed, onUploadFailedChange]);
 
   // unmount 時、生成中の objectURL を解放
   useEffect(() => {
@@ -213,10 +251,9 @@ export const MediaUploaderMulti = ({
             prev.map((s) => {
               if (s.id !== slotId) return s;
               if (s.kind !== "uploading") return s;
-              const message = isStorageUploadCanceled(err)
-                ? "アップロードをキャンセルしました。"
-                : err.message;
-              return { kind: "error", id: slotId, file: s.file, message, objectUrl: s.objectUrl };
+              const canceled = isStorageUploadCanceled(err);
+              const message = canceled ? "アップロードをキャンセルしました。" : err.message;
+              return { kind: "error", id: slotId, file: s.file, message, objectUrl: s.objectUrl, canceled };
             }),
           );
         },
@@ -229,12 +266,36 @@ export const MediaUploaderMulti = ({
     [purpose, reencodeImage, onRegisterPendingUpload],
   );
 
+  // 整えている途中のファイル数（件数の上限に数える。整える間に重ねて選ばれても上限を超えない）
+  const preparingRef = useRef(0);
+  const [preparingCount, setPreparingCount] = useState(0);
+  const slotsLengthRef = useRef(slots.length);
+  useEffect(() => {
+    slotsLengthRef.current = slots.length;
+  }, [slots.length]);
+
+  // サイズの検査の前: 呼び出し側の整え（任意）→ 用途の宣言の画像の縮小（失敗は元のまま）
+  const prepareOne = useCallback(
+    async (file: File) => {
+      let target = file;
+      if (prepareFile) {
+        try {
+          target = await prepareFile(file);
+        } catch (prepareError) {
+          console.warn("[mediaUploaderMulti] prepareFile が失敗したため、元のファイルのまま扱います", prepareError);
+        }
+      }
+      return shrinkImageForPurpose(target, purpose);
+    },
+    [prepareFile, purpose],
+  );
+
   const enqueueFiles = useCallback(
-    (files: File[]) => {
+    async (files: File[]) => {
       if (files.length === 0) return;
 
-      // 件数上限チェック（既存スロット + 新規分）
-      const remaining = Math.max(0, maxItems - slots.length);
+      // 件数上限チェック（既存スロット + 整え中 + 新規分）
+      const remaining = Math.max(0, maxItems - slotsLengthRef.current - preparingRef.current);
       const accepted = files.slice(0, remaining);
       const rejectedByCount = files.slice(remaining);
 
@@ -245,10 +306,21 @@ export const MediaUploaderMulti = ({
           maxSizeBytes: 0,
         });
       }
+      if (accepted.length === 0) return;
+
+      preparingRef.current += accepted.length;
+      setPreparingCount(preparingRef.current);
+      let prepared: File[];
+      try {
+        prepared = await Promise.all(accepted.map(prepareOne));
+      } finally {
+        preparingRef.current -= accepted.length;
+        setPreparingCount(preparingRef.current);
+      }
 
       // バリデーションを通過したファイルだけスロット追加
       const validSlots: Array<Extract<SlotState, { kind: "uploading" }>> = [];
-      for (const file of accepted) {
+      for (const file of prepared) {
         if (validationRule) {
           const error = validateFile(file, validationRule);
           if (error) {
@@ -269,10 +341,11 @@ export const MediaUploaderMulti = ({
       }
 
       if (validSlots.length === 0) return;
+      slotsLengthRef.current += validSlots.length;
       setSlots((prev) => [...prev, ...validSlots]);
       validSlots.forEach((s) => beginUpload(s.file, s.id));
     },
-    [beginUpload, maxItems, onValidationError, slots.length, validationRule],
+    [beginUpload, maxItems, onValidationError, prepareOne, validationRule],
   );
 
   const handleInputChange = useCallback(
@@ -280,7 +353,7 @@ export const MediaUploaderMulti = ({
       const list = event.target.files;
       if (!list || list.length === 0) return;
       const files = Array.from(list);
-      enqueueFiles(files);
+      void enqueueFiles(files);
       // 同じファイルを再選択できるように input をリセット
       event.target.value = "";
     },
@@ -341,7 +414,7 @@ export const MediaUploaderMulti = ({
       setIsDraggingFile(false);
       const files = Array.from(event.dataTransfer.files ?? []);
       if (files.length === 0) return;
-      enqueueFiles(files);
+      void enqueueFiles(files);
     },
     [disabled, enqueueFiles],
   );
@@ -373,11 +446,15 @@ export const MediaUploaderMulti = ({
     }
   }, []);
 
-  const reachedMax = slots.length >= maxItems;
+  const reachedMax = slots.length + preparingCount >= maxItems;
 
   const trailingSlot =
     !reachedMax && !disabled ? (
-      <div
+      <Flex
+        direction="column"
+        align="center"
+        justify="center"
+        gap="2xs"
         role="button"
         tabIndex={0}
         aria-label={dropLabel}
@@ -387,18 +464,18 @@ export const MediaUploaderMulti = ({
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         className={cn(
-          "flex h-full w-full cursor-pointer flex-col items-center justify-center gap-1 rounded border-2 border-dashed p-2 text-xs transition-colors",
+          "h-full w-full cursor-pointer rounded border-2 border-dashed p-2 text-xs transition-colors",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2 focus-visible:ring-offset-background",
           isDraggingFile ? "border-primary bg-primary/5" : "border-border bg-background hover:border-primary/70 hover:bg-muted/40",
         )}
       >
         <ImagePlusIcon className="size-6 text-muted-foreground" aria-hidden />
-        <span className="text-center text-muted-foreground">{dropLabel}</span>
-      </div>
+        <Span size="inherit" weight="inherit" tone="muted" align="center">{dropLabel}</Span>
+      </Flex>
     ) : null;
 
   return (
-    <div className="flex flex-col gap-2">
+    <Stack gap="xs">
       <MediaThumbGrid
         items={slots}
         reorderable={reorderable}
@@ -417,23 +494,24 @@ export const MediaUploaderMulti = ({
           />
         )}
       />
-      <div className="flex items-center justify-between text-xs text-muted-foreground">
-        <span>
+      <Flex align="center" justify="between" className="text-xs text-muted-foreground">
+        <Span inline>
           {slots.length} / {maxItems}
-        </span>
-        {helperText ? <span className="text-right">{helperText}</span> : null}
-      </div>
-      <input
+          {preparingCount > 0 ? <Span inline role="status"> 画像を準備中…</Span> : null}
+        </Span>
+        {helperText ? <Span inline align="right">{helperText}</Span> : null}
+      </Flex>
+      <Input
         ref={inputRef}
         id={inputId}
         type="file"
         multiple
         accept={pickerAcceptFor(accept, metadata ?? "keep")}
-        className="sr-only"
+        hidden
         disabled={disabled}
         onChange={handleInputChange}
       />
-    </div>
+    </Stack>
   );
 };
 
@@ -461,9 +539,11 @@ const ThumbCell = ({
   const previewFile = slot.kind === "uploaded" ? null : slot.file;
 
   return (
-    <div
+    <Flex
+      align="center"
+      justify="center"
       className={cn(
-        "relative flex h-full w-full items-center justify-center overflow-hidden rounded border bg-muted",
+        "relative h-full w-full overflow-hidden rounded border bg-muted",
         isDragging && "ring-2 ring-primary",
       )}
     >
@@ -476,22 +556,22 @@ const ThumbCell = ({
       />
       {/* アップロード進捗オーバーレイ */}
       {slot.kind === "uploading" ? (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-background/70 px-2 text-center">
+        <Flex direction="column" align="center" justify="center" gap="2xs" className="absolute inset-0 bg-background/70 px-2 text-center">
           <Para tone="muted" size="xs">
             {slot.progress?.percent ?? 0}%
           </Para>
-          <div className="h-1 w-full overflow-hidden rounded bg-muted">
-            <div
+          <Block className="h-1 w-full overflow-hidden rounded bg-muted">
+            <Block
               className="h-full bg-primary"
               style={{ width: `${slot.progress?.percent ?? 0}%`, transition: "width 120ms linear" }}
             />
-          </div>
+          </Block>
           <PseudoButton
             type="button"
             variant="ghost"
             size="sm"
             className="text-[10px] text-muted-foreground"
-            onClick={(event) => {
+            onClick={(event: MouseEvent<HTMLButtonElement>) => {
               event.preventDefault();
               event.stopPropagation();
               onRemove(slot.id);
@@ -499,29 +579,32 @@ const ThumbCell = ({
           >
             キャンセル
           </PseudoButton>
-        </div>
+        </Flex>
       ) : null}
       {/* エラー表示 */}
       {slot.kind === "error" ? (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-destructive/80 px-2 text-center text-[10px] text-destructive-foreground">
-          <span className="line-clamp-3">{slot.message}</span>
-        </div>
+        <Flex direction="column" align="center" justify="center" gap="2xs" className="absolute inset-0 bg-destructive/80 px-2 text-center text-[10px] text-destructive-foreground">
+          <Span size="inherit" weight="inherit" className="line-clamp-3">{slot.message}</Span>
+        </Flex>
       ) : null}
       {/* 並び替えハンドル */}
       {reorderable && !disabled && slot.kind !== "uploading" ? (
-        <button
+        <Button
           type="button"
+          variant="none"
+          size="none"
+          propagateClick
           aria-label="並び替え"
           {...dragHandleListeners}
           className="absolute left-1 top-1 z-10 flex size-6 cursor-grab items-center justify-center rounded bg-background/80 text-muted-foreground hover:text-foreground active:cursor-grabbing"
-          onClick={(event) => {
+          onClick={(event: MouseEvent<HTMLButtonElement>) => {
             // ドラッグ開始のみで onClick は抑制
             event.preventDefault();
             event.stopPropagation();
           }}
         >
           <GripVerticalIcon className="size-4" aria-hidden />
-        </button>
+        </Button>
       ) : null}
       {/* 削除ボタン */}
       {!disabled ? (
@@ -530,17 +613,17 @@ const ThumbCell = ({
           variant="destructive"
           size="icon"
           className="absolute right-1 top-1 z-10 size-6"
-          onClick={(event) => {
+          onClick={(event: MouseEvent<HTMLButtonElement>) => {
             event.preventDefault();
             event.stopPropagation();
             onRemove(slot.id);
           }}
         >
           <XIcon className="size-3" />
-          <span className="sr-only">{clearButtonLabel}</span>
+          <Span srOnly>{clearButtonLabel}</Span>
         </Button>
       ) : null}
-    </div>
+    </Flex>
   );
 };
 

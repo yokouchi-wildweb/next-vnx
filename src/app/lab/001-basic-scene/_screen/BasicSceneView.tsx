@@ -26,8 +26,8 @@ import { useEffect, useRef, useState, useCallback, useMemo } from "react"
 import { motion, AnimatePresence } from "framer-motion"
 import { Application, extend, useApplication } from "@pixi/react"
 import { Container, Sprite, Texture, Assets } from "pixi.js"
-import FullScreen from "@/components/Layout/FullScreen"
-import { useViewportSizeStore } from "@/stores/viewportSize"
+import { FullScreen } from "@/components/Layout/FullScreen"
+import { useViewportSize } from "@/lib/viewport"
 import GameContainer, { type GameSize } from "../components/GameContainer"
 import MessageBubble from "../components/MessageBubble"
 import CharacterSprite from "../components/CharacterSprite"
@@ -222,7 +222,7 @@ export function BasicSceneView() {
   const [gameSize, setGameSize] = useState<GameSize>({ width: 0, height: 0, scale: 1 })
 
   // ビューポートサイズを取得（FullScreenが更新する）
-  const { width: viewportWidth, height: viewportHeight } = useViewportSizeStore()
+  const { width: viewportWidth, height: viewportHeight } = useViewportSize()
 
   // ゲームサイズ変更時のコールバック
   const handleGameSizeChange = useCallback((size: GameSize) => {
@@ -361,7 +361,7 @@ export function BasicSceneView() {
   // データ読み込み中
   if (!scenario || !scene || !resolver) {
     return (
-      <FullScreen layer="base" className="bg-black">
+      <FullScreen layer="content" className="bg-black">
         <div className="w-full h-full flex items-center justify-center">
           <p className="text-white text-xl">データ読み込み中...</p>
         </div>
@@ -370,7 +370,7 @@ export function BasicSceneView() {
   }
 
   return (
-    <FullScreen layer="base" className="bg-black">
+    <FullScreen layer="content" className="bg-black">
       {/* 固定アスペクト比のゲームコンテナ */}
       <GameContainer
         viewportWidth={viewportWidth}

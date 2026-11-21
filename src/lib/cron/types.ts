@@ -4,6 +4,8 @@
 // 1 タスク = 1 フォルダ src/app/api/cron/<name>/ に route.ts と task.ts を置く（一覧ファイルは持たない）。
 // task.ts がこの型の値 `cronTask` を export し、route.ts・CLI（pnpm task）・vercel.json の生成が同じ定義を読む。
 
+import type { extensionPoints } from "./extensionPoints";
+
 export type CronTaskResult = Record<string, unknown>;
 
 export type CronTaskDefinition<T extends CronTaskResult = CronTaskResult> = {
@@ -14,13 +16,15 @@ export type CronTaskDefinition<T extends CronTaskResult = CronTaskResult> = {
   /**
    * 実行時刻の cron 式（5 フィールド・UTC。例: "* * * * *" = 毎分、"55 14 * * *" = 毎日 JST 23:55）。
    * vercel.json にはこの式がそのまま入る。fork が upstream のタスクの時刻を変える・外すときは同じフォルダの
-   * override.ts（CronTaskOverride）を使う（task.ts は編集しない）。
+   * task.override.ts（CronTaskOverride）を使う（task.ts は編集しない）。
    * Vercel Hobby では 1 日 1 回より細かい式を生成時に 1 日 1 回へ直す（src/lib/cron/README.md）。
    */
   schedule: string;
   /**
-   * 機能が有効か。false ならルートは本体を呼ばずに skipped を返す（vercel.json には常に載る）。
-   * config だけを見る同期関数にする（DB・外部 I/O に触れない = 無効な機能のコストをほぼゼロにするため）。
+   * 機能以外の追加の実行条件。false ならルートと `pnpm task` は本体を呼ばずに skipped を返す（vercel.json には載る）。
+   * 機能の入切は書かない: タスクの住所 `/api/cron/<name>` を規則の pathPatterns に載せれば、門番が閉じた機能のタスクを
+   * route・`pnpm task` で飛ばし、pnpm generate cron が vercel.json から外す（src/lib/cron/README.md）。
+   * config だけを見る同期関数にする（DB・外部 I/O に触れない = 無効なときのコストをほぼゼロにするため）。
    * 省略時は常に有効。
    */
   enabled?: () => boolean;
@@ -32,12 +36,19 @@ export type CronTaskDefinition<T extends CronTaskResult = CronTaskResult> = {
 };
 
 /**
- * fork によるタスクの上書き。src/app/api/cron/<name>/override.ts が `cronOverride` として export する。
- * override.ts は fork 所有で、upstream は作らない（upstream の task.ts を編集せずに済ませるため）。
+ * 上書きできる属性ごとの値の型（読み手 ./discover.ts の値の検査の型の側）。どの属性を書けるかは宣言 ./extensionPoints.ts の
+ * cronTasks の overrideOf が決める（宣言にあってここに無い鍵は CronTaskOverride の Pick で型エラーになる）
  */
-export type CronTaskOverride = {
+export type CronTaskOverrideValues = {
   /** task.ts の schedule の代わりに使う cron 式（5 フィールド・UTC） */
-  schedule?: string;
+  schedule: string;
   /** true なら定期実行しない（vercel.json に載らず、pnpm task --due でも動かない。pnpm task <name> の手動実行は可） */
-  disabled?: boolean;
+  disabled: boolean;
 };
+
+/**
+ * fork によるタスクの上書き。src/app/api/cron/<name>/task.override.ts が `cronOverride` として export する。
+ * task.override.ts は fork 所有で、upstream は作らない（upstream の task.ts を編集せずに済ませるため）。
+ * 書ける鍵は宣言 ./extensionPoints.ts の cronTasks の overrideOf から引く
+ */
+export type CronTaskOverride = Partial<Pick<CronTaskOverrideValues, (typeof extensionPoints.cronTasks.overrideOf)[number]>>;

@@ -15,6 +15,9 @@
 
 # testing
 /coverage
+# Playwright の結果(pnpm e2e)
+/test-results/
+/playwright-report/
 
 # next.js
 /.next/
@@ -28,10 +31,9 @@
 firebase-service-acount.json
 .firebaserc
 firebase-debug.log
-firestore.indexes.json
 apphosting.yaml
-firestore.rules
 # firebase.json と storage.rules は upstream が同梱する（Storage は全拒否のルール。src/lib/storage/README.md）
+# firestore.rules / firestore.indexes.json は fork が持ち、fork のリポでコミットする（upstream は雛形 firestore.rules.example だけを同梱する）
 
 # production
 /build
@@ -60,13 +62,19 @@ next-env.d.ts
 # playwright-mcp (ページスナップショットに秘密情報が混入する可能性があるためコミット禁止)
 .playwright-mcp/
 
+# エージェントの道具の手元の記録 (pnpm workflow dev-tab run の記録・起動スクリプト。チェックアウトごと)
+.agent/
+
 # Claude Code が生成する一時 worktree（リポジトリにコミットしない）
 .claude/worktrees/
 
 # Claude Code の個人用設定（マシンごと。許可モードは ~/.claude/settings.json で設定する）
 .claude/settings.local.json
 
-# /flux の作業メモ（止まるたびに書き直す手元の控え。.claude/skills/flux/SKILL.md「作業メモ」）
+# 個人の注意（人 × このリポ。CLAUDE.md DOCS personal。書き方は自由で検査しない）
+CLAUDE.local.md
+
+# /flux の作業メモ（止まるたびに書き直す手元の控え。.claude/skills/flux/SKILL.md「WORK MEMO」）
 .flux/
 
 # etc
@@ -75,3 +83,6 @@ TODO.md
 .next-lab
 .playwright-mcp/
 pglite-debug.log
+
+# git に入れない移行(緊急のデータ修正など下流に流さない物。pnpm task で走らせ、記録は task_runs と docs/journal。src/lib/task/README.md)
+src/features/**/scripts/migrations/*.local.ts

@@ -10,16 +10,17 @@ import { useToast } from "@/lib/toast";
 
 import TabbedModal from "@/components/Overlays/TabbedModal";
 import { Stack } from "@/components/Layout/Stack";
+import { Block } from "@/components/Layout/Block";
 import { Flex } from "@/components/Layout/Flex";
 import { Para } from "@/components/TextBlocks/Para";
-import { AppForm } from "@/components/Form/AppForm";
-import { ControlledField } from "@/components/Form";
-import { NumberInput, RadioGroupInput, TextInput } from "@/components/Form/Input/Controlled";
-import { Button } from "@/components/Form/Button/Button";
+import { AppForm } from "@/lib/formSuite";
+import { ControlledField } from "@/lib/formSuite";
+import { ControlledNumberInput, ControlledRadioGroupInput, ControlledTextInput } from "@/lib/formSuite";
+import { Button } from "@/components/Button/Button";
 import { err } from "@/lib/errors";
 import type { User } from "@/features/core/user/entities";
 import { WalletTypeOptions } from "@/features/core/wallet/constants/field";
-import { CURRENCY_CONFIG, type WalletType } from "@/config/app/currency.config";
+import { walletConfig, type WalletType } from "@/features/wallet/config";
 import { WalletHistoryChangeMethodOptions } from "@/features/core/walletHistory/constants/field";
 import { useAdjustWallet } from "@/features/core/wallet/hooks/useAdjustWallet";
 import { useWalletBalances } from "@/features/core/wallet/hooks/useWalletBalances";
@@ -121,7 +122,7 @@ export default function AdminWalletAdjustModal({ open, user, onClose, onSuccess 
       meta: createMeta(values),
     };
 
-    const currencyLabel = CURRENCY_CONFIG[values.walletType].label;
+    const currencyLabel = walletConfig.currency[values.walletType].label;
 
     try {
       await trigger({ userId: user.id, payload });
@@ -138,7 +139,7 @@ export default function AdminWalletAdjustModal({ open, user, onClose, onSuccess 
   const isProcessing = isSubmitting || isMutating;
 
   // 全通貨の残高を動的に取得・表示
-  const balanceDisplay = Object.entries(CURRENCY_CONFIG)
+  const balanceDisplay = Object.entries(walletConfig.currency)
     .map(([type, config]) => {
       const balance = walletBalances?.wallets.find((w) => w.type === type)?.balance ?? null;
       return `${config.label}: ${formatBalance(balance)}`;
@@ -146,14 +147,14 @@ export default function AdminWalletAdjustModal({ open, user, onClose, onSuccess 
     .join(" / ");
 
   const adjustTabContent = (
-    <Stack space={4} padding="md">
+    <Stack gap="md" padding={{ base: "sm", sm: "md" }}>
       <Stack
         className="rounded-md border border-border bg-card px-4 py-3"
-        space={2}
+        gap="xs"
       >
         <Flex direction="column" gap="xs">
-          <Flex justify="between" align="center" gap="lg" wrap="wrap">
-            <div>
+          <Flex justify="between" align="center" gap="xl" wrap="wrap">
+            <Block>
               <Para size="xs" tone="muted">
                 対象ユーザー
               </Para>
@@ -161,25 +162,25 @@ export default function AdminWalletAdjustModal({ open, user, onClose, onSuccess 
               <Para tone="muted" size="sm">
                 {user.email ?? adminFallback}
               </Para>
-            </div>
-            <div className="text-right">
+            </Block>
+            <Block className="text-right">
               <Para size="xs" tone="muted">
                 現在の残高
               </Para>
               <Para size="sm">
                 {balanceDisplay}
               </Para>
-            </div>
+            </Block>
           </Flex>
         </Flex>
       </Stack>
-      <AppForm methods={methods} onSubmit={submit} pending={isProcessing} fieldSpace={6}>
+      <AppForm methods={methods} onSubmit={submit} pending={isProcessing} fieldSpace="lg">
         <ControlledField
           control={control}
           name="walletType"
           label="ウォレット種別"
           renderInput={(field) => (
-            <RadioGroupInput
+            <ControlledRadioGroupInput
               field={field}
               options={WALLET_TYPE_OPTIONS}
               displayType="standard"
@@ -198,7 +199,7 @@ export default function AdminWalletAdjustModal({ open, user, onClose, onSuccess 
             size: "xs",
           }}
           renderInput={(field) => (
-            <RadioGroupInput
+            <ControlledRadioGroupInput
               field={field}
               options={CHANGE_METHOD_OPTIONS}
               displayType="standard"
@@ -213,7 +214,7 @@ export default function AdminWalletAdjustModal({ open, user, onClose, onSuccess 
           label="金額"
           description={{ text: amountDescription, tone: "muted", size: "xs" }}
           renderInput={(field) => (
-            <NumberInput
+            <ControlledNumberInput
               field={field}
               min={0}
               placeholder="例: 1000"
@@ -230,14 +231,14 @@ export default function AdminWalletAdjustModal({ open, user, onClose, onSuccess 
             size: "xs",
           }}
           renderInput={(field) => (
-            <TextInput
+            <ControlledTextInput
               field={field}
               placeholder="例: 不具合補填として付与"
             />
           )}
         />
         <MetaFieldsSection control={control} walletType={walletType} />
-        <Flex gap="sm" justify="end">
+        <Flex gap="md" justify="end">
           <Button type="button" variant="outline" onClick={handleRequestClose}>
             キャンセル
           </Button>

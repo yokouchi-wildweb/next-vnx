@@ -1,19 +1,20 @@
 // src/features/core/storageObject/generatedSchemaBinding.test.ts
-// 生成スキーマ（dc:generate の sample）と storage binding の組み合わせ（受入 T-GEN）。
+// 生成スキーマ（pnpm generate domain の sample）と storage binding の組み合わせ（受入 T-GEN）。
 // 編集フォームは全項目を送るので、未変更の旧 URL は「スキーマを通る → binding が前と同値として通す」で保持される。
 // 新しい値として書けるのはアップロード済みの ref だけ（旧 URL の差し替え・create は binding が 400）。
-// 実行: pnpm test:storage-object
+// 実行: pnpm test src/features/core/storageObject/generatedSchemaBinding.test.ts
 
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
 import type { SessionUser } from "@/features/core/auth/entities/session";
 import { SampleCreateSchema, SampleUpdateSchema } from "@/features/sample/entities/schema";
-import { runWithAuditContext, type AuditContext } from "@/lib/audit";
-import type { DbTransaction } from "@/lib/crud/drizzle/types";
+import { runWithAuditContext } from "@/lib/audit/server";
+import type { AuditContext } from "@/lib/audit";
+import type { DbTransaction } from "@/lib/crud/server";
 import { DomainError } from "@/lib/errors";
 import type { StoragePurposeMap } from "@/lib/storage";
-import { createFakeStoragePort, passThroughImageStrip, type FakeStoragePort } from "@/lib/storage/server/fake";
+import { createFakeStoragePort, passThroughImageStrip, type FakeStoragePort } from "@/lib/storage/server";
 
 import { storageBindingFor } from "./services/server/crudBinding";
 import { createMemoryLedger, type MemoryLedger } from "./services/server/ledger/memoryLedger";

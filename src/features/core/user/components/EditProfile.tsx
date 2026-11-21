@@ -3,17 +3,19 @@
 "use client";
 
 import { useCallback } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/lib/unsavedGuard";
+import { useToast } from "@/lib/toast";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { LoaderIcon } from "lucide-react";
 
-import { AppForm } from "@/components/Form/AppForm";
-import { ControlledField } from "@/components/Form";
-import { TextInput } from "@/components/Form/Input/Controlled";
-import { Button } from "@/components/Form/Button/Button";
+import { AppForm } from "@/lib/formSuite";
+import { ControlledField } from "@/lib/formSuite";
+import { ControlledTextInput } from "@/lib/formSuite";
+import { Button } from "@/components/Button/Button";
 import { Section } from "@/components/Layout/Section";
+import { Block } from "@/components/Layout/Block";
 import { Stack } from "@/components/Layout/Stack";
+import { Para } from "@/components/TextBlocks/Para";
 import { useUpdateMyProfile } from "@/features/core/user/hooks/useUpdateMyProfile";
 import type { User } from "@/features/core/user/entities";
 import { UserNameFormSchema } from "@/features/core/user/entities/userName";
@@ -59,20 +61,23 @@ type EditProfileProps = {
   profileData?: Record<string, unknown>;
   /** 見出し(タイトル + 戻るボタン)を出すか。モーダル内や独自の見出しがある画面では false(既定: true) */
   showHeader?: boolean;
-  /** 保存後の遷移先(既定: "/mypage/account") */
-  afterSaveHref?: string;
-  /** 見出しの戻るボタンの遷移先(既定: afterSaveHref) */
+  /** 保存後の遷移先(既定: "/mypage/account")。null = 遷移せずその場に留まり、保存完了のトーストを出す(他の設定と同居するページ用) */
+  afterSaveHref?: string | null;
+  /** 見出しの戻るボタンの遷移先(既定: afterSaveHref、null のときは "/mypage/account") */
   backHref?: string;
 };
+
+const DEFAULT_AFTER_SAVE_HREF = "/mypage/account";
 
 export function EditProfile({
   user,
   profileData,
   showHeader = true,
-  afterSaveHref = "/mypage/account",
-  backHref = afterSaveHref,
+  afterSaveHref = DEFAULT_AFTER_SAVE_HREF,
+  backHref = afterSaveHref ?? DEFAULT_AFTER_SAVE_HREF,
 }: EditProfileProps) {
   const router = useRouter();
+  const { showToast } = useToast();
   const { updateProfile, isLoading, error } = useUpdateMyProfile();
 
   const methods = useForm<FormValues>({
@@ -99,16 +104,20 @@ export function EditProfile({
         profileData: values.profileData,
       });
       if (result) {
-        router.push(afterSaveHref);
+        if (afterSaveHref === null) {
+          showToast("プロフィールを保存しました", "success");
+        } else {
+          router.push(afterSaveHref);
+        }
         router.refresh();
       }
     },
-    [updateProfile, router, afterSaveHref]
+    [updateProfile, router, afterSaveHref, showToast]
   );
 
   return (
     <Section>
-      <Stack space={4}>
+      <Stack gap="md">
         {showHeader && (
           <AccountPageHeader
             title="プロフィール編集"
@@ -116,13 +125,13 @@ export function EditProfile({
             backDisabled={loading}
           />
         )}
-        <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
-          <AppForm methods={methods} onSubmit={handleSubmit} pending={loading} fieldSpace={6}>
+        <Block className="rounded-xl border border-border bg-card p-5 shadow-sm">
+          <AppForm methods={methods} onSubmit={handleSubmit} pending={loading} fieldSpace="lg">
             <ControlledField
               control={control}
               name="name"
               label="ユーザー名"
-              renderInput={(field) => <TextInput field={field} />}
+              renderInput={(field) => <ControlledTextInput field={field} />}
             />
             <RoleProfileFields
               methods={methods}
@@ -131,18 +140,18 @@ export function EditProfile({
               tag="selfEdit"
             />
             {error && (
-              <p className="text-sm text-destructive-text">{error}</p>
+              <Para size="sm" tone="destructive" weight="inherit" align="inherit" className="my-0">{error}</Para>
             )}
             <Button
               type="submit"
-              disabled={loading}
+              loading={loading}
+              loadingLabel="保存中..."
               className="w-full"
             >
-              {loading && <LoaderIcon className="h-4 w-4 animate-spin" />}
-              {loading ? "保存中..." : "保存"}
+              保存
             </Button>
           </AppForm>
-        </div>
+        </Block>
       </Stack>
     </Section>
   );

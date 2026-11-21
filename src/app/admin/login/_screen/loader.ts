@@ -10,8 +10,8 @@ import "server-only";
 
 import { redirect } from "next/navigation";
 
-import { resolveReturnTo } from "@/lib/crud/utils/paths";
-import type { ScreenProps } from "@/lib/screens/types";
+import { sanitizeRedirectPath } from "@/lib/url";
+import type { ScreenProps } from "@/lib/screens";
 import { createLoader } from "@/app/guard";
 
 /** returnTo 未指定・不正時のログイン後の遷移先 */
@@ -34,7 +34,7 @@ export const loadAdminLoginScreen = createLoader({
     return [typeof returnTo === "string" ? returnTo : undefined];
   },
   load: async ({ allows }, rawReturnTo): Promise<AdminLoginScreenData> => {
-    const redirectTo = resolveReturnTo(rawReturnTo, DEFAULT_REDIRECT_PATH);
+    const redirectTo = sanitizeRedirectPath(rawReturnTo, DEFAULT_REDIRECT_PATH);
     if (allows({ roleCategories: ["admin"] })) {
       redirect(redirectTo);
     }

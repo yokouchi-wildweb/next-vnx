@@ -1,0 +1,13 @@
+{
+  "exports": {
+    ".": "./index.ts"
+  },
+  "libs": [
+    "appEnv",
+    "cn",
+    "defineConfig",
+    "frameDims",
+    "isClient",
+    "zLayer"
+  ]
+}

@@ -1,15 +1,13 @@
 // src/app/api/auth/x/login/route.ts
 
+import { isDevelopment } from "@/lib/appEnv";
 import { NextResponse } from "next/server";
 import { randomBytes } from "crypto";
 
 import { createApiRoute } from "@/wiring/apiRoute";
 import { sanitizeRedirectPath } from "@/lib/url";
 import { buildXAuthorizationUrl, X_SCOPES } from "@/lib/x";
-import {
-  X_OAUTH_STATE_COOKIE,
-  X_OAUTH_CODE_VERIFIER_COOKIE,
-} from "@/lib/x/constants";
+import { X_OAUTH_STATE_COOKIE, X_OAUTH_CODE_VERIFIER_COOKIE } from "@/lib/x";
 
 /**
  * X OAuth 2.0 PKCE フローを開始する。
@@ -69,7 +67,7 @@ export const GET = createApiRoute(
     // nonce 付き stateValue は CSRF 検証用
     const cookieOptions = {
       httpOnly: true,
-      secure: process.env.APP_ENV === "production",
+      secure: !isDevelopment(),
       sameSite: "lax" as const,
       path: "/",
       maxAge: 600, // 10分

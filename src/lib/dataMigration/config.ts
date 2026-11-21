@@ -1,35 +1,24 @@
 // src/lib/dataMigration/config.ts
+//
+// データ移行の設定(既定 + 上書き)。上書きは src/config/lib/dataMigration.config.ts(@lib-config/dataMigration)。
+// 置き方: src/lib/README.md「設定の届け方」。合成: @/lib/defineConfig
 
-import { APP_FEATURES } from "@/config/app/app-features.config";
+import { defineConfig, type OverrideOf } from "@/lib/defineConfig";
+import override from "@lib-config/dataMigration";
 
-/**
- * 内部処理のチャンクサイズ（固定値、変更不可）
- * 画像フィールドの数やメモリ使用量を考慮して設定
- */
-export const CHUNK_SIZE = 100;
-
-/**
- * データマイグレーションのデフォルト設定
- */
-export const DATA_MIGRATION_DEFAULTS = {
-  /** 最大レコード数制限 */
-  maxRecordLimit: 1000,
-} as const;
-
-export type DataMigrationConfig = {
-  chunkSize: number;
+export type DataMigrationSettings = {
+  /** 1 回の取り込み・書き出しの最大レコード数 */
   maxRecordLimit: number;
 };
 
-/**
- * データマイグレーション設定を取得
- * maxRecordLimit のみ app-features.config.ts で上書き可能
- * chunkSize は内部処理用の固定値
- */
-export function getDataMigrationConfig(): DataMigrationConfig {
-  const appConfig = APP_FEATURES.dataMigration;
-  return {
-    chunkSize: CHUNK_SIZE,
-    maxRecordLimit: appConfig?.maxRecordLimit ?? DATA_MIGRATION_DEFAULTS.maxRecordLimit,
-  };
-}
+const defaults: DataMigrationSettings = {
+  maxRecordLimit: 1000,
+};
+
+export const dataMigrationConfigDef = defineConfig(defaults, { label: "dataMigration" });
+
+/** 上書きのファイルの型(`export default { ... } satisfies DataMigrationOverride`) */
+export type DataMigrationOverride<E extends object = Record<never, never>> = OverrideOf<typeof dataMigrationConfigDef, E>;
+
+/** 合成済みの設定(読み込み時に 1 回作る) */
+export const dataMigrationConfig: DataMigrationSettings = dataMigrationConfigDef.compose(override);

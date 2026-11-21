@@ -3,12 +3,12 @@
 import { boolean, index, integer, jsonb, pgEnum, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { UserTable } from "@/features/core/user/entities/drizzle";
 import { WalletHistoryTable } from "@/features/core/walletHistory/entities/drizzle";
-import { CURRENCY_CONFIG, type WalletType } from "@/config/app/currency.config";
-import { PURCHASE_TYPE_KEYS, type PurchaseTypeKey } from "@/config/app/purchaseType.config";
+import { walletConfig, type WalletType } from "@/features/wallet/config";
+import { PURCHASE_TYPE_KEYS, type PurchaseTypeKey } from "@/features/purchaseRequest/config";
 
-// CURRENCY_CONFIG から動的に walletType の値を取得
-const walletTypes = Object.keys(CURRENCY_CONFIG) as [WalletType, ...WalletType[]];
-// PURCHASE_TYPE_CONFIG から動的に purchaseType の値を取得
+// walletConfig.currency から動的に walletType の値を取得
+const walletTypes = Object.keys(walletConfig.currency) as [WalletType, ...WalletType[]];
+// purchaseRequestConfig.type から動的に purchaseType の値を取得
 const purchaseTypes = PURCHASE_TYPE_KEYS as [PurchaseTypeKey, ...PurchaseTypeKey[]];
 
 export const PurchaseRequestWalletTypeEnum = pgEnum("purchaseRequest_wallet_type_enum", walletTypes);
@@ -50,7 +50,7 @@ export const PurchaseRequestTable = pgTable("purchase_requests", {
   // purchase_type ごとの固有情報（例: direct_sale_id, subscription_plan_id, seat_number 等）を格納する用途。
   // コアロジックはこのフィールドの中身を解釈しない（opaque）。
   // 外部キーや検索軸になるデータはサイドテーブルを作る方が推奨。
-  // 詳細は src/features/core/purchaseRequest/README.md「6.3 metadata」を参照。
+  // 詳細は src/features/core/purchaseRequest/README.md「metadata(JSONB)」を参照。
   metadata: jsonb("metadata"),
   completed_at: timestamp("completed_at", { withTimezone: true }),
   paid_at: timestamp("paid_at", { withTimezone: true }),

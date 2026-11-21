@@ -2,8 +2,11 @@
 
 import { useState } from "react";
 
+import { Block } from "@/components/Layout/Block";
 import { Stack } from "@/components/Layout/Stack";
-import { Para, Span } from "@/components/TextBlocks";
+import { Link } from "@/components/Navigation/Link";
+import { Para } from "@/components/TextBlocks/Para";
+import { Span } from "@/components/TextBlocks/Span";
 import { MediaUploader, type SelectedMediaMetadata } from "@/lib/mediaInputSuite";
 
 export const MediaUploadDemo = () => {
@@ -11,7 +14,7 @@ export const MediaUploadDemo = () => {
   const [url, setUrl] = useState<string | null>(null);
 
   return (
-    <Stack space={6} padding="xl" className="flex flex-col gap-4">
+    <Stack gap="lg" padding={{ base: "lg", sm: "2xl" }} className="flex flex-col gap-4">
       <MediaUploader
         onMetadataChange={(info) => setMetadata(info)}
         onUrlChange={(url) => {
@@ -20,18 +23,18 @@ export const MediaUploadDemo = () => {
         purpose="demo.media"
         helperText="アップロード先: uploads/demo"
       />
-      <div className="flex flex-col gap-2 text-sm">
+      <Stack gap="xs" className="text-sm">
         <Span tone="muted">状態: {url ? "アップロード済み" : "未選択"}</Span>
         {url ? (
           <Para tone="muted" size="sm">
             アップロード完了: {" "}
-            <a className="text-primary underline" href={url} target="_blank" rel="noreferrer">
+            <Link className="text-primary underline" href={url} target="_blank" rel="noreferrer">
               {url}
-            </a>
+            </Link>
           </Para>
         ) : null}
         <MetadataDisplay metadata={metadata} />
-      </div>
+      </Stack>
     </Stack>
   );
 };
@@ -40,7 +43,7 @@ const MetadataDisplay = ({ metadata }: { metadata: SelectedMediaMetadata }) => {
   if (metadata.image) {
     const image = metadata.image;
     return (
-      <div className="text-sm text-muted-foreground">
+      <Block className="text-sm text-muted-foreground">
         <Para tone="muted" size="sm">
           画像メタデータ
         </Para>
@@ -50,13 +53,13 @@ const MetadataDisplay = ({ metadata }: { metadata: SelectedMediaMetadata }) => {
           </li>
           <li>MIME: {image.mimeType ?? "不明"}</li>
         </ul>
-      </div>
+      </Block>
     );
   }
   if (metadata.video) {
     const video = metadata.video;
     return (
-      <div className="text-sm text-muted-foreground">
+      <Block className="text-sm text-muted-foreground">
         <Para tone="muted" size="sm">
           動画メタデータ
         </Para>
@@ -68,7 +71,7 @@ const MetadataDisplay = ({ metadata }: { metadata: SelectedMediaMetadata }) => {
           <li>MIME: {video.mimeType ?? "不明"}
           </li>
         </ul>
-      </div>
+      </Block>
     );
   }
   return (

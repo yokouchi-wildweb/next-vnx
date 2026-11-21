@@ -1,192 +1,212 @@
-# CLAUDE.md
-> **FORMAT_RULE** (this file and .claude/rules/): agent-optimized, English only (code comments and READMEs follow behavior.md). One decision per item; a line over ~400 chars → split into sub-bullets. key: value. ` | ` (spaced) separates items, `a|b` (unspaced) or "or" = alternatives. Short headings. No tables, history, precedent or dates
-> **ROLE**: CLAUDE.md = architecture contract shared by this base and every downstream project. NEVER edit it downstream (gap → /order <upstream>) | holds the rule + when to read the README; detail lives in the colocated README | MUST stay under 200 lines (Claude Code warns above it, adherence drops) → fold into existing lines or move detail to READMEs, never delete blank lines to fit
-> **CORE_RULES**: .claude/rules/core/*.md = path-scoped part of this contract (auto-loaded when a file matching its `paths:` is read) | same ownership as CLAUDE.md
-> - holds edit-time detail; design-time rules (needed before any file is opened) stay here | each moved section keeps its essentials + `→ .claude/rules/core/<name>.md` here | creating files in an area without reading a neighbor first → read its core rule file
-> - test: pnpm test:core-rules (paths match real files, pointers both ways, CLAUDE.md < 200 lines, every line ≤ 400 chars)
-> **PER_PROJECT** (downstream edits freely): .claude/rules/project.md = map / architecture delta / decision rules | .claude/rules/behavior.md = work rules | both always-loaded → standing rules only, no change logs / dates / incident stories (→ commit body / docs/journal/) | marker files (.claude/rules/shortcuts.md, term-aliases.md): upstream above the `fork entries below` marker, fork below it
+ai_native: always adopt the environment and architecture that make development by agents most efficient | premise: agents write this code, not hands, and they stand on a complete context and a full set of tools that this framework keeps complete → reading the whole codebase and rewriting large parts of it is fast, exact and cheap
+- tools over hand work: an agent never does by hand what a tool can do | the same thing has one way to do it and a tool (generator, check, skill) carries it out → run the tool | a repeated hand step with no tool yet → build the tool (keeping the tools complete is part of the work) | a place that does it another way is rewritten to match, not kept
+- written or checked over remembered: the next agent knows nothing of today's conversation → what must hold goes into the context (a rule, a card, a README) or a check
+domain_driven: the business domain is the unit of design: everything one business concept needs lives together in its domain, in the same shape as every other domain → a spec change stays in one place, and since the feature gate opens and closes domains as a whole, a capability is added, closed or removed as a whole
+- the owning domain over a shared place: code goes to the domain whose concept it is | only what belongs to no domain becomes a lib (a mechanism) or a shared component (UI) | a component used by one domain stays in that domain
+- passing in over reaching in: a lib never imports a domain (what it needs is passed in) | a domain reaches another domain only through its public hooks and services
+- each domain's own part over a central list: features, access and tables are declared per domain | a feature = the unit a project switches on or off, its rule lists the domains it opens
+  - a domain has no switch of its own: it is open while any open feature lists it, and when no open feature lists it, its pages, APIs, tables and scheduled jobs are closed together → a new mechanism has each domain hold its own part
+debt_free: every implementation decision aims at the form that is most rational and cleanest in the long run, and builds the closest state to it that can be reached now | present work is chosen over future debt
+- the root over the patch: no stopgap, workaround or special case that leaves the cause in place | nothing old is kept beside the new to save work (alias, half migration)
+- paying now over carrying debt: none of these counts against an option: the amount of code edits (rewriting every caller, renames, moves) | rewriting tests and docs | data migration (rebuilding columns or tables, moving existing rows) | a temporary burden on operations (maintenance time, one-time migration work)
+  - this is about choosing an option, not about who runs a step: running one stays with whoever the rules name
+use: every rule below follows from these three laws | a question no rule covers → decide by the laws | an open design or refactoring choice → take the option the laws favor | the laws disagree → the earlier law first (ai_native, then domain_driven, then debt_free)
+- a written rule wins over a law: a rule that seems to break a law is followed and never ignored, and you file /order (a request to the rule's owner, REPO_LINK) to fix it
+
+## THIS_FILE
+> **HEART**: CLAUDE.md and the core files (core/) are the heart of this framework: every session starts from them → change a rule only after careful thought, through the authoring ladder in core/design.md
+> - each rule item here (pointers aside) restates the same key of its source (a core file, or a card for an item rule) → change the source first, then the matching CLAUDE.md line in the same commit
+> - a design rule needed before any file is opened that no core file or card holds (the layers, placement, docs) has CLAUDE.md as its source
+> **WRITING**: writing or fixing CLAUDE.md, a rule file or a card → core/design.md (loads when such a file is opened): format, size lines, window, usual path
+> **ROLE**: CLAUDE.md = the entrance to the contract this base shares with every downstream repo = the essence of core/ (core/ + Tier1 item cards = the canon) | NEVER edit it downstream (gap → /order next-starter) | "fork" = any repo with a parent, middle tiers included
+> - words: Tier1 = the top repo (next-starter) | upstream = the direct parent (a rule that means only the top repo says Tier1) | window = an order to next-starter for a contract change, straight from any tier (core/design.md authoring)
+> **CORE**: core = what Tier1 ships and owns, one meaning everywhere = the paths of CORE_FILES core | a fork never edits it; it changes it only through CHANGE_TYPES or /order <direct parent> (with a temporary permit while it waits)
+> **PRIORITY**: a context line marked `(priority)` (with the lines indented under it) wins over an unmarked line it contradicts | both marked → the nearer file wins (CLAUDE.local.md, ~/.claude/CLAUDE.md, this repo, ancestors' sections, core) | neither → the wider wins | reading only: never changes checks, ownership, settings or permissions | → core/design.md priority
+
+## DOMAINS_AND_FEATURES (the second law at work: what exists, what opens, what closes)
+domain_unit: a domain = the unit of design = src/features/\<domain\>/ | a domain has no switch of its own | what a domain holds and how it is made → DOMAINS
+feature_gate (MANDATORY): a feature = the unit a project switches on or off = a rule src/featureGate/rules/\<name\>.ts listing the domains it opens (fork values src/config/featureGate/switches.config.ts) | a domain is open while any open feature lists it, listed by none = base | a closed feature → its own paths 404 | a domain no open feature lists → its tables, generic API and cron close
+- dependencies: a feature on a feature → dependsOn (nested URL → dependsOn parent) | code outside a gated domain that uses it → wrap with the gate (requires / gate / required)
+- new route / feature → its rule, 1 URL = 1 feature | read the gate only via gate / useGate | unused upstream page → close its feature | pnpm ops features list|set | ref: src/featureGate/README.md, detail → core/proxy.md
+district_map: what exists and what each district holds → src/lib/districtMap (list src/registry/district-map.jsonl, generated, never imported from src) | what closes → src/featureGate | the two are the domain-driven base (src_root_bases)
+
+## TOOLS (the context and a full set of tools hold up ai_native)
+use: a step a tool covers is never built by hand → run the tool | unsure which → scripts/README.md, the .claude/skills/ descriptions
+- build: pnpm forge (domains, roles, profiles end to end) | pnpm generate \<target\> (domain, role, registry, routes, cron, extensions, styles)
+- check: pnpm check [--gate=ship] | pnpm test [--changed] | pnpm typecheck | pnpm lint = the checks, run only inside /ship and /flux segments | reading, inspecting, trial runs that write nothing and generators are work → core/notices.md checks_in_ship
+- workflow: pnpm workflow \<area\> (ownership, rules, notices, worktree, devcheck, repo-json …) | ops: pnpm ops \<area\> (setup env, features, db inspect, firestore inspect) | task: pnpm task \<name\> (every ops task, no ad-hoc)
+- running_app: a check that needs the running app → /devcheck (an order's check sheet → /patrol) | what the agent may run = repo.json agent.* policy, never stated here, changed only by /repo-policy
+- skills: /ship (checks, notice, commit, push) | /flux (take a parent's changes) | /order /inbox /wen (orders) | /devcheck /patrol (the running app) | /allow /repo-policy (what the agent may run) | the rest → .claude/skills/
+
+## REPO_LINK (one loop links the repos: ship → take in → order → answer → resolves; detail → core/notices.md)
+loop: /ship (a notice when downstream must follow) → downstream takes it with /flux, segment by segment → what is missing → /order \<to\> → the receiver answers with /inbox (/wen checks yours) → the notice shipping it says resolves: and the permit and provisional rule end
+ship (MANDATORY): every commit + push = /ship (checks, notice, commit, push) | which kind and when → .claude/skills/ship/SKILL.md | a fix to a shipped change → delivery
+delivery: a new notice (forks must follow) | a shipped notice's body edited (description fix; forks that took it and must act → a new notice with fixes:) | a hotfix (below) | no index: the list is the git history | → core/notices.md delivery
+safe_point: the tag on a pushed commit where the full checks passed (/ship --safe) = the only periodic full check, never add another | a plain ship proposes --safe when due | prod deploys stop unless at a safe point (a fork: its take-in at the parent's) | → core/notices.md safe_point
+hotfix: a fix the human calls urgent (their words only, never your judgment) = /ship hotfix → forks take it before every other segment (hotfixApply skips and reports what their tree lacks) | → core/notices.md hotfix
+notice: an upstream change that needs downstream follow-up ships .notices/\<id\>.md in the same commit (MANDATORY, deleting / moving a file forks may extend too) | a key of CLAUDE.md, a core file or a card renamed, moved or removed → old → new in it | → core/notices.md notice
+checkpoint (MANDATORY on every notice): `checkpoint: <label>` = a segment boundary the author declares | `checkpoint: -` only when the fork cannot work without the next notice
+git_shape: main's first-parent is one line (unit-of-work merges may stay, never main merged into a work line; a segment's notice sits on that line) | → core/notices.md git_shape
+take_in: /flux (recommended, not required: segment checks, ownership check and notice steps together)
+relay: a mid tier's /flux judges per segment whether each applied upstream notice needs relaying | its unjudged-relay report ≠ 0 = flux not done | → core/notices.md relay
+orders: /order \<to\> files a one-off order into that repo's inbox | a parent's code (missing intake point, its lib, an upstream bug) → the direct parent + a temporary permit meanwhile
+- to: a contract change or gap (CLAUDE.md, a core file, a Tier1 card, the window) → next-starter, straight from any tier | a middle tier's own rule → that repo | inbox place and steps → core/notices.md orders
+- contract_gap: while waiting, a provisional rule in your own rules (outside core) ending with `(order: <id>)`
+resolves (MANDATORY when shipping an order a downstream repo filed): `resolves: <order id>` in the notice → the fork's temporary permit (expiry → core/ownership.md) and its `(order: <id>)` provisional rules end (/flux asks) | → core/notices.md resolves
+fork_bootstrap: /fork-init right after clone | spec: docs/setup/新規プロジェクトの立ち上げ_フォークからデプロイまで.md
+
+## RULES_FILES (.claude/rules/: what each place holds, who writes it, merge | core/\<name\>.md = .claude/rules/core/\<name\>.md, items/… = .claude/rules/items/…)
+core/: upstream architecture canon, one file per kind of file being written, path-scoped (loads when Read / Write / Edit touches a matching file, a new file only after its first Write) | only Tier1 writes (fork_ownership) | map and authoring ladder: core/design.md | writing .claude/skills/** → core/skills.md
+items/<lib|features|components>/<name>.md: item card (what / use / change / rules / read), paths = the item's folder (+ its config and receptacle places) | each repo writes plain-named cards for its own items, Tier1 cards never edited downstream | → core/design.md cards
+- reach: a card loads only where its item's folder (+ config, receptacles) is touched → read it before using the item elsewhere | a rule every user of a layer needs stays in core/ and here
+service/<business>.md: business overview of a tier that defines a business (domains, relations, flows, terms), always loaded | written by that tier, never edited below (check) | not src/business (= business identity values)
+lineage.md: rules a tier passes to its downstream, one section per tier, never edit an ancestor's section (→ /order <its owner>) | ref: lineage.md preamble
+shortcuts.md, term-aliases.md: upstream above the `fork entries below` marker, own below | other own rules: in .claude/rules/ outside core/, plain names, never restate core | Tier1's own rule files = core/, items/ and its self files
+self_files (CHANGE_TYPES 5): .claude/rules/project.md (overview + tier-only info), .claude/rules/behavior.md (work rules), repo.json (machine values, written only through its command, read only via forkIds.mjs) | → core/design.md self_files
+
+## CHANGE_TYPES (the only five ways to change what a parent owns: the owner declares, the repo below uses)
+types: 1 replace = switch \<name\>.ts → \<name\>.default, fork \<name\>.replace (a screen: a plain _components/\<X\>Screen.tsx, no mark; a frame: _layout/\<Layout\>.replace) | 2 overlay = \<target\>.override.ts, declared keys only | 3 add = plain name in a receptacle (extensionPoints.ts) | 4 placement = src/styles/, src/config/ | 5 self = same path, each repo writes its own version (self_files)
+- marks = .default / .replace / .override only, the owner's files are plain | upstream ships no \<target\>.override.ts (the config override of src/config/** is type 4, CORE_FILES config) | per path → pnpm workflow ownership who | detail → core/change.md
+- 5 self: your own version, or the parent's as is | a take-in that drops your lines → /flux asks | port the parent's diff by hand, only what fits | → core/change.md 5 self
+upstream_side: a repo makes its own thing changeable below only by declaring it: 1 a \<name\>.default beside a plain 1-line switch | 2 the keys an override may set (overrideOf / overrides) | 3 a receptacle in its extensionPoints.ts | 4 a placement for values (src/styles/core/\<name\>.css ↔ src/styles/\<name\>.css, owner config.ts ↔ src/config/) | adding a receptacle → core/receptacles.md
+- 5 self: nothing to declare, the list of self files is closed and only Tier1 extends it | a new repo.json key gets a reader default, a required one ships a notice + migration tool
+order: 1 a public means is enough → use it | 2 one of the five types at a declared point | 3 none → /order <direct parent> + temporary permit | never invent another way (fork-name marks, keep-own merge settings, edits outside intake points without a permit)
 
 ## STACK
-next: 16 (react 19, app router) | pkg: pnpm | db: drizzle (neon/postgresql), firestore | state: zustand, swr | forms: react-hook-form + zod | ui: tailwind 4, shadcn, radix | auth: firebase-auth + jwt | storage: gcs signed direct upload + server-side image metadata strip (sharp) (lib/storage) | http: axios (client), fetch (server)
-
-## CORE_FILES (ownership: who edits what)
-core (approval required): CLAUDE.md, .claude/rules/core/, src/features/core/, src/components/, src/proxy.ts, src/proxies/ (dot-named files = fork-owned, extensions/ = generated), scripts/domain-config/, src/styles/_base/**, src/styles/README.md, servers/room/src/core/, servers/room/src/index.ts, src/wiring/ (dot-named files = fork-owned)
-- routes and libs: src/app/**/{_screen,_layout}/** of upstream routes (dot-named files beside them = fork-owned) | src/lib/ libs in upstream sections of src/lib/CATALOG.md (fork-added libs = fork-owned)
-downstream_owned (upstream never edits after creation): root src/styles/*.css (entry global.css, palette / typography / overrides.css), src/config/ui/*.config.ts, page.tsx / frame layout.tsx of switched routes, _components/** and dot-named files of upstream routes, api/cron/*/override.ts, \<target\>.override.ts
-- extension points: owner's extensionPoints.ts declares a receptacle, items = \<name\>[.\<fork name\>].ts(x) there → pnpm extensions:generate → \<owner\>/extensions/ (generated, a duplicate item key throws) | src/registry = generated lists, not an extension point | ref: scripts/extensions/README.md, src/registry/README.md
-- 1-line switch \<name\>.ts(x) beside \<name\>.default.ts(x) (fork impl \<name\>.\<fork name\>.ts(x)) | upstream ships no override | check: extensions:check | ref: scripts/extensions/README.md
-- full list of the places a fork may write in upstream files (intake points) = src/lib/forkOwnership/intake.txt (kinds: edit / add / region / marker / append / generated / debt) | src/config/** = an intake point too (the fork may edit it; upstream edits it as well, rules: config below)
-config: src/config/ = values only (logic → domain utils or lib) | value changes OK | structure changes (add/remove keys, type change, rename) need approval
-fork_ownership (check: pnpm ownership:check, run by /flux after each segment commit and before its push | fails from the start | exit 2 = unverified, never a pass | ref: src/lib/forkOwnership/README.md):
-- base = merge-base with the direct parent | files the fork added = fork-owned | files in the base = parent-owned: write only inside intake points, never delete / move / rename them (a `_` prefix rename too) | adding a file inside an ancestor's lib, or under src/features/core/ outside a receptacle = violation
-- multi-tier: strict only for files in the Tier1 version (walked from the ledger's upstream:\<sha\> to the version without .notices/applied) | files a middle tier added may be edited / deleted / renamed below it | fork name = fork_id: in .claude/rules/project.md (every repo; ledger, permits, CATALOG heading use it)
-- unused upstream page → switch it off (app-features pages / feature-gate) | unused role → enabled:false | replacement allowed by FORK_EXTENSION → _components/ under a new name, 1-line switch in page.tsx
-- edit outside the intake: an intake point exists → move there | none (incl. upstream bug / perf / security fixes) → /order <direct parent> + temporary permit in .fork-ownership/\<fork name\>.permits.txt (≥1 order id; expires when all its orders ship as resolves: or the parent touches the file) | debt rows of intake.txt → permit with that row's order id
-fork_core_edit_compat (while a permit lets a fork edit a core path; upstream's own breaking change → notice is a separate rule, see core_ui):
-- stay backward compatible with upstream callers: props/args the fork adds = optional with an empty default | never delete core code the fork does not use | signature change = add a new name, keep the old
-- why: upstream `_screen/*` Screens stay in the fork's tsc scope even when its page.tsx points to `_components/` → an incompatible core edit fails tsc at the next merge | fix the fork's edit, never the upstream Screen | ref: src/lib/screens/README.md §7
-
-## FORK_EXTENSION
-principle: upstream provides the mechanisms | a fork may build any look and any feature | it does not copy behavior it does not change | new features and calling public services or Factories are not copying
-- 1. a public means is enough → use it | 2. the copy brings only looks and layout (visual state incl.) → copy OK at any line count
-- 3. unchanged behavior (form state, submit, effect logic, query, route, server logic) or a guard comes along, or no means → /order + temporary permit, upstream splits the part or adds a receptacle
-detail (guards, want → means, copy mark, receptacle limits) → .claude/rules/core/extensions.md
+next: 16 (react 19, app router) | pkg: pnpm | db: drizzle (neon/postgresql), firestore | state: zustand, swr | forms: react-hook-form + zod | ui: tailwind 4, radix | auth: firebase-auth + jwt | storage: gcs signed direct upload + image metadata strip (lib/storage) | http: axios (client), fetch (server)
+- next: its APIs, config and recommendations → node_modules/next/dist/docs/ (the installed version's docs), not memory | follow its deprecation notices
 
 ## CODE_PLACEMENT (3-tier)
-domain: src/features/, all including entities
-library: src/lib/\<name\>/, all except entities | owner per library in src/lib/CATALOG.md (one section per owner repo; format: src/lib/README.md; test: pnpm test:lib-catalog)
-- new lib (any tier): add its line to YOUR section only | fork lib proven generic → promote upstream, then drop own copy + line
-- lib owned by an ancestor repo: public entry only, never edit internals or delete the dir (unused = leave it), behavior change → /order <upstream> | a fork file added inside it fails pnpm ownership:check → put it in your own lib and re-export
+domain: src/features/, all including entities | district = lib / domain (core, business) / frame / proxies: own namespace, config.ts + one src/config override, receptacles | its reader → DOMAINS_AND_FEATURES district_map
+library: src/lib/\<name\>/, all except entities | owner per library in src/lib/CATALOG.md (one section per owner repo) | closed lib = read via its exports only | writing a lib → core/lib.md
+- new lib (any tier): its line in YOUR CATALOG section only | an ancestor's lib: public entry only, never edit or delete inside it (behavior change → /order <direct parent>, an own file → your own lib + re-export) | → core/lib.md library
 unit: src/components/, hooks/, utils/, small-scale (multi-file OK)
-decision: business domain? → features/ | multi-file feature? → lib/ (needs entities → domain) | unit: UI→components/, hook→hooks/, pure→utils/ | page-only: private part of a route's default Screen → app/\<route\>/_screen/ (route creator), fork page-only part or replacement Screen → app/\<route\>/_components/ (see SCREENS)
-reuse_check: before creating a utility/feature → confirm no equivalent exists (indexes: src/lib/CATALOG.md, src/features/core/README.md)
-deps: lib→lib OK | lib→features NG, values and types (lint import-boundaries/lib-no-features, all tiers; type = lib's own or a type param, value = injected, bound in src/wiring) | features→features (UI): use the target's hooks | features→features (server): direct OK, no cycles | ref: docs/!must-read/設計思想とアーキテクチャ.md
+decision: business domain? → features/ | multi-file feature? → lib/ (needs entities → domain) | unit: UI→components/, hook→hooks/, pure→utils/ | page-only → COMPONENTS placement, a replacement Screen → SCREENS route
+reuse_check: before creating a utility/feature → confirm no equivalent exists (indexes: src/lib/CATALOG.md, src/features/core/README.md) | before using an upstream item for the first time → Read its card (items/…) and its README | before creating a file in an area not read yet → Read a neighbor or its core file
+deps: lib→lib OK | lib→features NG, values and types (lint import-boundaries/lib-no-features, all tiers) | features→features (UI): use the target's hooks | features→features (server): through the target's public services (its services/server entry), no cycles | ref: docs/!must-read/設計思想とアーキテクチャ.md
+tool_deps (lint import-boundaries, all tiers error): src→scripts NG, tests too (src-no-scripts; shared → src/lib) | scripts/, features/**/scripts/, codemods, tasks, seed.ts → core/scripts.md
 
 ## ARCHITECTURE (8-layer)
 layers: 1.Page = app/**/page.tsx (1-line switch) → _screen/\<Name\>Screen.tsx (SSR entry) → _screen/loader.ts | 2.Component (features/*/components) | 3.Hook (features/*/hooks, client only) | 4.ClientService (services/client) | 5.APIRoute (app/api/**) | 6.ServerService (services/server, business logic + DB) | 7.Entity (features/*/entities) | 8.DB (PostgreSQL or Firestore)
-boundary: Hook → ClientService → HTTP → APIRoute → ServerService | Page/loader (SSR) → ServerService direct OK | Hook → ServerService NG | Hook/Component → APIRoute or axios/fetch directly NG | DB access only inside ServerService (never in API routes)
-http: client HTTP = axios inside ClientService only, always through normalizeHttpError | exceptions: streaming ClientService (SSE) may use fetch + ReadableStream; realtimeRoom useRoomState may use native WebSocket | server side: fetch OK
-lint: client-service-boundary/no-direct-import = UI importing services/client or a barrel's *Client → error in upstream UI, warn downstream → wrap in a hooks/ hook (useInfiniteScrollQuery / useDomainMutation / SWR) | legit exception = reasoned eslint-disable | test: pnpm test:client-service-boundary | ref: docs/!must-read/アプリ構築における構成層.md
-
-## PROHIBITED
-scope: cross-cutting bans only | area bans sit with their rule: ARCHITECTURE boundary/http, COMPONENTS wrappers/overlays/infinite_scroll, CRUD_SERVICE hooks/system_write, PROXY, SCREENS
-- re-implement what base CRUD already provides | manual m2m when belongsToMany is available
-- edit generated files (use wrappers; see DIRECTORY_STRUCTURE code_generation)
-- form schemas in entities/schema.ts (→ formEntities.ts next to the form)
-- direct asset paths (use utils/assets: assetPath, imgPath, videoPath, logoPath)
-- space-y/space-x classes (use Layout/Stack, `space` prop = Tailwind spacing scale)
-- unpaginated full-fetch of user-scale data (base.search without limit; the default limit 100 silently drops rows) → page/limit + infinite scroll | list() only for small fixed master data
-- businessConfig.url as runtime origin (it is the official business URL for mail/SEO) → getAppBaseUrl() from @/lib/url | never build an origin from Host / X-Forwarded-Host (host header injection)
-- lib/mail send() for admin→user messages → messagingService.send / bulkSend (@/features/messaging/services/server), which persists per-recipient audit + message_dispatches | lib/mail direct = system template mail only (password reset, verification, registration) | ref: src/features/core/messaging/README.md
-
-## UNCONFIGURED_BACKENDS (boots with DB / Firebase env empty)
-env: DATABASE_URL, MY_SERVICE_ACCOUNT_KEY, NEXT_PUBLIC_FIREBASE_* may all be empty right after env:init
-detect: isDatabaseConfigured (@/lib/drizzle) | isFirebaseClientConfigured (@/lib/firebase/client/app) | isFirebaseServerConfigured (@/lib/firebase/server/app) | these detect "not configured" only: configured-but-unreachable still throws (never hide outages)
-contract: access while unconfigured → DatabaseNotConfiguredError / FirebaseNotConfiguredError immediately (no connect wait) | always-mounted paths (proxy, root layout, settingService.getGlobalSetting, createCrudService construction) must not crash while unconfigured → new always-mounted code uses the same guard | ref: src/lib/firebase/README.md
-
-## BACKEND_DOCTRINE
-- new domains default dbEngine "Neon" | Firestore = realtime delivery channel only, chosen only when realtime UX is the essential requirement | no business data in Firestore, no logic in Firebase Functions (Firebase = auth / delivery | files = GCS via lib/storage, Firebase Storage rules = shipped deny-all)
-- crud Firestore adapter FROZEN (no additions) | limits: no `or`, single orderBy, no belongsToMany
-- auth↔users sync paths = core asset → verify both sides on any change
-- hot-path realtime (sustained ~1 write/sec+ shared state, 100s+ subscribers, single-TX threshold semantics) → realtimeRoom (SERVERS), not Firestore | ref: docs/!must-read/バックエンド構成ドクトリン.md
-
-## SERVERS (standalone programs outside Next/Vercel)
-placement: servers/\<name\>/ (own package.json, NOT in the pnpm workspace) | current: servers/room/ = realtime room authority (Cloudflare Durable Objects, opt-in default OFF, fail-closed)
-rules: servers→src imports = lib/realtimeRoom/protocol + features/*/room ONLY | src→servers forbidden | reducer / dispatch / protocol rules → .claude/rules/core/servers.md
-before touching servers/ or enabling room → MUST read servers/room/README.md + src/lib/realtimeRoom/README.md
-
-## PROXY (Next.js 16 proxy, NOT middleware.ts)
-entry: src/proxy.ts | skeleton src/proxies/index.ts (maintenance → demoMode → featureGate → redirect) + frame of items src/proxies/\<name\>[.\<fork ID\>].ts (pnpm extensions:generate, forks never edit index.ts) | user = ctx.user() only | x-pathname header | chain, items, gate rules → .claude/rules/core/proxy.md
-feature_gate (MANDATORY): rules = src/proxies/featureGateRules/\<name\>.ts, one per feature (enabled() false → pathPatterns 404, tables of its features folders skipped by pnpm db:push: never created, never dropped) | ref: src/proxies/README.md
-- new route of a gated domain → add it to its rule (tables follow the folder) | always-on entries (cron, cleanup, wiring) close themselves | test: FEATURE_GATE_CHECK=all pnpm test:feature-gate | push only via pnpm db:push
+boundary: Hook → ClientService → HTTP → APIRoute → ServerService | loader (SSR) → ServerService direct OK | Hook → ServerService NG | Hook/Component → APIRoute or axios/fetch directly NG | DB access only inside ServerService (never in API routes) | UI places (Screen, page.tsx, layout, _components, components, hooks) never value-import services/server or DB (core/screens.md)
+- no session APIs in src/app (lint page-authz)
+errors: ServerService throws DomainError → APIRoute JSON {message} + status → ClientService normalizeHttpError → Hook → UI err(error, fallback) | ref: docs/!must-read/エラーハンドリング方針.md, src/lib/errors/README.md
+client_layer: client HTTP code lives in src/lib/** or services/client/** (axios only there), hooks call it → core/client.md | ref: docs/!must-read/アプリ構築における構成層.md
 
 ## DIRECTORY_STRUCTURE
 features/\<domain\>/: components/{Admin*/, common/} | entities/{schema,form,model,drizzle}.ts | services/{client/, server/{drizzleBase, wrappers/, \<domain\>Service}} | hooks/ | constants/, types/, presenters.ts, domain.json
-shared_src: components (index: src/components/README.md), hooks, utils, stores, lib, config, registry, proxies | layout frame parts are not shared_src: they live beside their layout in src/app/\<route\>/_layout/
-code_generation: generated files (no edit) / registry / write-once / hand-owned lists → .claude/rules/core/code-generation.md | list: src/features/feature-map.txt | ref: scripts/domain-config/README.md
-- domain.json `generate` (default true) = forge / dc:generate rewrites the whole domain, hand logic lives in wrappers/ + write-once files and is re-applied on top | re-applying gets costly or a generated file must be hand-edited → `"generate": false` (the generator writes nothing for it)
-stores (zustand): app-wide → src/stores/ | domain-specific → features/\<domain\>/stores/ | one-frame-only → app/\<route\>/_layout/stores/ | structure: stores/\<name\>/{index.ts, internalStore.ts, useStore.ts} | state only (logic in services), internalStore accessed only from useStore.ts | rest → .claude/rules/core/stores.md
+shared_src: components (index: src/components/README.md), hooks, utils, lib, config, registry, proxies, featureGate | layout frame parts are not shared_src: they live beside their layout in src/app/\<route\>/_layout/
+src_root_bases: src/ directly holds only mechanisms that cut across the set of domains (featureGate, registry, wiring) | what follows them (maintenance, demoMode, cron tasks) never goes there | forks never add one (need → /order <direct parent>; fork mechanisms → lib, business → features)
+code_generation: domain.json `generate` (default true) = forge / pnpm generate domain rewrites the whole domain, hand logic in wrappers/ + write-once files | a generated file to hand-edit → `"generate": false` | → core/generated.md
+stores (zustand): app-wide mechanism → closed lib src/lib/\<name\>/ (state inside, read via its entry; no src/stores) | domain-specific → features/\<domain\>/stores/ | one-frame-only → app/\<route\>/_layout/stores/ | structure and rules → core/client.md
+naming: components: PascalCase or dir/index.tsx | hooks: useCamelCase.ts | services: camelCase.ts | entities: lowercase files, PascalCase types | routes: kebab-case or (group) | constants: UPPER_SNAKE_CASE | index.ts: re-export only | no same-name .ts + .tsx in one folder (tsc skips the .tsx, pnpm check rules)
+db_identifiers: PostgreSQL names ≤ 63 chars | drizzle's auto FK name may be truncated and collide → short names or a named FK | → core/db.md db_identifiers
 
-## DOMAINS
-core: src/features/core/ = domains shipped by Tier1 (upstream-owned: forks never add or edit there, only receptacle items + overrides) | business: all a fork or mid tier adds = src/features/\<domain\>/ | promotion to core = Tier1's call | hand-written vs generated is not part of the definition | index: src/features/core/README.md | imports omit core/ (@/features/\<coreDomain\>/* → features/core/)
-business: src/features/\<domain\>/ with domain.json → dc:generate, or hand-written with the same files (domainEntry.ts etc., scanned alike) | before creating or editing any domain.json → MUST read src/features/README.md
-commands: write domain.json / *.role.json / *.profile.json by hand (no interactive builders) → `pnpm forge` (checks → role + domain generation → routes:map → post-checks, prints the db:push step, ref: scripts/forge/README.md)
-- single steps: dc:generate \<Domain\> [--only \<categories\>] / dc:generate:all / dc:delete \<Domain\> --confirm \<snake_name\> | no prompts by default, `-i` = interactive (agents / CI / notices never use it, no [user-run]) | ref: scripts/domain-config/README.md
-schema_registry (MANDATORY): src/registry/schemaRegistry.ts = the only push entry (pnpm db:push) | generated whole by pnpm registry:generate from every pgTable under src/features (core and business) | new table → registry:generate + ship .notices with `[user-run] db:push` | unregistered = table never created, best-effort writes fail silently
-service_registry (MANDATORY): serviceRegistry = the one way to resolve a domain name ↔ service / table / id column (never add a per-feature map) | ref: src/lib/domain/README.md
-- src/registry/serviceRegistry.ts = generated (pnpm registry:generate, checked at build by registry:check) from each domain's services/server/domainEntry.ts { service, access, table, idColumn } (business: dc:generate writes it; core: hand-write it, lazy `service: () => import(...)`, access INTERNAL_ONLY when not for the generic API, table / idColumn = string literals, null only for Firestore)
-- server callers → src/wiring/domainRegistry.ts (table → domain: findDomainByTable, domain → table: getDomainTable, sync, no service load) | one table = one key | registry = a list that grows one line per domain, not a downstream extension point
-push_roundtrip (MANDATORY when adding/changing an index): user runs `pnpm db:push` → `pnpm db:push:check` must report zero statements (read-only dry run, the agent may run it) | ref: scripts/registry/README.md
-- a non-round-trip index = DROP+CREATE on every push = write lock on large tables → never `sql\`${col} DESC\`` (use .desc()), never mix plain columns and sql expressions in one index | push may lock tables → run at maintenance / low traffic
-setting (core): singleton id "global" + 1 jsonb | key = setting/fields/\<key\>[.\<fork name\>].ts (Zod + .default(), public, allowRoles, ui), section = setting/sections/\<name\>[.\<fork name\>].ts → pnpm extensions:generate | admin changes it while running = setting, fixed at deploy or structural = config, never both | ref: src/features/core/setting/README.md
+## DOMAINS (what a domain is and how it opens → DOMAINS_AND_FEATURES)
+core_domains: src/features/core/ = domains Tier1 ships (forks change them only through CHANGE_TYPES, fork_ownership) | business = all a fork or mid tier adds (src/features/\<domain\>/) | a domain Tier1 adds is core (business shape example: src/features/sample) | promotion to core = Tier1's call | hand-written vs generated is not part of the definition
+- index: src/features/core/README.md | imports omit core/ (@/features/\<coreDomain\>/* → features/core/)
+- more data on an upstream domain's records → a table in your own domain, or /order <direct parent> | never a DB column on an upstream domain's table (core/db.md upstream_tables)
+business: src/features/\<domain\>/ with domain.json → pnpm generate domain, or hand-written with the same files (domainEntry.ts etc., scanned alike) | before creating or editing any domain.json → MUST read src/features/README.md | writing domain.json / role / profile → core/domain-definition.md
+commands: write domain.json / *.role.json / *.profile.json by hand (no interactive builders) → `pnpm forge` (every generator and check in order, prints the db:push step) | steps and gates → core/domain-definition.md commands
+- single steps: pnpm generate domain -- \<Domain\> [--only \<categories\>] | --delete \<Domain\> --confirm \<snake_name\> | `-i` (interactive) never in agent work, CI or notices
+schema_registry (MANDATORY): src/registry/schemaRegistry.ts = the only push entry (pnpm db:push), generated whole by pnpm generate registry | new table → pnpm generate registry + a notice with `[user-run] db:push` | unregistered = never created, writes fail silently | → core/db.md
+service_registry (MANDATORY): serviceRegistry = the one way to resolve a domain name ↔ service / table / id column (never a per-feature map) | server callers → src/wiring/domainRegistry.ts, a lib takes the registry passed in | → core/api-routes.md lookup
+push_roundtrip (MANDATORY when adding/changing an index): after `pnpm db:push` (who runs it = repo.json agent.db_push), `pnpm db:push:check` must report zero statements (a read-only DB check, not a code check: the agent may run it)
+- never `sql\`${col} DESC\`` (use .desc()) or plain columns mixed with sql expressions in one index (DROP+CREATE on every push = write lock) | push may lock tables → maintenance / low traffic | → core/db.md
+setting (core): admin changes it while running = setting, fixed at deploy or structural = config | values that mean nothing apart are one key with parts | keys and sections → items/features/setting.md
+- each key has one home per repo: the admin + DB by default, or code when listed in the setting config's codeValues (→ items/features/setting.md code_values) | no other switch
+field_types: a fieldType's meaning = only the table src/lib/domain/fields/fieldTypes.mjs | never compare or list fieldType names outside it (lint field-type-guard) | → core/domain-definition.md field_types
+domain_config: client = \<domain\>/entities/display.ts domainDisplay, never domain.json (lint client-no-domain-json) | server: one domain = its domain.json + normalizeDomainJsonConfig, all domains = @/wiring/domainConfig | → core/components.md domain_config
 config_utils: src/lib/domain/ (extractFields, getRelationsOf and the other *Of functions take a domain copy; client index.ts, server server.ts)
-domain_config: client = \<domain\>/entities/display.ts domainDisplay (pnpm registry:generate, allowlisted keys only), never import domain.json (lint client-no-domain-json) | server, one domain = its own domain.json + normalizeDomainJsonConfig | server, all domains = @/wiring/domainConfig (domainConfigRegistry is server-only) | ref: src/lib/domain/README.md
-field_types: a fieldType's meaning (column, Zod, TS, form default, check group, datetime) = only the table src/lib/domain/fields/fieldTypes.mjs (fieldTypeSpec / helpers) | never compare or list fieldType names outside it (lint field-type-guard: error upstream, warn in forks; existing spots = folder allowlist in eslint.config.mjs, shrinks per stage) | ref: src/lib/domain/README.md
-inspect: pnpm db:query "SQL" | db:tables | db:describe \<table\> | db:count [table] | fs:* = Firestore equivalents (no args = usage) | claude:test = Anthropic API check | ref: scripts/README.md
+inspect: DB / Firestore investigation → pnpm ops db inspect | pnpm ops firestore inspect (usage: scripts/README.md)
+
+## BACKENDS (DB, Firebase, servers; detail → core/backends.md)
+unconfigured: DB / Firebase env may be empty after pnpm ops setup env → always-mounted paths (list → core/backends.md) and new ones never crash while unconfigured | configured-but-unreachable still throws (never hide outages) | → core/backends.md
+doctrine: new domains default dbEngine "Neon" | Firestore = realtime delivery only, when realtime UX is the essential requirement | no business data in Firestore, no logic in Firebase Functions | hot-path realtime (shared state ~1 write/sec+, 100s+ subscribers) → realtimeRoom | → core/backends.md doctrine
+servers: standalone programs outside Next/Vercel live in servers/\<name\>/ (own package.json, not in the pnpm workspace) | src→servers forbidden
+
+## CORE_FILES (ownership: who edits what)
+core (= CORE, approval required): CLAUDE.md, core/, src/features/core/ (core domains, core roles), src/styles/core/, src/components/, src/proxy.ts, src/proxies/, src/featureGate/, src/wiring/, upstream routes' _screen / _layout, libs in the Tier1 section of src/lib/CATALOG.md | files the fork added = fork-owned | per path → pnpm workflow ownership who
+- full list → core/ownership.md
+downstream_owned (upstream never edits after creation): root src/styles/*.css, page.tsx / frame layout.tsx of switched routes, _components/** and \<name\>.replace files of upstream routes, \<target\>.override.ts | exceptions → core/ownership.md
+intake: every place a fork may write in parent files = src/lib/forkOwnership/intake.txt (kinds: edit / add / region / marker / append / generated / debt / self) | src/config/** too (both sides edit it: config below)
+config: src/config/ = values, or a zero-arg function that only returns env (process.env.X joined with ?? / ||) (logic → domain utils or lib) | value changes OK | structure changes (add/remove keys, type change, rename) need approval
+fork_ownership (check: pnpm workflow ownership check, run by /flux after each segment commit | exit 2 = unverified, never a pass | ref: src/lib/forkOwnership/README.md):
+- base = merge-base with the direct parent | parent-owned (in the base): write only inside intake points, never delete / move / rename (a `_` prefix too) | a file added inside an upstream unit, or under src/features/core/, src/featureGate/ or core/ outside a receptacle = violation (units → core/ownership.md)
+- multi-tier: strict only for files in the Tier1 version (a middle tier's files may change below it, except an ancestor's .default and service/) → core/ownership.md fork_ownership
+- edit outside the intake: an intake point exists → move there | none (incl. upstream bug / perf / security fixes) → /order <direct parent> + temporary permit in .fork-ownership/\<repo_id\>.permits.txt (≥1 order id; expiry → core/ownership.md) | debt rows of intake.txt → permit with that row's order id
+fork_core_edit_compat (while a permit lets a fork edit a parent-owned file): stay compatible with upstream callers: added props/args optional with an empty default | never delete parent code the fork does not use, never change a name or an argument shape (→ /order <direct parent>) | why → core/ownership.md
+
+## FORK_EXTENSION (copying a parent's parts)
+principle: a fork may build any look and any feature | it does not copy behavior it does not change | new features and calling public services or Factories are not copying | a shared part lacks a behavior you need → /order <direct parent> (your own build meanwhile may carry an instead-of mark) | → core/extensions.md judge
+- the copy holds only looks and layout (visual state incl.) → copy OK at any line count | unchanged behavior or a guard comes along, or no means → /order <direct parent> + temporary permit | → core/extensions.md judge
+
+## PROHIBITED (cross-cutting bans; area bans sit with their rule)
+- edit generated files: a file with a generated mark at its head, or a JSON / JSONL listed as generated (intake.txt generated rows) → edit its source | → core/generated.md
+- unpaginated full-fetch of user-scale data (base.search without limit; the default limit 100 silently drops rows) → page/limit + infinite scroll | list() only for small fixed master data
+- business.url (@/business) as runtime origin (the official URL for mail / SEO) → getAppBaseUrl() from @/lib/url | never build an origin from Host / X-Forwarded-Host (host header injection)
+- messages to users never through lib/mail send() or a channel directly → messagingService.sendMessage / sendMessageToMany with a messages/\<name\>.ts definition | send() = the mail channel only (lint import-boundaries/mail-send-via-messaging) | ref: src/features/core/messaging/README.md
+- stage from NODE_ENV or a direct process.env.APP_ENV read → @/lib/appEnv (lint app-env/single-reader) | env files, production guard → core/scripts.md
+
+## PROXY (Next.js 16 proxy, NOT middleware.ts)
+entry: src/proxy.ts | skeleton src/proxies/index.ts + items src/proxies/\<name\>.ts | user = ctx.user() only | chain, items → core/proxy.md
+features: features, domains and the gate → DOMAINS_AND_FEATURES feature_gate
 
 ## API_ROUTES
-required: every route uses one of createDomainRoute / createApiRoute / createMeRoute / createDeviceRoute (each enforces authz structurally), imported from @/wiring/apiRoute (value import of @/lib/routeFactory only in src/wiring/**) | before writing a route → read src/lib/routeFactory/README.md
-generic: /api/[domain]/** = CRUD ops, access = the domain's domainEntry.ts { service, access } (TYPE-REQUIRED, not covered → fail-closed admin only; truncateAll / export / import open only when named) | access rules, presets, createApiRoute `access` / allowStatuses → .claude/rules/core/api-routes.md
-ownership_routes: user-owned ("self only") → createMeRoute (/api/me/**), scope by the passed `user.userId` server-side, never trust a client-supplied id | generic /api/[domain] cannot enforce ownership → keep it admin-only | shared kiosk / store device → pairedDevice (opt-in): createDeviceRoute / deviceGuard, scope from `device.scope` | ref: src/features/core/pairedDevice/README.md
-principal: the Factory resolves the DB-synced user once per request → handlers use ctx.user only | access = public | authenticated | {roles, roleCategories} (+ allowStatuses), no self-guarded route | routes never read the session / requireRole / token-only session / jwt cookie (lint, all tiers) | HTTP exports = Factory calls only (lint route-http-export)
+required: every API route is one Factory call, authz enforced structurally (the list → core/api-routes.md factories) | before writing a route → read src/lib/routeFactory/README.md | imports, generic access, presets → core/api-routes.md
+ownership_routes: user-owned ("self only") → createMeRoute (/api/me/**), scoped by ctx.user, never a client-supplied id | generic /api/[domain] stays admin-only | shared kiosk / store device → pairedDevice (createDeviceRoute, scope from `device.scope`)
+- → core/api-routes.md route_access
+principal: handlers use ctx.user only (the Factory resolves the DB-synced user once per request) | access = public | authenticated | {roles, roleCategories} (+ allowStatuses), no self-guarded route
 
 ## ROLES & PAGE_GUARD
-roles: added roles src/features/core/user/roles/*.role.json, core (admin, user, debugger; a fork cannot delete or disable them) coreRoles/ → pnpm forge (or role:generate \<id\> | --all) → src/features/core/user/extensions/roles.ts | category = admin or user | debugger role = user category, bypasses maintenance + opens /debug
-- list order = enum user_role order, keep it | fork changes values in \<json name\>.override.ts beside the JSON | ref: src/features/core/user/README.md
-page_guard: range policy = guard.ts beside the layout (root src/app/guard.ts from @/wiring/pageGuard, child = nearest parent's extend: AND, narrows only) | layout = `await guard()` one line | ranges: admin/(protected) + admin/insane (→ /admin/login) | (user)/(protected) (→ /login) | debug/ | ref: src/lib/pageGuard/README.md
-- every page loader = nearest guard.ts createLoader({ access, key?, load }) (access required, principal = ctx.user, no session APIs) | route map src/app/route-map.jsonl verifies the chain
-flow: proxy → range guard.ts → loader access | debug pages go under src/app/debug/, never re-implement guards | UI places (Screen, page, layout, _components, components, hooks) never import services/server or DB, no session APIs in src/app (lint page-authz) | details → .claude/rules/core/screens.md
-
-## CRUD_SERVICE (createCrudService)
-before adding or changing CRUD calls, search options or raw SQL → read src/lib/crud/README.md (hooks: src/lib/crud/hooks/README.md)
-essentials: list = small fixed master only, else search (see PROHIBITED) | custom mutation hooks = useDomainMutation, useSWRMutation PROHIBITED | systemUpdate never wired to HTTP | media (storage://) columns only via storage binding / storageObjectService.attach | hiddenColumns never returned over HTTP
-detail (operations, search options, extension order, raw_sql Date / requestMemo, hiddenColumns finders / getPublicColumns) → .claude/rules/core/crud-service.md
-
-## AUDIT
-usage: auto = createCrudService audit option | manual = auditLogger.record({..., tx}) | cron / CLI → runAsSystem | action name = \<domain\>.\<entity\>.\<verb_past\> (e.g. user.email.changed) | auditLog = compliance record, never reuse it for behavior aggregation | naming, context, user visibility, denylist → .claude/rules/core/audit.md
-
-## COUNTING (check BEFORE building any count / tracking feature)
-matrix: user × key (login only) → userCounter | content × action (anonymous OK) → interactionTracking | user × day "visited?" (DAU / active days / most active users) → analytics DAU (user_daily_activities), not a userCounter key | userCounter and interactionTracking both keep lifetime + daily counts (per-user daily = userCounter bumpDaily)
-userCounter is server-internal only (no client route) | interactionTracking public ingest is fail-closed via its targetRules extension point
-NOT_for: game telemetry, scroll / mousemove streams, tens of millions of events per day → separate pipeline, never retrofit these domains | ref: src/features/core/{userCounter,interactionTracking,analytics}/README.md
-
-## FEATURES
-scope: each line = a rule that applies even when you are not editing that feature | read its README before working in it
-- media_collection: several media per record → a mediaCollection field (dc:generate writes the owned child domain and wires it), never a new mediaUploaderMulti text[] column (existing multi columns keep working) | ref: src/features/README.md, src/lib/crud/README.md
-- users_table: no analytics columns on users → per-concern satellite tables (aggregation axes = typed columns, long tail = jsonb extras)
-- user_acquisition: signup attribution, opt-in default disabled | invite links run on their own pending_invite cookie gated by the referral flag, independent of acquisition | ref: src/features/core/userAcquisition/README.md, src/features/core/referral/README.md
-- user_name: every write path to users.name MUST use the shared schemas (user/entities/userName.ts) and withUserNameGuard, never redefine name rules inline | uniqueness = app-layer check, not a DB constraint | ref: src/features/core/user/README.md
-- user_status_history (MANDATORY): any code that writes users.status → recordStatusTransition (user/services/server/statusHistory.ts) | ref: src/features/core/user/README.md
-- coupon_entry_scope (MANDATORY): every code-accepting entry passes `scope` to isUsable / redeem / redeemWithEffect, same scope const for check and redeem | ref: src/features/core/coupon/README.md
-- coupon: self-redeem of attribution coupons is rejected in core, never re-check | reason messages only from coupon/constants/redeemReasonMessages.ts | recipients get CouponAttributionRewardForRecipient (never the redeemer) | admin coupon tabs via buildCouponAdminSectionTabs + its sectionTabs extension point, never hardcoded
-- fingerprint: opt-in default OFF, collection and challenge gated independently | signals are spoofable = reference evidence, never proof | user-facing DTOs never expose view counters or IP | ref: src/features/core/{deviceFingerprint,fingerprintChallenge}/README.md
-- storage_metadata (MANDATORY): image purposes default metadata "strip" (server re-encodes, removes GPS/EXIF/XMP/IPTC/ICC), "keep" only when the original is needed (explicit) | user.avatar is always strip | public docs (privacy policy) name strip purposes, never "all images" | ref: src/lib/storage/README.md「位置情報の約束」
-- ops_tasks: all via `pnpm task <name>`, no ad-hoc | cron_wiring (MANDATORY): 1 task = 1 folder src/app/api/cron/\<name\>/ (task.ts: UTC cron `schedule` + run → domain fn; 1-line route.ts; fork retime/off = override.ts), no list file | vercel.json crons = `pnpm cron:generate` output only (Vercel build fails on mismatch) | upstream add/remove/retime → notice | ref: src/lib/cron/README.md
-- budgeted_cron (MANDATORY): sweeps over unbounded-growth tables use runBudgetedBatches + createDeadline (@/lib/cron); read models refresh via createIncrementalRefresh | ref: src/lib/cron/README.md, src/features/core/incrementalRefresh/README.md
-- analytics_perf: before adding per-domain caches or snapshot tables → withAnalyticsCache (call invalidateAnalyticsCache after rewriting closed buckets) or analytics rollups | ref: src/features/core/analytics/README.md
-- ai_agent: generic runtime src/lib/ai/ (runAgent, SSE helpers, versioned AgentEvent contract: breaking change → bump AGENT_PROTOCOL_VERSION) | each agent owns its safety boundary | db agent is fail-closed without DATABASE_URL_READONLY (no fallback) | ref: src/lib/ai/README.md, src/lib/dbAgent/README.md
-
-## STYLE_OWNERSHIP (upstream = structure, downstream = values)
-ownership: see CORE_FILES | color source of truth = CSS | config, cn class groups → .claude/rules/core/style.md (loaded with any .tsx) | before changing tokens, variants, fonts or theme → read src/styles/README.md
-semantic_colors: success|info|warning|destructive → `bg-x` / `border-x` = fill | `text-x-foreground` = text on the fill | `text-x-text` = text on a plain background | NEVER `text-x` | scrim `bg-overlay/NN` | no raw white/black (background / foreground / card tokens) | lint style-tokens/no-raw-palette (exception = reasoned eslint-disable)
-
-## COMPONENTS
-placement: multi-domain → src/components/ | layout frame parts → app/\<route\>/_layout/ (README there; components/AppFrames/ = leftover shared parts, shelf decided later) | ref: src/components/README.md
-- single-domain section container → features/\<domain\>/components/\<Name\> | single-domain shared part → features/\<domain\>/components/common/ | default-Screen-only part → app/\<route\>/_screen/ | fork page-only → app/\<route\>/_components/
-core_ui: core domains ship UI as fine-grained parts (data / flow = hooks, display = props-only parts, 1 visual unit or 1 data shape each) composed into default containers under features/core/\<domain\>/components/ | every part is public: import only its entry (components/\<Name\> or common/\<Part\>), never a file inside (lint) | no private / public split | improve freely, breaking change → notice
-- forks never edit or add under src/features/core/** (receptacle items only; ownership:check) | fork changes UI: text / icons / colors → config | compose in the route Screen (_components/) from core parts + hooks, copy a container only as FORK_EXTENSION allows | missing value prop → /order | children OK, no named ReactNode / component prop for swapping
-essentials: raw HTML NG → components/ wrappers (div → Layout/*, button → Form/Button …) | lists = InfiniteScrollList + useInfiniteScrollQuery (never own sentinel / isLoading early return) | every background request shows loading (prefer Dialog / ConfirmPopover Promise handling, useAsyncAction) | ui_layers: page (h1, no hooks) → section container (calls hooks) → part
-overlays (never a raw _shadcn dialog or a self-built overlay; all under Overlays/, ref: src/components/Overlays/README.md):
-- modal: confirm → Dialog | generic → Modal | tabs → TabbedModal | media + rows → DetailModal | pick N from a large master → AsyncPickerModal
-- inline: confirm / prompt / actions / checklist / info → Popover/{Confirm,Prompt,Action,Checklist,Info}Popover | hover → Tooltip, Tooltip/HelpTip, HoverCard | image zoom → ImageViewer | loading → Loading/ScreenLoader | toast → @/lib/toast
-custom_inputs: own input part → register src/wiring/formInputs/inputs/\<name\>[.\<fork name\>].ts, then formInput: "\<name\>" in domain.json / profile / setting / FieldConfig (render only; builtin names = src/lib/domain/fields/formInputs.mjs) | one-screen insert = custom + beforeField | ref: src/wiring/formInputs/inputs/README.md
-detail (wrapper table, ui_layers, data_seam, forms, async_select, optimistic updates, kiosk) → .claude/rules/core/components.md (loaded with any .tsx)
+roles: core roles (admin, user, debugger) cannot be deleted or disabled by a fork | added roles = *.role.json → pnpm forge | a fork changes values only in \<json name\>.override.ts | an unused added role → enabled:false | ref: items/features/user.md
+page_guard: range policy = guard.ts beside the layout (child narrows only), layout = `await guard()` | ranges: admin/(protected) | (user)/(protected) | debug/ | every page loader = nearest guard.ts createLoader({ access, … }) | never re-implement guards | → core/screens.md range
 
 ## SCREENS (page layer that downstream replaces without editing core)
 before adding or replacing a page, frame layout, Screen or loader → read src/lib/screens/README.md
-route_groups: (user)/(protected) = login required | (user)/(public) = public pages | (user)/(auth) = login / signup flows | (user)/(legal) = legal pages | (marketing)/ = landing pages outside the user layout | admin/ | debug/ | ref: src/app/README.md
-route: page.tsx = 1-line switch → _screen/\<Name\>Screen.tsx (server, default Screen) + _screen/loader.ts | 1 route = 1 Screen | fork replaces (per FORK_EXTENSION) = copy to _components/\<X\>Screen.tsx, keep calling the upstream loader, point page.tsx at it, never edit upstream _screen/ | src/app/route-map.jsonl generated (pnpm routes:map; 1 JSON per page = the guard chain, every row verified)
-detail (Screen / loader / session rules, contracts, downstream / upstream rules, tests, admin_generated) → .claude/rules/core/screens.md
+route_groups (access comes from each range's guard.ts, never the folder name): (user)/(protected) = login | (user)/(public) | (user)/(auth) = login / signup | (user)/(legal) | (marketing)/ = landing outside the user layout | admin/ | debug/ | ref: src/app/README.md
+route: page.tsx = 1-line switch → _screen/\<Name\>Screen.tsx (server, default) + _screen/loader.ts | 1 route = 1 Screen | a fork replaces it by copying to _components/\<X\>Screen.tsx, keeps calling the upstream loader, points page.tsx at it, never edits _screen/ (CHANGE_TYPES, FORK_EXTENSION) | → core/screens.md
 
-## ERROR_HANDLING
-flow: ServerService throws DomainError → APIRoute JSON {message} + status → ClientService normalizeHttpError → Hook → UI err(error, fallback) | ref: docs/!must-read/エラーハンドリング方針.md, src/lib/errors/README.md
+## COMPONENTS
+placement: multi-domain → src/components/ | layout frame parts → app/\<route\>/_layout/ | one domain: section container → features/\<domain\>/components/\<Name\>, shared part → …/components/common/ | ref: src/components/README.md
+- page-only: a default Screen's own part (and a route the repo creates itself) → app/\<route\>/_screen/ | a fork's page-only part of an upstream route it replaces → app/\<route\>/_components/
+core_ui: core domains ship UI as fine-grained public parts (data / flow = hooks, display = props-only parts) composed into default containers | import only a part's entry, never a file inside (lint) | improve freely, breaking change → notice
+- fork changes UI: text / icons / colors → config | compose in the route Screen (_components/) from core parts + hooks, copy a container only as FORK_EXTENSION allows | missing value prop → /order <direct parent>
+essentials: structure and text → components/ wrappers (div → Layout/*, button → Button/Button …), raw tags only for decoration or effects with no wrapper | lists = InfiniteScrollList + useInfiniteScrollQuery (growing = cursor mode) | every background request shows loading | ui_layers: page (h1, no hooks) → section container (hooks) → part
+- → core/components.md wrappers, async_feedback, ui_layers
+admin_bulk_actions: admin list bulk actions = receptacle items \<domain\>/adminBulkActions/\<name\>.tsx, never hand-written bulkActions in a Table → items/lib/tableSuite.md
+existing_parts: before building a loading, table, selection, paging, overlay or tabs part → Read core/components.md existing_parts | your own build stays allowed (instead-of mark optional)
+overlays: src/components/Overlays/ (which one → core/components.md existing_parts, overlay) | never a raw Primitives/Dialog
+custom_inputs: own input part → register src/wiring/formInputs/inputs/\<name\>.ts, then formInput: "\<name\>" | ref: src/wiring/formInputs/inputs/README.md
+style: color source of truth = CSS | before changing tokens, variants, fonts or theme → read src/styles/README.md | semantic colors, config, class groups → core/style.md | spacing (no space-y / space-x → Layout/Stack gap) → core/components.md wrappers
 
-## NAMING
-components: PascalCase or dir/index.tsx | hooks: useCamelCase.ts | services: camelCase.ts | entities: lowercase files, PascalCase types | routes: kebab-case or (group) | constants: UPPER_SNAKE_CASE | index.ts: re-export only
-db_identifiers: PostgreSQL names ≤ 63 chars | drizzle auto FK name `{table}_{column}_{reftable}_{refcolumn}_fk` gets truncated and can collide → keep table/column names short, or name the FK: `foreignKey({ name: "shortname_fk", columns: [...], foreignColumns: [...] })`
+## CRUD_SERVICE (createCrudService)
+before adding or changing CRUD calls, search options or raw SQL → read src/lib/crud/README.md | never re-implement base CRUD | service-side rules (extensions, raw SQL, media columns, system writes) → core/services.md | hook-side rules → core/client.md
+audit: auto = createCrudService audit option | manual = auditLogger.record({..., tx}) | context = set by the entry (routeFactory, the task runner, the cron route), no entry → runAsSystem | → core/audit.md
 
-## DOWNSTREAM_NOTICES
-notice: an upstream change that needs downstream follow-up ships .notices/\<id\>.md in the same commit (MANDATORY also for deleting / moving a file forks may extend: moved: or the deletion in notes:) | ledger: .notices/applied/\<fork name\>.md, each line records upstream:\<sha\> | ref: .notices/README.md
-- resolves (MANDATORY when shipping an order a downstream repo filed): `resolves: <order id>` in the notice (info notice if nothing else needs one) | forks' temporary permits on that order expire with it
-ship (MANDATORY): every commit + push of this repo goes through /ship (checks, judges whether a notice is needed, writes it, pnpm test:notices, commits, pushes) | /flux = its receiving pair | a fix to something shipped earlier → `fixes: <notice id | commit:sha>` in the fix's notice, never edit the earlier notice (/flux warns forks before the broken point)
-checkpoint (MANDATORY on every notice): `checkpoint: <label>` = default (one notice = one point where the fork is consistent) | `checkpoint: -` only when the fork cannot work without the next notice (reason in notes:)
-relay: a mid tier's /flux judges per segment by git diff whether each applied upstream notice needs relaying (ledger `relay:none` or a drafted relay notice with covers: ids) | `/flux relay` = only for legacy unjudged ids | ref: .notices/README.md
-fork_bootstrap: /fork-init right after clone | spec: docs/setup/新規プロジェクトの立ち上げ_フォークからデプロイまで.md
+## COUNTING (check BEFORE building any count / tracking feature)
+matrix: user × key (login only) → userCounter | content × action (anonymous OK) → interactionTracking | user × day "visited?" (DAU / active days / most active users) → analytics DAU (user_daily_activities), not a userCounter key | userCounter and interactionTracking both keep lifetime + daily counts
+NOT_for: game telemetry, scroll / mousemove streams, tens of millions of events per day → separate pipeline, never retrofit these domains | auditLog = compliance record, never reuse it for behavior aggregation | ref: items/features/{userCounter,interactionTracking,analytics}.md
+
+## FEATURES
+scope: rules that apply even outside that feature | detail in its card and README
+- users_table: no analytics columns on users → per-concern satellite tables
+- user_acquisition: signup attribution, opt-in default disabled | the invite link cookie (pending_invite) is gated by referral alone | → items/features/{userAcquisition,referral}.md
+- user_name: every write path to users.name MUST use the shared schemas and withUserNameGuard → items/features/user.md
+- user_status_history (MANDATORY): any code that writes users.status → recordStatusTransition → items/features/user.md
+- coupon_entry_scope (MANDATORY): every code-accepting entry passes one `scope` const to isUsable and redeem / redeemWithEffect → items/features/coupon.md
+- fingerprint: opt-in default OFF, signals are reference evidence, never proof → items/features/{deviceFingerprint,fingerprintChallenge}.md
+- storage_metadata (MANDATORY): image purposes default metadata "strip", "keep" only when the original is needed | public docs name strip purposes, never "all images" → items/lib/storage.md
+- ops_tasks: all via `pnpm task <name>`, no ad-hoc | tasks → core/scripts.md
+- cron_wiring (MANDATORY): 1 task = 1 folder src/app/api/cron/\<name\>/ (task.ts + 1-line route.ts, a fork retimes or turns it off with task.override.ts), no list file | vercel.json crons = `pnpm generate cron` output only | upstream add / remove / retime → notice | → items/lib/cron.md
+- budgeted_cron (MANDATORY): sweeps over unbounded-growth tables use runBudgetedBatches + createDeadline (@/lib/cron); read models refresh via createIncrementalRefresh → items/lib/cron.md
+- analytics_perf: before adding per-domain caches or snapshot tables → withAnalyticsCache or analytics rollups → items/features/analytics.md
+- ai_agent: generic runtime src/lib/ai/, each agent owns its safety boundary → items/lib/{ai,dbAgent}.md
 
 ## DOCS
-policy: colocation-first, primary docs = README.md next to the code | docs/ has exactly 3 folders: !must-read/ (principles), setup/ (external service setup), journal/ (dated records) | topic docs → colocated README
+policy: colocation-first, primary docs = README.md next to the code | docs/ has exactly 3 folders: !must-read/ (principles), setup/ (external service setup), journal/ (dated records) | README format → core/readme-format.md
 stale_README: full rewrite over partial patch when a README contradicts the code
-claude_md_additions: CLAUDE.md is loaded every session → a feature adds its existence + MANDATORY rules + when to read its README (`before X → read <README>`) | one decision per item | API, options, mechanism, caveats → colocated README | prefer a line in an existing section | edit-time detail of a section that has a core rule file → that file
-dated_records (incident narrative / verification log / decision history / "記録して"): docs/journal/\<YYYY-MM-DD\>--\<owner\>--\<slug\>.md (owner rule: docs/journal/README.md) | never .claude/rules/ or CLAUDE.md | a distilled fork-specific rule (1 line) may go to project.md
-memory: auto-memory = per-directory, personal, unreviewed → handoff of in-progress work ONLY (state / next step / pointer to drafts / end condition checkable by a file, commit or user decision / absolute dates, delete when done), write it freely | never durable rules / knowledge / environment facts
-durable_info: write it to its repo home at that moment with approval (behavior.md / project.md / colocated README / docs/journal; upstream-owned paths in a fork → /order <upstream>) or drop it | corrections are not saved to memory: behavior changes normally come as explicit user instructions to edit behavior.md; offer to record one only when it clearly deserves a rule
+dated_records (incident narrative / verification log / decision history / "記録して"): docs/journal/\<YYYY-MM-DD\>--\<owner\>--\<slug\>.md (owner rule: docs/journal/README.md) | never .claude/rules/ or CLAUDE.md
+personal: your own notes = ~/.claude/CLAUDE.md (you × every repo) | \<repo\>/CLAUDE.local.md (you × this repo, gitignored, copied into worktrees) | free form, never checked | no personal file under .claude/ or ~/.claude/rules
+memory: auto-memory = personal, unreviewed → handoff of in-progress work ONLY (state / next step / a checkable end condition / absolute dates, delete when done) | never durable rules / knowledge / environment facts | tidied by /meditate (its fixed block at the head of MEMORY.md)
+durable_info: write it to its repo home at that moment with approval (behavior.md / project.md / colocated README / docs/journal; parent-owned paths in a fork → /order <direct parent>) or drop it | a correction is never saved to memory: everyone's work rule → behavior.md (offer it only when it clearly deserves a rule), yours only → a personal place

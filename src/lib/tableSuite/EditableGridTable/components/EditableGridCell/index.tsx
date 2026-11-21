@@ -1,9 +1,14 @@
 "use client";
 
+import { isDevelopment } from "@/lib/appEnv";
 import React from "react";
-import { normalizeOptionValues, type OptionPrimitive } from "@/components/Form/utils";
+import { normalizeOptionValues, type OptionPrimitive } from "@/components/Input/options";
 import { ChevronDownIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { Block } from "@/components/Layout/Block";
+import { Flex } from "@/components/Layout/Flex";
+import { Button } from "@/components/Button/Button";
+import { InBlock } from "@/components/Layout/InBlock";
 
 import { TableCell, CellClickOverlay, getCellClickOverlayClassName } from "../../../shared";
 import {
@@ -35,6 +40,7 @@ type EditableGridCellProps<T> = {
   cellPaddingY: PaddingSize;
   highlightReadonly?: boolean;
   onValidChange?: (value: unknown) => void;
+  onDraftChange?: (drafting: boolean) => void;
 };
 
 export function EditableGridCell<T>({
@@ -46,6 +52,7 @@ export function EditableGridCell<T>({
   cellPaddingY,
   highlightReadonly = true,
   onValidChange,
+  onDraftChange,
 }: EditableGridCellProps<T>) {
   // カスタムフックでステート管理
   const { state, handlers, refs, flags, cellKey } = useEditableCell({
@@ -53,12 +60,13 @@ export function EditableGridCell<T>({
     rowKey,
     column,
     onValidChange,
+    onDraftChange,
   });
   const { inputRef, cellRef } = refs;
 
   // 開発時警告: readonly 以外で cellAction を指定した場合
   React.useEffect(() => {
-    if (process.env.NODE_ENV !== "production" && column.cellAction && !flags.isReadOnly) {
+    if (isDevelopment() && column.cellAction && !flags.isReadOnly) {
       console.warn(
         `EditableGridCell: cellAction は editorType: "readonly" の場合のみ有効です。field: "${column.field}" では無視されます。`,
       );
@@ -191,7 +199,7 @@ export function EditableGridCell<T>({
       ref={cellRef}
     >
       {/* アクティブ/編集中の枠線 */}
-      <div
+      <Block
         data-cell-border
         className={cn(
           "pointer-events-none absolute inset-0 z-10 rounded border-2 border-transparent",
@@ -201,10 +209,11 @@ export function EditableGridCell<T>({
       />
 
       {/* コンテンツ */}
-      <div
+      <Flex
         data-cell-content
+        align="center"
         className={cn(
-          "group flex items-center",
+          "group",
           !flags.isReadOnly && "absolute inset-0",
           flexAlignClass,
           !flexAlignClass && flags.isSwitchEditor && "justify-center",
@@ -240,11 +249,11 @@ export function EditableGridCell<T>({
 
         {/* セレクトインジケーター */}
         {shouldShowSelectIndicator ? (
-          <div data-select-indicator className="pointer-events-none absolute inset-y-0 right-2 flex items-center text-primary">
+          <Flex data-select-indicator align="center" className="pointer-events-none absolute inset-y-0 right-2 text-primary">
             <ChevronDownIcon className="size-4" aria-hidden />
-          </div>
+          </Flex>
         ) : null}
-      </div>
+      </Flex>
 
       {/* セルアクションオーバーレイ（readonly のみ） */}
       {flags.isReadOnly &&
@@ -259,17 +268,21 @@ export function EditableGridCell<T>({
           if (column.cellAction!.popover) {
             const fullWidth = column.cellAction!.fullWidth ?? false;
             const triggerButton = (
-              <button
+              <Button
                 type="button"
-                data-slot="cell-click-overlay"
-                onClick={(e) => e.stopPropagation()}
+                variant="none"
+                size="none"
+                iconSizing="none"
+                slot="cell-click-overlay"
+                propagateClick
+                onClick={(e: React.MouseEvent<HTMLButtonElement>) => e.stopPropagation()}
                 className={getCellClickOverlayClassName(fullWidth)}
                 aria-label="詳細を表示"
               >
-                <span data-slot="cell-click-indicator" className="pointer-events-none">
+                <InBlock data-slot="cell-click-indicator" className="pointer-events-none">
                   {indicator}
-                </span>
-              </button>
+                </InBlock>
+              </Button>
             );
 
             return column.cellAction!.popover(row, triggerButton);

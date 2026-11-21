@@ -5,6 +5,10 @@
 import React from "react";
 
 import { cn } from "@/lib/cn";
+import { Block } from "@/components/Layout/Block";
+import { Button } from "@/components/Button/Button";
+import { InBlock } from "@/components/Layout/InBlock";
+import { Span } from "@/components/TextBlocks/Span";
 
 import {
   Table,
@@ -21,6 +25,7 @@ import {
   ReorderableRow,
   DragHandleHead,
   useTableReorder,
+  InfiniteTableFooter,
 } from "../shared";
 import type { DataTableProps } from "../DataTable";
 import {
@@ -33,9 +38,11 @@ import {
 import { BulkActionBar, type BulkActionSelection, type BulkActionBarSpacing, type BulkActionBarPosition } from "./components/BulkActionBar";
 import { SelectionCell } from "./components/SelectionCell";
 import { SelectionHeaderCell } from "./components/SelectionHeaderCell";
-import { useRecordSelectionState } from "./hooks/useRecordSelectionState";
+import { useRecordSelection } from "./hooks/useRecordSelection";
+import { useSelectionMode, type SelectionMode } from "./hooks/useSelectionMode";
 
 export type { BulkActionSelection, BulkActionBarSpacing, BulkActionBarPosition } from "./components/BulkActionBar";
+export type { SelectionMode } from "./hooks/useSelectionMode";
 
 type SelectionBehavior = "row" | "checkbox";
 
@@ -47,6 +54,10 @@ export type RecordSelectionTableProps<T> = DataTableProps<T> & {
   onSelectionChange?: (keys: React.Key[], rows: T[]) => void;
   selectionBehavior?: SelectionBehavior;
   selectColumnLabel?: string;
+  /** 選べる行か(false の行はチェックが押せず、全部の選択にも入らない)。未指定 = 全部選べる */
+  canSelectRow?: (item: T, index: number) => boolean;
+  /** shift を押した行 / チェックのクリックで、前に切り替えた行から今の行までを同じ値にする @default false */
+  rangeSelect?: boolean;
   /**
    * 一括操作バーのアクション部分をレンダリングする関数。
    * 指定すると、1件以上選択時に一括操作バーが表示される。
@@ -57,8 +68,12 @@ export type RecordSelectionTableProps<T> = DataTableProps<T> & {
   bulkActionsSpacing?: BulkActionBarSpacing;
   /** 一括操作バーの表示位置 @default "top" */
   bulkActionsPosition?: BulkActionBarPosition;
-  /** 一括操作バーを常に表示するかどうか @default false */
-  bulkActionsAlwaysVisible?: boolean;
+  /**
+   * 選択の出し方(D97 D98): onSelect = チェックはいつも、一括操作バーは選んだ時だけ / always = チェックもバーもいつも /
+   * toggle = バーはいつも出し、その中の「選択モード」が入の間だけチェックと操作(切で選択を空に)。selectionBehavior とは別の軸
+   * @default "onSelect"
+   */
+  selectionMode?: SelectionMode;
   /** 0件選択時のメッセージ @default "行を選択して一括処理を実行" */
   bulkActionsEmptyMessage?: string;
   /**
@@ -88,12 +103,15 @@ export default function RecordSelectionTable<T>({
   onSelectionChange,
   selectionBehavior = "row",
   selectColumnLabel = "選択",
+  canSelectRow,
+  rangeSelect,
   bottomSentinelRef,
+  infiniteFooter,
   scrollContainerRef,
   bulkActions,
   bulkActionsSpacing,
   bulkActionsPosition = "top",
-  bulkActionsAlwaysVisible,
+  selectionMode = "onSelect",
   bulkActionsEmptyMessage,
   bulkActionsSticky,
   rowHeight = "md",
@@ -104,6 +122,7 @@ export default function RecordSelectionTable<T>({
   sort,
   onSortChange,
   reorderable,
+  guardUnsaved = true,
 }: RecordSelectionTableProps<T>) {
   const resolvedFallback = emptyValueFallback ?? "(未設定)";
   const renderCellContent = (content: React.ReactNode) => {
@@ -111,7 +130,7 @@ export default function RecordSelectionTable<T>({
       return content;
     }
     return (
-      <span className="text-muted-foreground text-xs font-medium">{resolvedFallback}</span>
+      <Span inline tone="muted" className="text-xs font-medium">{resolvedFallback}</Span>
     );
   };
 
@@ -122,20 +141,26 @@ export default function RecordSelectionTable<T>({
     isPartialSelection,
     updateKeySelection,
     updateAllSelection,
-  } = useRecordSelectionState({
+    isSelectable,
+    bulkSelection: bulkActionSelection,
+  } = useRecordSelection({
     items,
     getKey,
     selectedKeys,
     defaultSelectedKeys,
     onSelectionChange,
+    canSelect: canSelectRow,
+    rangeSelect,
   });
 
-  const shouldHandleRowSelection = selectionBehavior === "row";
+  const clearSelection = React.useCallback(() => updateAllSelection(false), [updateAllSelection]);
+  const { selectionOn, setSelectionOn } = useSelectionMode(selectionMode, clearSelection);
+  const shouldHandleRowSelection = selectionBehavior === "row" && selectionOn;
   const isCheckboxSelection = selectionBehavior === "checkbox";
 
-  const handleRowClick = (item: T, key: React.Key) => {
+  const handleRowClick = (item: T, key: React.Key, event?: React.MouseEvent) => {
     if (shouldHandleRowSelection) {
-      updateKeySelection(key);
+      updateKeySelection(key, undefined, { shiftKey: event?.shiftKey });
     }
     onRowClick?.(item);
   };
@@ -150,25 +175,10 @@ export default function RecordSelectionTable<T>({
     [fullWidthRows, items.length],
   );
 
-  const reorder = useTableReorder({ items, getKey, reorderable, sort });
+  const reorder = useTableReorder({ items, getKey, reorderable, sort, guardUnsaved });
   // 選択列（+ ハンドル列）を含めた全カラムを結合して描画する
+  // 選択の列は off でも幅 0 で置いている(出入りを動かすため)ので、いつも 1 列と数える
   const fullWidthColSpan = columns.length + 1 + (reorder.enabled ? 1 : 0);
-
-  // 一括操作バー用のselectionオブジェクトを作成
-  const bulkActionSelection = React.useMemo<BulkActionSelection<T>>(() => {
-    const selectedKeysArray = Array.from(selectedKeySet);
-    const selectedRows = keyedItems
-      .filter(({ key }) => selectedKeySet.has(key))
-      .map(({ item }) => item);
-
-    return {
-      selectedKeys: selectedKeysArray,
-      selectedRows,
-      selectedIds: selectedKeysArray.map((key) => String(key)),
-      count: selectedKeysArray.length,
-      clear: () => updateAllSelection(false),
-    };
-  }, [keyedItems, selectedKeySet, updateAllSelection]);
 
   return (
     <>
@@ -178,12 +188,14 @@ export default function RecordSelectionTable<T>({
           bulkActions={bulkActions}
           spacing={bulkActionsSpacing}
           placement="top"
-          alwaysVisible={bulkActionsAlwaysVisible}
+          mode={selectionMode}
+          selectionOn={selectionOn}
+          onSelectionOnChange={setSelectionOn}
           emptyMessage={bulkActionsEmptyMessage}
           sticky={bulkActionsSticky}
         />
       )}
-      <div
+      <Block
         className={cn("w-full max-w-full overflow-x-auto overflow-y-auto", className)}
         style={{ maxHeight: resolvedMaxHeight }}
         ref={scrollContainerRef}
@@ -197,14 +209,17 @@ export default function RecordSelectionTable<T>({
           <TableHeader>
             <TableRow disableHover>
               {reorder.enabled && <DragHandleHead />}
-              <SelectionHeaderCell
-                label={resolvedSelectColumnLabel}
-                isCheckboxSelection={isCheckboxSelection}
-                checked={isAllSelected}
-                indeterminate={isPartialSelection}
-                onToggle={(checked) => updateAllSelection(checked)}
-                onRequestToggle={() => updateAllSelection(!isAllSelected)}
-              />
+              {(
+                <SelectionHeaderCell
+                  visible={selectionOn}
+                  label={resolvedSelectColumnLabel}
+                  isCheckboxSelection={isCheckboxSelection}
+                  checked={isAllSelected}
+                  indeterminate={isPartialSelection}
+                  onToggle={(checked) => updateAllSelection(checked)}
+                  onRequestToggle={() => updateAllSelection(!isAllSelected)}
+                />
+              )}
               {columns.map((col, idx) => (
                 <SortableTableHead
                   key={idx}
@@ -242,17 +257,19 @@ export default function RecordSelectionTable<T>({
                     isSelected && "bg-muted/60",
                     resolvedRowClass,
                   )}
-                  onClick={isClickableRow ? () => handleRowClick(item, key) : undefined}
+                  onClick={isClickableRow ? (event: React.MouseEvent) => handleRowClick(item, key, event) : undefined}
                   aria-selected={isSelected}
                   data-selected={isSelected ? "true" : undefined}
                   disableHover={disableRowHover}
                 >
                   <SelectionCell
+                    visible={selectionOn}
                     label={resolvedSelectColumnLabel}
                     rowIndex={itemIndex}
                     isCheckboxSelection={isCheckboxSelection}
                     isSelected={isSelected}
-                    onToggle={(checked) => updateKeySelection(key, checked)}
+                    disabled={canSelectRow ? !isSelectable(key) : undefined}
+                    onToggle={(checked, shiftKey) => updateKeySelection(key, checked, { shiftKey })}
                   />
                   {columns.map((col, idx) => (
                     <TableCell
@@ -275,17 +292,21 @@ export default function RecordSelectionTable<T>({
                           if (col.cellAction!.popover) {
                             const fullWidth = col.cellAction!.fullWidth ?? false;
                             const triggerButton = (
-                              <button
+                              <Button
                                 type="button"
-                                data-slot="cell-click-overlay"
-                                onClick={(e) => e.stopPropagation()}
+                                variant="none"
+                                size="none"
+                                iconSizing="none"
+                                slot="cell-click-overlay"
+                                propagateClick
+                                onClick={(e: React.MouseEvent<HTMLButtonElement>) => e.stopPropagation()}
                                 className={getCellClickOverlayClassName(fullWidth)}
                                 aria-label="詳細を表示"
                               >
-                                <span data-slot="cell-click-indicator" className="pointer-events-none">
+                                <InBlock data-slot="cell-click-indicator" className="pointer-events-none">
                                   {indicator}
-                                </span>
-                              </button>
+                                </InBlock>
+                              </Button>
                             );
 
                             return col.cellAction!.popover(item, triggerButton);
@@ -310,17 +331,20 @@ export default function RecordSelectionTable<T>({
           </TableBody>
         </Table>
         </TableReorderProvider>
+        {infiniteFooter ? <InfiniteTableFooter {...infiniteFooter} /> : null}
         {bottomSentinelRef ? (
-          <div ref={bottomSentinelRef} aria-hidden="true" className="h-px w-full" />
+          <Block ref={bottomSentinelRef} aria-hidden="true" className="h-px w-full" />
         ) : null}
-      </div>
+      </Block>
       {bulkActions && (bulkActionsPosition === "bottom" || bulkActionsPosition === "both") && (
         <BulkActionBar
           selection={bulkActionSelection}
           bulkActions={bulkActions}
           spacing={bulkActionsSpacing}
           placement="bottom"
-          alwaysVisible={bulkActionsAlwaysVisible}
+          mode={selectionMode}
+          selectionOn={selectionOn}
+          onSelectionOnChange={setSelectionOn}
           emptyMessage={bulkActionsEmptyMessage}
           sticky={bulkActionsSticky}
         />

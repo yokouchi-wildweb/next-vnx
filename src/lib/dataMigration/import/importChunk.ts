@@ -8,9 +8,10 @@
 // （existingRows "keep"。毎回全行を upsert すると、変わっていない行の updatedAt まで書き換わるため）。
 
 import "server-only";
-import type { CrudStorageField } from "@/lib/crud/storageIntegration/types";
-import { toCamelCase } from "@/utils/stringCase.mjs";
-import { importValueShape, isArrayFieldType } from "@/lib/domain/fields/fieldTypes.mjs";
+import type { CrudStorageField } from "@/lib/crud/server";
+import type { DomainField } from "@/lib/domain";
+import { toCamelCase } from "@/lib/stringCase/index.mjs";
+import { importValueShape, isArrayFieldType } from "@/lib/domain";
 import { parseCsv } from "./parseCsv";
 import { db } from "@/lib/drizzle";
 import type { DataMigrationMediaResolver } from "../media";
@@ -18,10 +19,8 @@ import type { DataMigrationJunctionResolver, DataMigrationServiceResolver } from
 import { MediaValueError, resolveMediaRow } from "./mediaValues";
 import { assertNoCollectionFields } from "../collectionFields";
 
-export type FieldTypeInfo = {
-  name: string;
-  fieldType?: string;
-};
+/** 型変換に使う項目の情報 = domain.json の項目(DomainField)の name と fieldType */
+export type FieldTypeInfo = Pick<DomainField, "name"> & Partial<Pick<DomainField, "fieldType">>;
 
 export type ImportChunkOptions = {
   /** ドメイン名 */
@@ -325,7 +324,7 @@ export async function importChunk(
   }
 
   // サービスを取得（登録表のキーは camelCase）。import を許すかは API ルートが domainEntry.ts の access（import）で判定済み
-  // （旧: domain.json の useImportExport を lib で見ていた。今は dc:generate が useImportExport を access の export / import に写す）
+  // （旧: domain.json の useImportExport を lib で見ていた。今は pnpm generate domain が useImportExport を access の export / import に写す）
   const service: any = await services(toCamelCase(domain));
   if (!service) {
     return {

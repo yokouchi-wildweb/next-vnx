@@ -1,5 +1,5 @@
 // eslint-rules/page-authz.test.mjs
-// ページ層の認可の置き場所の検査(M3・M4)の契約テスト。実行: pnpm test:page-authz-lint (node:test)
+// ページ層の認可の置き場所の検査(M3・M4)の契約テスト。実行: pnpm test eslint-rules/page-authz.test.mjs (node:test)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
@@ -20,7 +20,7 @@ test("classifyLayoutImport: services/server・DB(entities/drizzle を含む)を�
   assert.equal(classifyLayoutImport("@/lib/drizzle"), "db");
   assert.equal(classifyLayoutImport("@/lib/drizzle/client"), "db");
   assert.equal(classifyLayoutImport("drizzle-orm"), "db");
-  assert.equal(classifyLayoutImport("@/lib/firebase/server/app"), "db");
+  assert.equal(classifyLayoutImport("@/lib/firebase/server"), "db");
   assert.equal(classifyLayoutImport("firebase-admin/firestore"), "db");
   assert.equal(classifyLayoutImport("./_screen/loader"), "loader");
   assert.equal(classifyLayoutImport("@/app/admin/setup/_screen/loader"), "loader");
@@ -36,7 +36,7 @@ test("classifyLayoutImport: services/server・DB(entities/drizzle を含む)を�
   assert.equal(classifyLayoutImport("@/features/core/user/constants"), null);
   assert.equal(classifyLayoutImport("@/app/admin/(protected)/_layout/AdminProtectedLayout"), null);
   assert.equal(classifyLayoutImport("@/features/core/auth/components/AuthSessionProvider"), null);
-  assert.equal(classifyLayoutImport("@/lib/firebase/client/app"), null);
+  assert.equal(classifyLayoutImport("@/lib/firebase/client"), null);
   assert.equal(classifyLayoutImport("./uploader"), null);
 });
 
@@ -249,9 +249,9 @@ test("config: M3 は src/app 全体(layout・_layout・loader・guard.ts・API �
   assert.deepEqual(await lintAt("src/features/sample/services/server/draw/hooks/drawHooks.ts", SESSION), []);
 });
 
-test("config: M3 は proxy の項目(src/proxies/**、上流・fork のドット名)で error、解決器を作る src/proxy.ts は対象外", async () => {
+test("config: M3 は proxy の項目(src/proxies/**、上流・fork のドット名)と門番(src/featureGate/**)で error、解決器を作る src/proxy.ts は対象外", async () => {
   const err = ["page-authz/session-api-callsite:2"];
-  for (const file of ["src/proxies/maintenance.ts", "src/proxies/playThrottle.myfork.ts", "src/proxies/featureGateRules/foo.ts"]) {
+  for (const file of ["src/proxies/maintenance.ts", "src/proxies/playThrottle.myfork.ts", "src/featureGate/rules/foo.ts", "src/featureGate/tools/server/x.ts"]) {
     assert.deepEqual(await lintAt(file, SESSION), err, file);
     assert.deepEqual(await lintAt(file, `import { parseSessionCookie } from "@/lib/jwt";\nexport const x = parseSessionCookie;\n`), err, file);
   }

@@ -1,15 +1,15 @@
 // src/features/auth/components/OAuth/InvalidProcessState.tsx
 
-import Link from "next/link";
+import { Link } from "@/components/Navigation/Link";
 
-import { Button } from "@/components/Form/Button/Button";
+import { Button } from "@/components/Button/Button";
 import { Block } from "@/components/Layout/Block";
 import { Stack } from "@/components/Layout/Stack";
-import { Para } from "@/components/TextBlocks";
+import { Para } from "@/components/TextBlocks/Para";
 
 export function InvalidProcessState() {
   return (
-    <Stack space={4}>
+    <Stack gap="md">
       <Para>認証に失敗しました。</Para>
       <Block>
           <Para>

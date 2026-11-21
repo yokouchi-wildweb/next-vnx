@@ -5,18 +5,20 @@
 import type { ReactElement } from "react";
 import type { WalletHistoryBatchSummarySerialized } from "@/features/core/walletHistory/types/batch";
 import type { WalletHistory } from "@/features/core/walletHistory/entities";
-import type { DetailModalRow } from "@/components/Overlays/DetailModal/types";
+import type { DetailModalRow } from "@/components/Overlays/DetailModal";
+import { Flex } from "@/components/Layout/Flex";
+import { Span } from "@/components/TextBlocks/Span";
 import {
   WalletHistoryChangeMethodOptions,
   WalletHistorySourceTypeOptions,
 } from "@/features/core/walletHistory/constants/field";
-import { REASON_CATEGORY_CONFIG, type ReasonCategory } from "@/config/app/wallet-reason-category.config";
+import { walletHistoryConfig, type ReasonCategory } from "@/features/walletHistory/config";
 import { getMetaFieldLabelMap } from "@/features/core/wallet/utils/currency";
 import { formatNumber, formatMetaValue } from "./formatters";
 
 // カテゴリラベルマップの作成
 const categoryLabelMap = new Map(
-  Object.entries(REASON_CATEGORY_CONFIG).map(([key, config]) => [key, config.label]),
+  Object.entries(walletHistoryConfig.reasonCategory).map(([key, config]) => [key, config.label]),
 );
 
 // ラベルマップの作成
@@ -142,11 +144,13 @@ export function extractMetaRows(history: WalletHistoryBatchSummarySerialized): D
  */
 export function renderValueList(values: string[]): ReactElement {
   return (
-    <div className="flex flex-col gap-1">
+    <Flex direction="column" gap="2xs">
       {values.map((value) => (
-        <span key={value}>{value}</span>
+        <Span key={value} inline>
+          {value}
+        </Span>
       ))}
-    </div>
+    </Flex>
   );
 }
 

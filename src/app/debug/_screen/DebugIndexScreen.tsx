@@ -4,9 +4,11 @@
 // デバッグ用ページはこの階層（src/app/debug/）にディレクトリを追加する。
 // 認可は debug/layout.tsx が一括で行う。
 
-import type { ScreenProps } from "@/lib/screens/types";
-import { Main, Stack } from "@/components/Layout";
-import { Para, SecTitle } from "@/components/TextBlocks";
+import type { ScreenProps } from "@/lib/screens";
+import { Main } from "@/components/Layout/Main";
+import { Stack } from "@/components/Layout/Stack";
+import { Para } from "@/components/TextBlocks/Para";
+import { SecTitle } from "@/components/TextBlocks/SecTitle";
 
 import { loadDebugIndexScreen } from "./loader";
 
@@ -15,7 +17,7 @@ export async function DebugIndexScreen(props: ScreenProps) {
 
   return (
     <Main>
-      <Stack space={4}>
+      <Stack gap="md">
         <SecTitle>デバッグツール</SecTitle>
         <Para>
           この領域（/debug/**）は管理者カテゴリ + デバッガーロールのみアクセスできます。

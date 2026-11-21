@@ -17,11 +17,11 @@ import { Search, Check, Minus, Plus, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { err } from "@/lib/errors";
 import { useAsyncAction } from "@/hooks/useAsyncAction";
-import { Button } from "@/components/Form/Button/Button";
-import { type ButtonStyleProps } from "@/components/Form/Button/button-variants";
-import { Input } from "@/components/Form/Input/Manual/Input";
-import { SwitchInput } from "@/components/Form/Input/Manual/SwitchInput";
-import { Checkbox } from "@/components/_shadcn/checkbox";
+import { Button } from "@/components/Button/Button";
+import { type ButtonStyleProps } from "@/components/Button/variants";
+import { Input } from "@/components/Input/Input";
+import { SwitchInput } from "@/components/Input/SwitchInput";
+import { Checkbox } from "@/components/Primitives/Checkbox";
 
 import {
   PopoverRoot,
@@ -32,7 +32,7 @@ import {
   PopoverDescription,
   PopoverFooter,
   type PopoverContentProps,
-} from "./PopoverPrimitives";
+} from "@/components/Primitives/Popover";
 
 export type ChecklistOption = {
   /** 値（一意） */
@@ -180,7 +180,6 @@ export function ChecklistPopover({
   createOptionErrorMessage = "追加に失敗しました",
   // PopoverContent props
   size = "md",
-  layer,
   showArrow,
   side,
   sideOffset,
@@ -199,7 +198,8 @@ export function ChecklistPopover({
   const [isCreateFormOpen, setIsCreateFormOpen] = useState(false);
   const [createName, setCreateName] = useState("");
   const [createError, setCreateError] = useState<string | null>(null);
-  const [focusValue, setFocusValue] = useState<string | null>(null);
+  // 作成した項目へ移すフォーカスの予約。作成と同じ更新の commit で読んで消す(state にすると消すための描画が 1 回増える)
+  const pendingFocusRef = useRef<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const createInputRef = useRef<HTMLInputElement>(null);
 
@@ -359,7 +359,7 @@ export function ChecklistPopover({
       setSearchQuery("");
       setCreateName("");
       setIsCreateFormOpen(false);
-      setFocusValue(option.value);
+      pendingFocusRef.current = option.value;
     } catch (error) {
       setCreateError(err(error, createOptionErrorMessage));
     }
@@ -398,14 +398,15 @@ export function ChecklistPopover({
 
   // 作成した項目へスクロールしフォーカスを移す。入力欄が消えた直後に行うので commit と同じタイミングにする
   useLayoutEffect(() => {
+    const focusValue = pendingFocusRef.current;
     if (focusValue === null) return;
+    pendingFocusRef.current = null;
     const row = Array.from(
       listRef.current?.querySelectorAll<HTMLElement>("[data-option-value]") ?? []
     ).find((el) => el.dataset.optionValue === focusValue);
     row?.scrollIntoView({ block: "nearest" });
     row?.querySelector<HTMLElement>('[role="checkbox"]')?.focus();
-    setFocusValue(null);
-  }, [focusValue]);
+  });
 
   // リストの高さスタイル
   const listStyle = useMemo(() => {
@@ -427,7 +428,6 @@ export function ChecklistPopover({
       <PopoverTrigger asChild={asChild}>{trigger}</PopoverTrigger>
       <PopoverContent
         size={size}
-        layer={layer}
         showArrow={showArrow}
         side={side}
         sideOffset={sideOffset}

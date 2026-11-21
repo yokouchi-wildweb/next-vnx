@@ -2,9 +2,8 @@
 
 import { sql } from "drizzle-orm";
 
-import { USER_NAME_CONFIG } from "@/config/app/user-name.config";
+import { userConfig } from "@/features/user/config";
 import { UserTable } from "@/features/core/user/entities/drizzle";
-import { runAsSystem } from "@/lib/audit";
 import { db } from "@/lib/drizzle";
 import { base } from "./drizzleBase";
 import { findAvailableSuffixedUserName } from "./helpers/nameAvailability";
@@ -18,9 +17,9 @@ export type UserNameDedupResult = {
 };
 
 /**
- * 既存の重複表示名を一括解消する one-shot タスク (pnpm task user-name-dedup)。
+ * 既存の重複表示名を一括解消する one-shot タスク (pnpm task user:name-dedup)。
  *
- * USER_NAME_CONFIG.unique を有効化する際の移行手順として実行する:
+ * userConfig.name.unique を有効化する際の移行手順として実行する:
  * 1. unique.enabled: true でデプロイ (以後の新規書き込みは検証される)
  * 2. 本タスクを --dry-run で実行して対象を確認
  * 3. dry-run なしで実行し、既存の重複をサフィックス付与で解消
@@ -37,7 +36,7 @@ export async function dedupUserNames(
   options: { dryRun?: boolean } = {},
 ): Promise<UserNameDedupResult> {
   const dryRun = options.dryRun ?? false;
-  const caseInsensitive = USER_NAME_CONFIG.unique.caseInsensitive;
+  const caseInsensitive = userConfig.name.unique.caseInsensitive;
 
   // 正規化式はランタイムチェック (nameAvailability.ts) の SQL 側と揃えること
   const normExpr = caseInsensitive
@@ -77,19 +76,18 @@ export async function dedupUserNames(
   // 本実行中に割り当て済みの名前 (DB 未反映の dry-run 計画分も含む) との衝突を防ぐ
   const reserved = new Set<string>();
 
-  await runAsSystem(async () => {
-    for (const members of groups.values()) {
-      // 先頭 (createdAt 最古) は元の名前を保持
-      for (const member of members.slice(1)) {
-        const to = await findAvailableSuffixedUserName(member.name, { reserved });
-        renamed.push({ userId: member.id, from: member.name, to });
+  for (const members of groups.values()) {
+    // 先頭 (createdAt 最古) は元の名前を保持
+    for (const member of members.slice(1)) {
+      const to = await findAvailableSuffixedUserName(member.name, { reserved });
+      renamed.push({ userId: member.id, from: member.name, to });
 
-        if (!dryRun) {
-          await base.update(member.id, { name: to } as Parameters<typeof base.update>[1]);
-        }
+      if (!dryRun) {
+        await base.update(member.id, { name: to } as Parameters<typeof base.update>[1]);
       }
     }
-  });
+  }
+
 
   // 実行後の残存重複を検証 (dry-run 時はスキップ)
   if (!dryRun && renamed.length > 0) {
@@ -106,7 +104,7 @@ export async function dedupUserNames(
 
     if (remaining.length > 0) {
       console.warn(
-        `[user-name-dedup] 実行後も重複が残っています (実行中の同時書き込みの可能性): ${remaining
+        `[user:name-dedup] 実行後も重複が残っています (実行中の同時書き込みの可能性): ${remaining
           .map((row) => row.norm)
           .join(", ")}。再実行してください`,
       );

@@ -4,12 +4,14 @@
 
 import { useMemo, useState } from "react";
 
+import { Flex } from "@/components/Layout/Flex";
+import { InBlock } from "@/components/Layout/InBlock";
 import { Stack } from "@/components/Layout/Stack";
 import { Para } from "@/components/TextBlocks/Para";
+import { Span } from "@/components/TextBlocks/Span";
 import { InfiniteScrollList } from "@/components/Widgets/InfiniteScrollList";
 import { DataTable, type DataTableColumn } from "@/lib/tableSuite";
-import DetailModal from "@/components/Overlays/DetailModal/DetailModal";
-import type { DetailModalRow } from "@/components/Overlays/DetailModal/types";
+import DetailModal, { type DetailModalRow } from "@/components/Overlays/DetailModal";
 import { useAdminWalletHistoryBatches } from "@/features/core/walletHistory/hooks/useAdminWalletHistoryBatches";
 import type { WalletHistoryBatchSummarySerialized } from "@/features/core/walletHistory/types/batch";
 import { CurrencyDisplay } from "@/features/core/wallet/components/common/CurrencyDisplay";
@@ -40,12 +42,30 @@ const OBSERVER_OPTIONS: IntersectionObserverInit = { rootMargin: "0px 0px 160px 
 export function WalletHistoryTabContent({ userId }: WalletHistoryTabContentProps) {
   const [detailHistory, setDetailHistory] = useState<WalletHistoryBatchSummarySerialized | null>(null);
 
-  const { items: histories, total, isInitialLoading, isFetchingMore, error, hasMore, sentinelRef } =
+  const { items: histories, total, isInitialLoading, isFetchingMore, error, hasMore, sentinelRef, retry } =
     useAdminWalletHistoryBatches({
       userId,
       limit: HISTORY_PAGE_SIZE,
       observerOptions: OBSERVER_OPTIONS,
     });
+
+  // 詳細モーダルの「関連するバッチ処理」の表(バッチの中の 1 件ずつ)
+  const recordColumns: DataTableColumn<WalletHistoryBatchSummarySerialized["records"][number]>[] = [
+    { header: "日時", render: (record) => formatDate(record.createdAt) },
+    {
+      header: "操作",
+      render: (record) => (
+        <>
+          {getMethodLabelMap().get(record.change_method) ?? record.change_method} / {formatDeltaRecord(record)}
+        </>
+      ),
+    },
+    {
+      header: "残高遷移",
+      render: (record) => `${formatNumber(record.balance_before)} → ${formatNumber(record.balance_after)}`,
+    },
+    { header: "理由", render: (record) => record.reason ?? "-" },
+  ];
 
   const columns: DataTableColumn<WalletHistoryBatchSummarySerialized>[] = [
     {
@@ -59,22 +79,24 @@ export function WalletHistoryTabContent({ userId }: WalletHistoryTabContentProps
     {
       header: "操作",
       render: (history) => (
-        <div className="flex flex-col gap-0.5">
-          <span>{formatChangeMethodLabel(history)}</span>
-          <span className="text-xs text-muted-foreground">{formatDeltaSummary(history)}</span>
-        </div>
+        <Flex direction="column" className="gap-0.5">
+          <Span inline>{formatChangeMethodLabel(history)}</Span>
+          <Span size="xs" weight="inherit" tone="muted">
+            {formatDeltaSummary(history)}
+          </Span>
+        </Flex>
       ),
     },
     {
       header: "残高遷移",
       render: (history) => (
-        <span className="inline-flex items-center gap-1.5 text-sm font-medium">
+        <InBlock className="inline-flex items-center gap-1.5 text-sm font-medium">
           <CurrencyDisplay walletType={history.type} amount={history.balanceBefore} size="sm" showUnit color="inherit" />
-          <span>→</span>
-          <span className={formatBalanceClass(history)}>
+          <Span inline>→</Span>
+          <Span inline className={formatBalanceClass(history)}>
             <CurrencyDisplay walletType={history.type} amount={history.balanceAfter} size="sm" showIcon={false} showUnit color="inherit" />
-          </span>
-        </span>
+          </Span>
+        </InBlock>
       ),
     },
     {
@@ -120,7 +142,7 @@ export function WalletHistoryTabContent({ userId }: WalletHistoryTabContentProps
 
   return (
     <>
-    <Stack space={6} padding="md">
+    <Stack gap="lg" padding={{ base: "sm", sm: "md" }}>
       <Para size="xs" tone="muted">
         {total ? `合計 ${total} 件` : "履歴 0 件"}
       </Para>
@@ -131,21 +153,30 @@ export function WalletHistoryTabContent({ userId }: WalletHistoryTabContentProps
         hasMore={hasMore}
         error={error}
         sentinelRef={sentinelRef}
+        onRetry={retry}
         completedText="すべて読み込み済み"
         initialLoadingNode={
-          <div className="flex min-h-[160px] items-center justify-center">
+          <Flex align="center" justify="center" className="min-h-[160px]">
             <Para tone="muted">履歴を読込中...</Para>
-          </div>
+          </Flex>
         }
         errorNode={
-          <div className="flex min-h-[160px] items-center justify-center rounded-lg border border-destructive/40 bg-destructive/5">
+          <Flex
+            align="center"
+            justify="center"
+            className="min-h-[160px] rounded-lg border border-destructive/40 bg-destructive/5"
+          >
             <Para tone="destructive">履歴の取得に失敗しました</Para>
-          </div>
+          </Flex>
         }
         emptyNode={
-          <div className="flex min-h-[160px] items-center justify-center rounded-lg border border-dashed border-border py-6">
+          <Flex
+            align="center"
+            justify="center"
+            className="min-h-[160px] rounded-lg border border-dashed border-border py-6"
+          >
             <Para tone="muted">履歴はまだありません</Para>
-          </div>
+          </Flex>
         }
       >
         {(items) => (
@@ -172,38 +203,18 @@ export function WalletHistoryTabContent({ userId }: WalletHistoryTabContentProps
       rows={detailRows}
       footer={
         detailHistory ? (
-          <div className="flex flex-col gap-4">
+          <Flex direction="column" gap="md">
             <Para size="sm" weight="medium">
               関連するバッチ処理
             </Para>
-            <div className="rounded-md border border-border">
-              <table className="w-full text-sm">
-                <thead className="bg-muted/40 text-muted-foreground">
-                  <tr>
-                    <th className="px-3 py-2 text-left">日時</th>
-                    <th className="px-3 py-2 text-left">操作</th>
-                    <th className="px-3 py-2 text-left">残高遷移</th>
-                    <th className="px-3 py-2 text-left">理由</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {detailHistory.records.map((record) => (
-                    <tr key={record.id} className="border-t border-border/60">
-                      <td className="px-3 py-2">{formatDate(record.createdAt)}</td>
-                      <td className="px-3 py-2">
-                        {getMethodLabelMap().get(record.change_method) ?? record.change_method} /{" "}
-                        {formatDeltaRecord(record)}
-                      </td>
-                      <td className="px-3 py-2">
-                        {formatNumber(record.balance_before)} → {formatNumber(record.balance_after)}
-                      </td>
-                      <td className="px-3 py-2">{record.reason ?? "-"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
+            <DataTable
+              items={detailHistory.records}
+              columns={recordColumns}
+              className="rounded-md border border-border"
+              maxHeight="none"
+              getKey={(record) => record.id}
+            />
+          </Flex>
         ) : null
       }
     />

@@ -1,8 +1,8 @@
 // src/features/coupon/entities/schemaRegistry.ts
 
-import { nullableDatetime } from "@/lib/crud/utils/schema";
+import { nullableDatetime } from "@/lib/domain";
 import { emptyToNull } from "@/utils/string";
-import { storageMediaValueSchema } from "@/lib/storage/schema";
+import { storageMediaValueSchema } from "@/lib/storage";
 import { z } from "zod";
 
 export const CouponBaseSchema = z.object({

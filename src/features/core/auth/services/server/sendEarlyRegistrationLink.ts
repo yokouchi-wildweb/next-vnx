@@ -2,10 +2,13 @@
 
 import type { ActionCodeSettings } from "firebase-admin/auth";
 
-import { getServerAuth } from "@/lib/firebase/server/app";
-import { EarlyRegistrationEmail } from "@/features/core/auth/mail/EarlyRegistrationEmail";
+import { getServerAuth } from "@/lib/firebase/server";
+import { business } from "@/business";
+import { message as earlyRegistrationMessage } from "@/features/core/auth/messages/earlyRegistration";
+import { sendMailMessage } from "@/features/core/auth/services/server/sendMailMessage";
 import { toDirectSignInLink } from "@/features/core/auth/services/server/toDirectSignInLink";
 import { appendInviteLinkParam } from "@/features/core/referral/lib/inviteLinkCookie";
+import { gate } from "@/featureGate";
 import { DomainError } from "@/lib/errors";
 
 export type SendEarlyRegistrationLinkParams = {
@@ -22,7 +25,7 @@ export type SendEarlyRegistrationLinkParams = {
 };
 
 /**
- * Firebase Admin SDK で事前登録用サインインリンクを生成し、メールを送信します。
+ * Firebase Admin SDK で事前登録用サインインリンクを生成し、連絡 auth.earlyRegistration を送る口(messagingService.sendMessage)で送ります。
  * 生成リンクは firebaseapp.com の中継ページを経由しないアプリ直リンクに
  * 組み直して送信します（toDirectSignInLink 参照）。
  */
@@ -34,7 +37,8 @@ export async function sendEarlyRegistrationLink({
   const auth = getServerAuth();
   const baseUrl = `${origin.replace(/\/$/, "")}/signup/verify`;
   let continueUrl = `${baseUrl}?email=${encodeURIComponent(email)}`;
-  if (inviteCode) {
+  // 紹介の機能が閉じていれば招待のパラメータを付けない(呼び手の route も空にして渡すが、呼び手が増えても漏らさない)
+  if (inviteCode && gate.enabled("referral")) {
     continueUrl = appendInviteLinkParam(continueUrl, inviteCode);
   }
 
@@ -62,9 +66,10 @@ export async function sendEarlyRegistrationLink({
   const verificationUrl = toDirectSignInLink(firebaseGeneratedUrl, continueUrl);
 
   try {
-    await EarlyRegistrationEmail.send(email, {
+    await sendMailMessage(earlyRegistrationMessage, email, {
       verificationUrl,
       email,
+      serviceNameShort: business.serviceNameShort,
     });
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);

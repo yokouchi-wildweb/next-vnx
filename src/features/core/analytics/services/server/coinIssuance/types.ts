@@ -12,8 +12,8 @@
 //
 // 拡張方法:
 //  1. CoinIssuanceSource を満たす値を作る (sources/ 配下に追加)
-//  2. pnpm extensions:generate で一覧に入る(一覧の順 = ファイル名の順)
-//  3. (任意) labels.ts の src/config/app/coin-issuance.config.ts に表示名を足す
+//  2. pnpm generate extensions で一覧に入る(一覧の順 = ファイル名の順)
+//  3. (任意) labels.ts の src/features/core/analytics/config.ts に表示名を足す
 //
 // 集計の符号規約:
 //  - kind: "revenue"   = 収入 (プラス)。finalProfit に加算される
@@ -54,7 +54,10 @@ export type CoinIssuanceSourceContext = {
   range: ResolvedDateRange;
   /** 前期の日付範囲 (aggregator が計算済み) */
   prevRange: PreviousRange;
-  /** ユーザー属性フィルタ (roles / excludeDemo)。ソース側が独自に適用する */
+  /**
+   * ユーザー属性フィルタ (roles / excludeDemo / includeExcluded)。ソース側が独自に適用する。
+   * 分析の除外条件は buildUserFilterConditions の第 3 引数(scope)で足す(src/features/core/analytics/services/server/exclusion/README.md)
+   */
   userFilter: UserFilter;
 };
 
@@ -68,6 +71,21 @@ export type CoinIssuanceSourceContext = {
  * 1 クエリにまとめることを推奨 (既存 summary 系と同じパターン)。
  */
 export type CoinIssuanceSourceResult = {
+  current: number;
+  previous: number;
+  /**
+   * 内訳(省略可、表示だけ)。aggregator は合計(totalIssuance / finalProfit)に使わない。
+   * 行の和はこのソースの current / previous と一致させる(どの行にも入らない分は key: null の「未分類」に寄せる)
+   */
+  breakdown?: CoinIssuanceBreakdownRow[];
+};
+
+/** 内訳の 1 行(例: wallet_bonus_grant の付与の種類ごと) */
+export type CoinIssuanceBreakdownRow = {
+  /** 内訳の鍵(付与の種類など)。null = 未分類 */
+  key: string | null;
+  /** 表示名 */
+  label: string;
   current: number;
   previous: number;
 };
@@ -128,6 +146,8 @@ export type CoinIssuanceSourceEntry = {
   previous: number;
   /** 前期比変化率。previous=0 のときの規約は utils/aggregation.ts changeRate を参照 */
   changeRate: number | null;
+  /** 内訳(ソースが返したときだけ。表示だけで、合計には足さない) */
+  breakdown?: Array<CoinIssuanceBreakdownRow & { changeRate: number | null }>;
 };
 
 /**

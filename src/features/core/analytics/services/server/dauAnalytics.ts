@@ -28,7 +28,7 @@ import {
 } from "./utils/dateRange";
 import { buildUserFilterConditions } from "./utils/userFilter";
 import { changeRate } from "./utils/aggregation";
-import { DomainError } from "@/lib/errors/domainError";
+import { DomainError } from "@/lib/errors";
 
 /**
  * DAU が対応する集計粒度。
@@ -132,7 +132,7 @@ function buildConditions(
 
   const conditions: SQL[] = [
     between(t.activityDate, dateFromStr, dateToStr),
-    ...buildUserFilterConditions(t.userId, params),
+    ...buildUserFilterConditions(t.userId, params, { kind: "flow", source: "user_daily_activities", rowId: t.id }),
   ];
 
   if (params.userId) {

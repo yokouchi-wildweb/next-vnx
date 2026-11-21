@@ -3,7 +3,7 @@
 // 差し替えるときは同じルートの _components/ に自分の Screen を作り page.tsx を向ける(loader の import は ../_screen/loader に直す)。
 // 手順: src/lib/screens/README.md。mypage 配下は layout が UserPage を巻くので fragment を返す
 
-import type { ScreenProps } from "@/lib/screens/types";
+import type { ScreenProps } from "@/lib/screens";
 import { UserPageTitle } from "@/app/(user)/_layout/PageTitle";
 import { EditPhone } from "@/features/core/user/components/EditPhone";
 
@@ -14,7 +14,7 @@ export async function MyPageAccountPhoneScreen(props: ScreenProps) {
 
   return (
     <>
-      <UserPageTitle srOnly>電話番号認証</UserPageTitle>
+      <UserPageTitle srOnly>電話番号</UserPageTitle>
       <EditPhone phoneNumber={phoneNumber} phoneVerifiedAt={phoneVerifiedAt} />
     </>
   );

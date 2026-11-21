@@ -9,7 +9,7 @@ import { UserPageTitle } from "@/app/(user)/_layout/PageTitle";
 import { UserPage } from "@/app/(user)/_layout/UserPage";
 import { Flex } from "@/components/Layout/Flex";
 import { ResetPassword } from "@/features/core/auth/components/ResetPassword";
-import type { ScreenProps } from "@/lib/screens/types";
+import type { ScreenProps } from "@/lib/screens";
 
 import { loadPasswordResetScreen, type PasswordResetScreenSearchParams } from "./loader";
 
@@ -20,7 +20,7 @@ export async function PasswordResetScreen(
 
   return (
     <UserPage containerType="narrowStack">
-      <Flex direction="column" justify="center" align="center" gap="md">
+      <Flex direction="column" justify="center" align="center" gap="lg">
         <UserPageTitle>パスワードを再設定</UserPageTitle>
         <ResetPassword oobCode={oobCode} />
       </Flex>

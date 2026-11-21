@@ -1,10 +1,8 @@
 // src/lib/domain/relations/utils.ts
 // リレーション汎用ユーティリティ
 
-import { toSnakeCase } from "@/utils/stringCase.mjs";
+import { toSnakeCase } from "@/lib/stringCase/index.mjs";
 import type { RelationType, RelationInfo, DomainDisplay } from "../types";
-
-export type { RelationType, RelationInfo };
 
 /** 写し（または同じ形の設定）からリレーション情報を取得（belongsTo, belongsToMany） */
 export function getRelationsOf(config: Pick<DomainDisplay, "relations">): RelationInfo[] {

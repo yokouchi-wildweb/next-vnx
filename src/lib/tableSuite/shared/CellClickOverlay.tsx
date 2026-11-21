@@ -4,6 +4,8 @@
 
 import * as React from "react";
 import { Eye } from "lucide-react";
+import { Button } from "@/components/Button/Button";
+import { InBlock } from "@/components/Layout/InBlock";
 import { getCellClickOverlayClassName } from "./cellClickOverlayStyles";
 
 export type CellClickOverlayProps = {
@@ -30,19 +32,24 @@ export function CellClickOverlay({
   fullWidth = false,
 }: CellClickOverlayProps) {
   return (
-    <button
+    <Button
       type="button"
-      data-slot="cell-click-overlay"
-      onClick={(e) => {
+      variant="none"
+      size="none"
+      iconSizing="none"
+      slot="cell-click-overlay"
+      // クリックの伝播は下の onClick が止める(Button の既定の止め方には頼らない = 生の button と同じ)
+      propagateClick
+      onClick={(e: React.MouseEvent<HTMLButtonElement>) => {
         e.stopPropagation();
         onClick();
       }}
       className={getCellClickOverlayClassName(fullWidth, className)}
       aria-label="詳細を表示"
     >
-      <span data-slot="cell-click-indicator" className="pointer-events-none">
+      <InBlock data-slot="cell-click-indicator" className="pointer-events-none">
         {indicator}
-      </span>
-    </button>
+      </InBlock>
+    </Button>
   );
 }

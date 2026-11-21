@@ -2,13 +2,16 @@
 
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/lib/unsavedGuard";
 import { FaGoogle, FaYahoo, FaFacebook, FaXTwitter } from "react-icons/fa6";
 
-import { Button } from "@/components/Form/Button/Button";
+import { Button } from "@/components/Button/Button";
 import { Block } from "@/components/Layout/Block";
+import { Flex } from "@/components/Layout/Flex";
+import { Stack } from "@/components/Layout/Stack";
+import { Span } from "@/components/TextBlocks/Span";
 import { OAUTH_PROVIDER_IDS } from "@/features/core/user/constants";
-import { APP_FEATURES } from "@/config/app/app-features.config";
+import { authConfig } from "@/features/auth/config";
 
 export type ThirdPartySignupOptionsProps = {
   redirectTo?: string;
@@ -17,7 +20,7 @@ export type ThirdPartySignupOptionsProps = {
 export function ThirdPartySignupOptions({ redirectTo }: ThirdPartySignupOptionsProps) {
   const router = useRouter();
 
-  const thirdPartyConfig = APP_FEATURES.auth.thirdPartyProviders;
+  const thirdPartyConfig = authConfig.thirdPartyProviders;
 
   const options = [
     {
@@ -59,12 +62,12 @@ export function ThirdPartySignupOptions({ redirectTo }: ThirdPartySignupOptionsP
 
   return (
     <Block>
-      <div className="flex items-center gap-4">
-        <div className="flex-1 border-t border-muted-foreground" />
-        <span className="text-sm text-muted-foreground">または</span>
-        <div className="flex-1 border-t border-muted-foreground" />
-      </div>
-      <div className="flex flex-col gap-3">
+      <Flex align="center" gap="md">
+        <Block className="flex-1 border-t border-muted-foreground" />
+        <Span size="sm" tone="muted">または</Span>
+        <Block className="flex-1 border-t border-muted-foreground" />
+      </Flex>
+      <Stack gap="sm">
         {options.map((option) => (
           <Button
             key={option.key}
@@ -77,10 +80,10 @@ export function ThirdPartySignupOptions({ redirectTo }: ThirdPartySignupOptionsP
             }}
           >
             <option.icon className={`size-5 ${option.iconColor} group-hover:text-accent-foreground`} />
-            <span className="font-normal text-muted-foreground group-hover:text-accent-foreground">{option.label}</span>
+            <Span inline weight="normal" tone="muted" className="group-hover:text-accent-foreground">{option.label}</Span>
           </Button>
         ))}
-      </div>
+      </Stack>
     </Block>
   );
 }

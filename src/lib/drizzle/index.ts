@@ -5,6 +5,11 @@ import "server-only";
 import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 
+import { drizzleConfig } from "./config";
+import { createQueryClient } from "./pool";
+
+export type { DrizzleOverride } from "./config";
+
 // schema は渡さない(db.query は使わず db.select。lib は登録表を import しない、接続が全表の定義を読まない)
 type Database = PostgresJsDatabase;
 
@@ -15,7 +20,7 @@ const globalForDb = globalThis as unknown as {
 /**
  * DATABASE_URL が設定済み（trim 後に非空）かどうか。
  *
- * `pnpm env:init` 直後の .env.development は `DATABASE_URL=''` のまま（= 未設定）。
+ * `pnpm ops setup env` 直後の .env.development は `DATABASE_URL=''` のまま（= 未設定）。
  * この状態でも dev サーバーが起動しトップページが表示できることを手順書で約束しているため、
  * DB を必須としない読み取り経路（settingService.getGlobalSetting 等）はこの判定で
  * 「DB 未構成モード」に分岐する。
@@ -57,13 +62,37 @@ function createUnconfiguredDb(): Database {
 
 function createConfiguredDb(): Database {
   const queryClient =
-    globalForDb.queryClient ?? postgres(process.env.DATABASE_URL!, { prepare: false, max: 3 });
+    globalForDb.queryClient ?? createQueryClient(process.env.DATABASE_URL!, drizzleConfig, postgres);
 
-  if (process.env.NODE_ENV !== "production") {
-    globalForDb.queryClient = queryClient;
-  }
+  // 段階に関わらず globalThis に持つ(開発サーバーの HMR でモジュールが読み直されても接続を作り直さない。
+  // 本番でも同じプロセスで 1 つを使い回すだけで害がないので、段階の判断を置かない)
+  globalForDb.queryClient = queryClient;
 
   return drizzle(queryClient);
 }
 
 export const db: Database = isDatabaseConfigured() ? createConfiguredDb() : createUnconfiguredDb();
+
+// ============================================================================
+// トランザクション(入口を 1 つにするため transaction.ts から移した。db を読むので同じファイルに置く = 循環しない)
+// ============================================================================
+
+/**
+ * トランザクションクライアントの型
+ * db.transaction() のコールバック引数の型を抽出
+ */
+export type TransactionClient = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * トランザクション実行ユーティリティ
+ * tx が渡されればそのまま使用し、なければ新規トランザクションを開始
+ */
+export async function runWithTransaction<T>(
+  tx: TransactionClient | undefined,
+  handler: (tx: TransactionClient) => Promise<T>,
+): Promise<T> {
+  if (tx) {
+    return handler(tx);
+  }
+  return db.transaction(async (innerTx) => handler(innerTx));
+}

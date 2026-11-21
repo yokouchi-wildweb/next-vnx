@@ -16,13 +16,15 @@ import {
   type FingerprintPayload,
 } from "@/lib/fingerprint";
 import { reportFingerprint } from "@/features/core/deviceFingerprint/services/client/fingerprintClient";
-import { Button } from "@/components/Form/Button/Button";
-import { Manual } from "@/components/Form/Input";
+import { Button } from "@/components/Button/Button";
+import { Input } from "@/components/Input/Input";
+import { Textarea } from "@/components/Input/Textarea";
 import { Block } from "@/components/Layout/Block";
 import { Flex } from "@/components/Layout/Flex";
 import { Section } from "@/components/Layout/Section";
 import { Stack } from "@/components/Layout/Stack";
-import { Para, SecTitle } from "@/components/TextBlocks";
+import { Para } from "@/components/TextBlocks/Para";
+import { SecTitle } from "@/components/TextBlocks/SecTitle";
 
 const preClass =
   "max-h-96 overflow-auto whitespace-pre-wrap break-all rounded-md border border-border bg-muted/40 p-4 text-xs leading-relaxed";
@@ -46,7 +48,7 @@ function summarizeComponents(payload: FingerprintPayload): string {
 
 export function FingerprintDemo() {
   return (
-    <Stack space={10}>
+    <Stack gap="2xl">
       <DeviceSignalsSection />
       <BehaviorSection />
     </Stack>
@@ -97,7 +99,7 @@ function DeviceSignalsSection() {
 
   return (
     <Section>
-      <Stack space={4}>
+      <Stack gap="md">
         <SecTitle size="lg">1. デバイス信号の収集</SecTitle>
         <Para size="sm" tone="muted">
           Canvas / WebGL / Audio / フォント / 画面 / タイムゾーン / ハードウェアなどの信号を
@@ -116,20 +118,20 @@ function DeviceSignalsSection() {
 
         {sendState.status === "ok" && (
           <Para size="sm" className="text-emerald-600">
-            送信成功: device_fingerprints に upsert されました（要ログイン + collection.enabled）。
+            送信成功: device_fingerprints に upsert されました（要ログイン + 機能 deviceFingerprint が開）。
           </Para>
         )}
         {sendState.status === "error" && (
-          <Para size="sm" className="text-destructive">
-            送信できませんでした（{sendState.message}）。 サーバー送信には認証と
-            FINGERPRINT_CONFIG.collection.enabled が必要です。収集・計測自体はこの画面で完結します。
+          <Para size="sm" className="text-destructive-text">
+            送信できませんでした（{sendState.message}）。 サーバー送信にはログインと
+            機能 deviceFingerprint が開いていることが必要です。収集・計測自体はこの画面で完結します。
           </Para>
         )}
 
         {payload && compositeHash && (
-          <Stack space={3}>
-            <Block padding="sm" className="rounded-md border border-border bg-card">
-              <Stack space={1}>
+          <Stack gap="sm">
+            <Block padding="xs" className="rounded-md border border-border bg-card">
+              <Stack gap="2xs">
                 <Para size="sm" weight="medium">
                   合成ハッシュ（composite_hash）
                 </Para>
@@ -197,7 +199,7 @@ function BehaviorSection() {
 
   return (
     <Section>
-      <Stack space={4}>
+      <Stack gap="md">
         <SecTitle size="lg">2. フォーム操作の行動計測</SecTitle>
         <Para size="sm" tone="muted">
           下のフォームに実際に入力してみてください。打鍵のリズム、ペースト、フィールド間の
@@ -209,12 +211,12 @@ function BehaviorSection() {
 
         {/* containerProps を spread した要素の配下が計測対象になる */}
         <form onSubmit={onSubmit} {...behavior.containerProps}>
-          <Stack space={4}>
-            <Stack space={1}>
+          <Stack gap="md">
+            <Stack gap="2xs">
               <Para size="sm" weight="medium">
                 氏名
               </Para>
-              <Manual.Input
+              <Input
                 name="name"
                 data-behavior-field="name"
                 value={name}
@@ -222,11 +224,11 @@ function BehaviorSection() {
                 placeholder="山田 太郎"
               />
             </Stack>
-            <Stack space={1}>
+            <Stack gap="2xs">
               <Para size="sm" weight="medium">
                 メールアドレス
               </Para>
-              <Manual.Input
+              <Input
                 name="email"
                 data-behavior-field="email"
                 value={email}
@@ -234,11 +236,11 @@ function BehaviorSection() {
                 placeholder="taro@example.com"
               />
             </Stack>
-            <Stack space={1}>
+            <Stack gap="2xs">
               <Para size="sm" weight="medium">
                 メッセージ（ペーストも試してみてください）
               </Para>
-              <Manual.Textarea
+              <Textarea
                 name="message"
                 data-behavior-field="message"
                 rows={4}
@@ -261,7 +263,7 @@ function BehaviorSection() {
         </form>
 
         {snapshot && (
-          <Stack space={2}>
+          <Stack gap="xs">
             <Para size="sm" weight="medium">
               行動計測 payload（BehaviorPayload）
             </Para>

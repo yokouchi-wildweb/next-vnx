@@ -1,13 +1,11 @@
 // src/lib/storage/storageRef.test.ts
 // lib/storage 新基盤の単体テスト（ref / resolveStorageSrc / 配信規則 / スキーマ / fake ポート / 未設定時の挙動）
-// 実行: pnpm test:storage-ref
+// 実行: pnpm test src/lib/storage/storageRef.test.ts
 
 import { afterEach, beforeEach, describe, test } from "node:test";
 import assert from "node:assert/strict";
 
-import { isOptimizableSrc } from "@/components/Media/AppImage/optimizable";
-import { resolveAppImageSource } from "@/components/Media/AppImage/source";
-import { FirebaseNotConfiguredError } from "@/lib/firebase/errors";
+import { FirebaseNotConfiguredError } from "@/lib/firebase";
 import { withMediaRetryQuery } from "./client/usePrivateMediaRecovery";
 
 import {
@@ -427,9 +425,41 @@ describe("purposes", () => {
     assert.ok(problems.some((p) => p.includes("read")));
     assert.ok(problems.some((p) => p.includes("contentTypes")));
   });
+
+  describe("縮小の指定（image）の検査", () => {
+    const base = { visibility: "public", maxBytes: 1024, contentTypes: ["image/*"], upload: { allow: "authenticated" } } as const;
+    const problemsOf = (purpose: Record<string, unknown>) =>
+      listStoragePurposeProblems({ "album.photo": { ...base, ...purpose } as StoragePurposeMap[string] });
+
+    test("正しい形(maxDimension だけ・quality 付き)は問題なし", () => {
+      assert.deepEqual(problemsOf({ image: { maxDimension: 2048 } }), []);
+      assert.deepEqual(problemsOf({ image: { maxDimension: 1, quality: 100 } }), []);
+      assert.deepEqual(problemsOf({ metadata: "strip", image: { maxDimension: 800, quality: 1 } }), []);
+    });
+
+    test("maxDimension が 1 以上の整数でない", () => {
+      for (const maxDimension of [0, -1, 1.5, "2048", undefined]) {
+        const problems = problemsOf({ image: { maxDimension } });
+        assert.ok(problems.some((p) => p.includes("image.maxDimension")), String(maxDimension));
+      }
+      assert.ok(problemsOf({ image: null }).some((p) => p.includes("image は")));
+    });
+
+    test("quality が 1〜100 の整数でない", () => {
+      for (const quality of [0, 101, 80.5, "80"]) {
+        const problems = problemsOf({ image: { maxDimension: 2048, quality } });
+        assert.ok(problems.some((p) => p.includes("image.quality")), String(quality));
+      }
+    });
+
+    test("画像の型が無い用途・keep の用途には書けない", () => {
+      assert.ok(problemsOf({ contentTypes: ["video/*"], metadata: "keep", image: { maxDimension: 2048 } }).some((p) => p.includes("画像の型が contentTypes に無い")));
+      assert.ok(problemsOf({ metadata: "keep", image: { maxDimension: 2048 } }).some((p) => p.includes('"keep" の用途に image は書けません')));
+    });
+  });
 });
 
-describe("AppImage（表示 src と最適化の判定）", () => {
+describe("公開 base・固定 URL の判定と動画の再取得 query(AppImage の判定は src/components/Media/AppImage/source.test.ts)", () => {
   const PUB_BASE = "https://storage.googleapis.com/pub-bucket";
   const LEGACY_BUCKET = "old-bucket.firebasestorage.app";
 
@@ -448,54 +478,6 @@ describe("AppImage（表示 src と最適化の判定）", () => {
     assert.equal(isPrivateObjectPath(`/api/storage/objects/${LEDGER_ID}?_r=1`), true);
     assert.equal(isPrivateObjectPath("/images/a.png"), false);
     assert.equal(isPrivateObjectPath(null), false);
-  });
-
-  test("旧 URL はそのまま。自バケットは最適化可、他ホストは unoptimized", () => {
-    const legacy = `https://firebasestorage.googleapis.com/v0/b/${LEGACY_BUCKET}/o/a.png?alt=media&token=t`;
-    assert.deepEqual(resolveAppImageSource({ src: legacy }), { displaySrc: legacy, unoptimized: false });
-    const other = "https://example.com/a.png";
-    assert.deepEqual(resolveAppImageSource({ src: other }), { displaySrc: other, unoptimized: true });
-    // "/" 始まり・blob: のプレビューは従来どおり素通し
-    assert.deepEqual(resolveAppImageSource({ src: "/images/a.png" }), { displaySrc: "/images/a.png", unoptimized: false });
-    assert.deepEqual(resolveAppImageSource({ src: "blob:http://localhost/x" }), {
-      displaySrc: "blob:http://localhost/x",
-      unoptimized: true,
-    });
-  });
-
-  test("pub ref → 公開 base の URL（最適化可）。base が無ければ fallback", () => {
-    assert.deepEqual(resolveAppImageSource({ src: PUB_REF }), {
-      displaySrc: `${PUB_BASE}/user.avatar/${LEDGER_ID}.webp`,
-      unoptimized: false,
-    });
-    assert.equal(isOptimizableSrc("https://storage.googleapis.com/other-bucket/a.webp"), false);
-    delete process.env.NEXT_PUBLIC_STORAGE_PUBLIC_BASE_URL;
-    assert.deepEqual(resolveAppImageSource({ src: PUB_REF, fallbackSrc: "/images/none.png" }), {
-      displaySrc: "/images/none.png",
-      unoptimized: false,
-    });
-  });
-
-  test("priv ref → 固定 URL。呼び出し側が unoptimized={false} でも unoptimized", () => {
-    const expected = { displaySrc: `/api/storage/objects/${LEDGER_ID}`, unoptimized: true };
-    assert.deepEqual(resolveAppImageSource({ src: PRIV_REF }), expected);
-    assert.deepEqual(resolveAppImageSource({ src: PRIV_REF, unoptimized: false }), expected);
-    // "/" 始まりだが最適化は通さない（"/" 判定より先）
-    assert.equal(isOptimizableSrc(`/api/storage/objects/${LEDGER_ID}`), false);
-    // fallback 側に ref を渡しても同じ
-    assert.deepEqual(resolveAppImageSource({ src: null, fallbackSrc: PRIV_REF, unoptimized: false }), expected);
-  });
-
-  test("空・解析できない ref・読み込み失敗は fallback、無ければ画像なし", () => {
-    assert.deepEqual(resolveAppImageSource({ src: "" }), { displaySrc: undefined, unoptimized: undefined });
-    assert.deepEqual(resolveAppImageSource({ src: "storage://main/x/y.png", fallbackSrc: "/f.png" }), {
-      displaySrc: "/f.png",
-      unoptimized: false,
-    });
-    assert.deepEqual(resolveAppImageSource({ src: PUB_REF, fallbackSrc: "/f.png", failed: true }), {
-      displaySrc: "/f.png",
-      unoptimized: false,
-    });
   });
 
   test("動画の再取得 query は既存の query を残して足す", () => {

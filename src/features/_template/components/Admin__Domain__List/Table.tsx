@@ -3,11 +3,16 @@
 "use client";
 
 import type { __Domain__ } from "@/features/__domain__/entities";
-import { DataTable, TableCellAction, type DataTableColumn } from "@/lib/tableSuite";
-import { EditButton, DeleteButton } from "@/lib/crud/components";
+import { useMemo } from "react";
+import { BulkActionItems, DataTable, RecordSelectionTable, TableCellAction, selectBulkActions, type DataTableColumn } from "@/lib/tableSuite";
+import { adminBulkActions } from "@/features/__domain__/extensions/adminBulkActions";
+import { useAdminBulkActionCan } from "@/features/core/user/hooks/useAdminBulkActionCan";
+import { EditButton, DeleteButton } from "@/lib/crud";
 __DUPLICATE_IMPORT__import presenters from "@/features/__domain__/presenters";
 import { buildDomainColumns } from "@/lib/crud";
-import { UI_BEHAVIOR_CONFIG } from "@/config/ui/ui-behavior-config";
+import { formatDateJa } from "@/utils/date";
+import { truncateJapanese } from "@/utils/string";
+import { adminConfig } from "@/features/admin/config";
 import { domainDisplay as __domain__Display } from "@/features/__domain__/entities/display";
 
 export type Admin__Domain__ListTableProps = {
@@ -18,11 +23,13 @@ export type Admin__Domain__ListTableProps = {
   __domains__?: __Domain__[];
 };
 
-const [{ adminDataTable }] = UI_BEHAVIOR_CONFIG;
-const adminDataTableFallback = adminDataTable?.emptyFieldFallback ?? "(未設定)";
+const { dataTable } = adminConfig;
+const adminDataTableFallback = dataTable.emptyFieldFallback ?? "(未設定)";
 
 const columns: DataTableColumn<__Domain__>[] = buildDomainColumns<__Domain__>({
   config: __domain__Display,
+  formatDate: formatDateJa,
+  truncate: truncateJapanese,
   presenters,
   actionColumn: {
     header: "操作",
@@ -36,10 +43,25 @@ const columns: DataTableColumn<__Domain__>[] = buildDomainColumns<__Domain__>({
 });
 
 export default function Admin__Domain__ListTable({ __domains__ }: Admin__Domain__ListTableProps) {
-  return <DataTable
+  // 一括操作: 受け口 adminBulkActions の項目(adminBulkActions/<名前>.tsx。D149)。項目が無ければ素の表
+  const can = useAdminBulkActionCan();
+  const bulkActionItems = useMemo(() => selectBulkActions(Object.values(adminBulkActions), { can }), [can]);
+
+  if (bulkActionItems.length === 0) {
+    return <DataTable
+      items={__domains__ ?? []}
+      columns={columns}
+      getKey={(d) => d.id}
+      emptyValueFallback={adminDataTableFallback}
+    />;
+  }
+  return <RecordSelectionTable
     items={__domains__ ?? []}
     columns={columns}
     getKey={(d) => d.id}
     emptyValueFallback={adminDataTableFallback}
+    // 行に操作のボタンがあるので、選択はチェックボックスだけ
+    selectionBehavior="checkbox"
+    bulkActions={(selection) => <BulkActionItems items={bulkActionItems} selection={selection} />}
   />;
 }

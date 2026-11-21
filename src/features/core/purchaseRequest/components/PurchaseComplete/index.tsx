@@ -9,13 +9,11 @@ import { CheckCircle } from "lucide-react";
 import { Stack } from "@/components/Layout/Stack";
 import { Flex } from "@/components/Layout/Flex";
 import { Para } from "@/components/TextBlocks/Para";
-import { LinkButton } from "@/components/Form/Button/LinkButton";
-import { Spinner } from "@/components/Overlays/Loading/Spinner";
+import { LinkButton } from "@/components/Button/LinkButton";
+import { InlineLoader } from "@/components/Overlays/Loading";
 import { usePurchaseStatus } from "@/features/core/purchaseRequest/hooks/usePurchaseStatus";
 import { CurrencyDisplay, getCurrencyConfigBySlug } from "@/features/core/wallet";
 import { useGoogleAdsConversion } from "@/lib/googleTag";
-import { MilestoneNotifications } from "@/features/core/milestone/components/MilestoneNotifications";
-import type { PersistedMilestoneResult } from "@/features/core/milestone/types/milestone";
 
 export type PurchaseCompleteProps = {
   /** URLスラッグ */
@@ -50,15 +48,13 @@ export function PurchaseComplete({ slug }: PurchaseCompleteProps) {
 
   if (loading) {
     return (
-      <Flex justify="center" padding="lg">
-        <Spinner className="h-8 w-8" />
-      </Flex>
+      <InlineLoader size="lg" />
     );
   }
 
   if (error) {
     return (
-      <Stack space={8}>
+      <Stack gap="xl">
         <Para tone="destructive" align="center">
           {error}
         </Para>
@@ -72,8 +68,8 @@ export function PurchaseComplete({ slug }: PurchaseCompleteProps) {
   }
 
   return (
-    <Stack space={8}>
-      <Flex direction="column" align="center" gap="md">
+    <Stack gap="xl">
+      <Flex direction="column" align="center" gap="lg">
         <CheckCircle className="h-16 w-16 text-success-text" />
 
         <Para align="center" size="lg" weight="bold">
@@ -81,9 +77,9 @@ export function PurchaseComplete({ slug }: PurchaseCompleteProps) {
         </Para>
 
         {purchaseInfo && (
-          <Stack appearance="surface" padding="md" space={4} className="rounded-lg">
+          <Stack appearance="surface" padding={{ base: "sm", sm: "md" }} gap="md" className="rounded-lg">
             <Flex direction="column" gap="xs">
-              <Flex justify="between" gap="md" align="center">
+              <Flex justify="between" gap="lg" align="center">
                 <Para tone="muted" size="sm">購入数量</Para>
                 {currencyConfig && (
                   <CurrencyDisplay
@@ -95,7 +91,7 @@ export function PurchaseComplete({ slug }: PurchaseCompleteProps) {
                   />
                 )}
               </Flex>
-              <Flex justify="between" gap="md">
+              <Flex justify="between" gap="lg">
                 <Para tone="muted" size="sm">お支払い金額</Para>
                 <Para size="sm" weight="bold">
                   {purchaseInfo.paymentAmount.toLocaleString()} 円
@@ -103,10 +99,6 @@ export function PurchaseComplete({ slug }: PurchaseCompleteProps) {
               </Flex>
             </Flex>
           </Stack>
-        )}
-
-        {purchaseInfo?.milestoneResults && (purchaseInfo.milestoneResults as PersistedMilestoneResult[]).length > 0 && (
-          <MilestoneNotifications results={purchaseInfo.milestoneResults as PersistedMilestoneResult[]} />
         )}
 
         <Para align="center" tone="muted" size="sm">

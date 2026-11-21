@@ -3,19 +3,22 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/lib/unsavedGuard";
 
-import { DataTable, RecordSelectionTable, TableCellAction, type DataTableColumn } from "@/lib/tableSuite";
-import { EditButton } from "@/lib/crud/components/Buttons";
-import { Button } from "@/components/Form/Button/Button";
+import { BulkActionItems, DataTable, RecordSelectionTable, TableCellAction, type DataTableColumn } from "@/lib/tableSuite";
+import { useUserAdminBulkActions } from "@/features/core/user/hooks/useUserAdminBulkActions";
+import { EditButton } from "@/lib/crud";
+import { Button } from "@/components/Button/Button";
 import Dialog from "@/components/Overlays/Dialog";
 import type { User } from "@/features/core/user/entities";
-import { UI_BEHAVIOR_CONFIG } from "@/config/ui/ui-behavior-config";
+import { adminConfig } from "@/features/admin/config";
 import presenters from "@/features/core/user/presenters";
 import AdminWalletAdjustModal from "@/features/core/wallet/components/AdminWalletAdjustModal";
 import AdminUserManageModal from "@/features/core/user/components/admin/AdminUserManageModal";
 import { UserAdminMemoCell } from "@/features/core/user/components/common/UserAdminMemoCell";
-import { APP_FEATURES } from "@/config/app/app-features.config";
+import { userConfig } from "@/features/user/config";
+import { walletConfig } from "@/features/wallet/config";
+import { useGate } from "@/featureGate/client";
 import { useSoftDeleteUser } from "@/features/core/user/hooks/useSoftDeleteUser";
 import { useToast } from "@/lib/toast";
 import { err } from "@/lib/errors";
@@ -26,8 +29,8 @@ type Props = {
   editBasePath: string;
 };
 
-const [{ adminDataTable }] = UI_BEHAVIOR_CONFIG;
-const adminDataTableFallback = adminDataTable?.emptyFieldFallback ?? "(未設定)";
+const { dataTable } = adminConfig;
+const adminDataTableFallback = dataTable.emptyFieldFallback ?? "(未設定)";
 
 const createColumns = (
   editBasePath: string,
@@ -145,11 +148,13 @@ export default function ManagerialUserListTable({ users, editBasePath }: Props) 
   const { showToast } = useToast();
   const { trigger: triggerDelete, isMutating } = useSoftDeleteUser();
 
-  const enableWalletAdjust = APP_FEATURES.wallet.enabled && APP_FEATURES.wallet.enableAdminBalanceAdjust;
-  const enableUserManagement = APP_FEATURES.adminConsole.enableUserManagement;
-  const enableUserMemo = APP_FEATURES.adminConsole.enableUserMemo;
-  const { enableSelectionTable, selectionBehavior, bulkActionsAlwaysVisible } = APP_FEATURES.adminConsole.userListPage;
+  const enableWalletAdjust = useGate().enabled("wallet") && walletConfig.enableAdminBalanceAdjust;
+  const enableUserManagement = userConfig.enableUserManagement;
+  const enableUserMemo = userConfig.enableUserMemo;
+  const { enableSelectionTable, selectionBehavior, selectionMode } = userConfig.userListPage;
   const useSelectionTable = enableSelectionTable.managerial;
+  // 一括操作: 受け口 adminBulkActions の項目(上流の既定 + fork の項目。D149)
+  const bulkActionItems = useUserAdminBulkActions("managerial");
 
   const handleOpenAdjust = useCallback((user: User) => setAdjustTarget(user), []);
   const handleCloseAdjust = useCallback(() => setAdjustTarget(null), []);
@@ -196,8 +201,8 @@ export default function ManagerialUserListTable({ users, editBasePath }: Props) 
           getKey={(user) => user.id}
           emptyValueFallback={adminDataTableFallback}
           selectionBehavior={selectionBehavior}
-          bulkActionsAlwaysVisible={bulkActionsAlwaysVisible}
-          bulkActions={() => null}
+          selectionMode={selectionMode}
+          bulkActions={(selection) => <BulkActionItems items={bulkActionItems} selection={selection} />}
         />
       ) : (
         <DataTable

@@ -8,8 +8,8 @@
 
 import type { NextRequest, NextResponse } from "next/server";
 
-import type { RateLimitCategory } from "@/config/app/rate-limit.config";
-import type { DomainApiAccessRule, DomainRegistry } from "@/lib/domain";
+import type { DomainRegistry } from "@/lib/domain";
+import type { DomainApiAccessRule } from "@/lib/domainAccess";
 
 /**
  * access の評価結果
@@ -29,7 +29,10 @@ export type RouteUserBase<TStatus extends string = string> = {
 /** 利用者の束（features/core/auth が export する） */
 export type RouteUserDeps<TUser extends RouteUserBase<TStatus>, TStatus extends string> = {
   /**
-   * Cookie から DB 同期の利用者を解く（未ログイン・失効なら null）。
+   * Cookie から DB 同期の利用者を解く。
+   * - null = 利用者がいないと分かった（未ログイン・失効・削除）→ access により 401 / public は ctx.user null
+   * - throw = 確かめられない（DB 障害など）→ Factory が RouteUserUnavailableError（503、code "route_user_unavailable"）にする。
+   *   障害を null に畳まないこと（401 になりクライアントが未ログインと読む）。JWT のクレームにも落とさない
    * Factory はリクエストごとに 1 回だけ呼ぶ（同じリクエストの重複は持ち主側の cache で 1 回に）
    */
   resolveUser: () => Promise<TUser | null>;
@@ -51,13 +54,13 @@ export type RouteUserDeps<TUser extends RouteUserBase<TStatus>, TStatus extends 
 export type RouteAuthenticatedDevice<TDevice = unknown> = { device: TDevice & { deviceId: string; kind: string } };
 
 /** 登録端末の束（features/core/pairedDevice が export する） */
-export type RouteDeviceDeps<TAuthenticated extends RouteAuthenticatedDevice = RouteAuthenticatedDevice> = {
+export type RouteDeviceDeps<TAuthenticated extends RouteAuthenticatedDevice = RouteAuthenticatedDevice, TCategory extends string = string> = {
   /** リクエストの Cookie から端末を認証する（無い・失効・期限切れなら null） */
   authenticateRequestDevice: (req: NextRequest) => Promise<TAuthenticated | null>;
   /** 端末への応答の Cookie の期限を DB の期限に合わせて書き直す */
   syncPairedDeviceCookie: (response: NextResponse, req: NextRequest, authenticated: TAuthenticated) => NextResponse;
   /** 主体（端末 id / ユーザー id）単位のレート制限。超えていれば 429 の応答 */
-  checkPairedDeviceRateLimit: (category: RateLimitCategory, identifier: string) => Promise<NextResponse | null>;
+  checkPairedDeviceRateLimit: (category: TCategory, identifier: string) => Promise<NextResponse | null>;
   /** 端末の領域のエラーを応答にする（該当しなければ null） */
   pairedDeviceErrorResponse: (error: unknown) => NextResponse | null;
 };
@@ -68,10 +71,18 @@ export type RouteRateLimitResult = {
   resetAt: Date;
 };
 
-/** レート制限の束（features/core/rateLimit が export する） */
-export type RouteRateLimitDeps = {
+/** レート制限の束（features/core/rateLimit が export する）。TCategory = カテゴリの名前(wiring が渡す、既定 string) */
+export type RouteRateLimitDeps<TCategory extends string = string> = {
   /** IP・サブネット単位の判定。呼ぶとカウントが進む */
-  checkRateLimit: (category: RateLimitCategory, identifier: string) => Promise<RouteRateLimitResult>;
+  checkRateLimit: (category: TCategory, identifier: string) => Promise<RouteRateLimitResult>;
+};
+
+/**
+ * 機能を閉じる仕組み(門番)の口(省略可)。要求の住所が閉じた機能の物か。
+ * lib は門番を知らない: wiring が門番の判定を結ぶ(src/wiring/apiRoute.ts)。閉なら Factory は not_found と同じ 404 を返す(proxy の 404 の安全網)
+ */
+export type RouteGateDeps = {
+  isClosed: (pathname: string) => boolean;
 };
 
 /** createRouteFactories に渡す束 */
@@ -79,10 +90,13 @@ export type RouteFactoryDeps<
   TUser extends RouteUserBase<TStatus>,
   TStatus extends string,
   TAuthenticated extends RouteAuthenticatedDevice = RouteAuthenticatedDevice,
+  TCategory extends string = string,
 > = {
   user: RouteUserDeps<TUser, TStatus>;
-  device: RouteDeviceDeps<TAuthenticated>;
-  rateLimit: RouteRateLimitDeps;
+  device: RouteDeviceDeps<TAuthenticated, TCategory>;
+  rateLimit: RouteRateLimitDeps<TCategory>;
   /** 汎用 CRUD（/api/[domain]/**）がドメイン名から行（access・遅延 service）を引く登録表 */
   domains: DomainRegistry;
+  /** 門番の口(省略時 = 住所では閉じない) */
+  gate?: RouteGateDeps;
 };

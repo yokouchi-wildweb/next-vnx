@@ -4,17 +4,17 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { createApiRoute } from "@/wiring/apiRoute";
-import { APP_FEATURES } from "@/config/app/app-features.config";
-import { CURRENCY_CONFIG, type WalletType } from "@/config/app/currency.config";
+import { resolveAdminAdjustReason } from "@/features/core/wallet/services/server/wrappers/reasonKey";
+import { walletConfig, type WalletType } from "@/features/wallet/config";
+import { REASON_CATEGORY_VALUES } from "@/features/walletHistory/config";
 import { walletService } from "@/features/core/wallet/services/server/walletService";
 import { sendAdjustmentNotification } from "@/features/core/wallet/services/server/notification/sendAdjustmentNotification";
 import type { WalletAdjustRequestPayload } from "@/features/core/wallet/services/types";
 import { WalletHistoryMetaSchema } from "@/features/core/walletHistory/entities/schema";
-import { REASON_CATEGORY_VALUES } from "@/config/app/wallet-reason-category.config";
 
 type Params = { userId: string };
 
-const walletTypeValues = Object.keys(CURRENCY_CONFIG) as [WalletType, ...WalletType[]];
+const walletTypeValues = Object.keys(walletConfig.currency) as [WalletType, ...WalletType[]];
 
 const WalletAdjustPayloadSchema = z
   .object({
@@ -26,7 +26,9 @@ const WalletAdjustPayloadSchema = z
       .trim()
       .max(200, { message: "理由は200文字以内で入力してください。" })
       .optional(),
-    reasonCategory: z.enum(REASON_CATEGORY_VALUES).default("admin_adjustment"),
+    // 省略 = admin_adjustment(固定キー admin_adjustment)。reasonKey を渡すと区分は種類から決まる
+    reasonCategory: z.enum(REASON_CATEGORY_VALUES).optional(),
+    reasonKey: z.string().trim().min(1).max(100).optional(),
     requestBatchId: z.string().uuid().optional(),
     meta: WalletHistoryMetaSchema.nullable().optional(),
   })
@@ -80,12 +82,12 @@ export const POST = createApiRoute<Params, unknown, { roleCategories: string[] }
       sourceType: "admin_action",
       requestBatchId: payload.requestBatchId,
       reason: payload.reason,
-      reasonCategory: payload.reasonCategory,
+      ...resolveAdminAdjustReason(payload),
       meta: mergedMeta,
     });
 
     // 操作タイプに応じて通知を送信（Safe版: 失敗しても本体処理に影響しない）
-    const notifyFlags = APP_FEATURES.wallet.notifyOnAdjust;
+    const notifyFlags = walletConfig.notifyOnAdjust;
     const shouldNotify = notifyFlags[payload.changeMethod.toLowerCase() as keyof typeof notifyFlags] ?? false;
     if (shouldNotify) {
       await sendAdjustmentNotification({

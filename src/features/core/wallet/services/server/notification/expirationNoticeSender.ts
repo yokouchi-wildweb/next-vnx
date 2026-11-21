@@ -2,19 +2,20 @@
 // 失効通知（予告・本通知）共通の送信処理
 //
 // 1ページ分の送信ジョブを受け取り、送信済みの除外 → 送信対象の絞り込み → 送信 を行う。
-// 文面は wallet-expiration.config.ts の copy（プレースホルダ付き文字列）を差し込んで作る。
+// 文面は連絡の定義(messages/expiringNotice.ts・expiredNotice.ts)、送る口は messagingService.sendMessage。
+// ジョブは定義に差し込む値(vars)を持ち、宛名(displayName)とサービスの短い名前はここで足す。
+// 経路は連絡の種類が決める(D86)ので渡さない。メール未登録の人はメールの行が宛先なし(no_address)になり、ほかの経路で届く。
 
 import { inArray } from "drizzle-orm";
 import { db } from "@/lib/drizzle";
-import { isDomainError } from "@/lib/errors/domainError";
+import { isDomainError } from "@/lib/errors";
+import { business } from "@/business";
 import { UserTable } from "@/features/core/user/entities/drizzle";
 import { messagingService } from "@/features/core/messaging/services/server/messagingService";
 import type { MessagingSource } from "@/features/core/messaging/constants/sources";
-import {
-  WALLET_EXPIRATION_NOTICE_SETTINGS,
-  type WalletExpirationNoticeChannel,
-  type WalletExpirationNoticeCopy,
-} from "@/config/app/wallet-expiration.config";
+import type { MessageDefinition } from "@/lib/messaging";
+import { messageRegistry } from "@/registry/messageRegistry";
+import { walletConfig } from "@/features/wallet/config";
 
 /**
  * 連続でこの件数失敗したら、その実行を打ち切る。
@@ -27,12 +28,24 @@ export type ExpirationNoticeJob = {
   userId: string;
   /** 二重送信防止キー（同じ通知対象には常に同じ値になること） */
   idempotencyKey: string;
-  channels: WalletExpirationNoticeChannel[];
-  copy: WalletExpirationNoticeCopy;
-  /** copy のプレースホルダに差し込む値 */
+  /** 送る連絡の定義(失効の予告か本通知、config の messageKey で fork の連絡にも向く) */
+  message: MessageDefinition;
+  /** 定義の vars のうち宛名・サービスの短い名前を除いた値(送る時に足す) */
   vars: Record<string, string>;
   source: MessagingSource;
 };
+
+/**
+ * config の messageKey から送る連絡の定義を引く(省略・上流の鍵 = 上流の定義)。
+ * @throws Error 生成の一覧に無い鍵(config の誤り。送らずに止める)
+ */
+export async function noticeMessageOf(messageKey: string | undefined, upstream: MessageDefinition): Promise<MessageDefinition> {
+  if (!messageKey || messageKey === upstream.key) return upstream;
+  const entry = (messageRegistry as Record<string, { definition: () => Promise<{ message?: MessageDefinition }> } | undefined>)[messageKey];
+  const message = entry ? (await entry.definition()).message : undefined;
+  if (!message) throw new Error(`walletConfig の失効通知の messageKey ${messageKey} は連絡の一覧(src/registry/messageRegistry.ts)に無い`);
+  return message;
+}
 
 export type ExpirationNoticeCounts = {
   /** 送信できた件数（指定チャネルのうち1つ以上が成功） */
@@ -43,11 +56,9 @@ export type ExpirationNoticeCounts = {
   skippedStatus: number;
   /** demo ユーザーのためスキップした件数 */
   skippedDemo: number;
-  /** 送れるチャネルが無かった件数（メールのみ指定でメール未登録 等） */
-  skippedNoChannel: number;
   /** ユーザーが存在しない、または削除済み（deleted_at あり）だった件数 */
   skippedUserMissing: number;
-  /** 送信に失敗した件数（再実行しても再送されない。message_dispatches で確認する） */
+  /** 送信に失敗した件数（再実行しても再送されない。message_dispatches・message_deliveries で確認する） */
   failed: number;
 };
 
@@ -57,7 +68,6 @@ export function createExpirationNoticeCounts(): ExpirationNoticeCounts {
     alreadySent: 0,
     skippedStatus: 0,
     skippedDemo: 0,
-    skippedNoChannel: 0,
     skippedUserMissing: 0,
     failed: 0,
   };
@@ -88,28 +98,18 @@ export class ExpirationNoticeStopError extends Error {
   }
 }
 
-/** copy のプレースホルダ {{name}} を差し込む。未定義の名前はそのまま残す */
-export function renderNoticeText(template: string, vars: Record<string, string>): string {
-  return template.replace(/\{\{(\w+)\}\}/g, (match, name: string) => vars[name] ?? match);
-}
-
-async function sendOne(
-  job: ExpirationNoticeJob,
-  channels: WalletExpirationNoticeChannel[],
-): Promise<"sent" | "alreadySent" | "failed"> {
+async function sendOne(job: ExpirationNoticeJob, displayName: string): Promise<"sent" | "alreadySent" | "failed"> {
   try {
-    const result = await messagingService.send({
-      recipient: { id: job.userId },
-      channels,
-      emailSubject: renderNoticeText(job.copy.emailSubject, job.vars),
-      emailBody: renderNoticeText(job.copy.emailBody, job.vars),
-      notificationTitle: renderNoticeText(job.copy.notificationTitle, job.vars),
-      notificationBody: renderNoticeText(job.copy.notificationBody, job.vars),
+    const result = await messagingService.sendMessage(job.message, {
+      recipient: { userId: job.userId },
+      vars: { ...job.vars, displayName, serviceNameShort: business.serviceNameShort },
       source: job.source,
       idempotencyKey: job.idempotencyKey,
     });
-    const { email, inApp } = result.recipient;
-    return email.succeeded || inApp.succeeded ? "sent" : "failed";
+    // 1 つ以上の経路で送れた(sent)か、一時の失敗で送り直し待ち(queued、cron が送る)なら送った扱い
+    return result.deliveries.some((delivery) => delivery.status === "sent" || delivery.status === "queued")
+      ? "sent"
+      : "failed";
   } catch (error) {
     // 並走した別の実行が先に送った場合
     if (isDomainError(error) && error.status === 409) return "alreadySent";
@@ -140,9 +140,7 @@ export async function sendExpirationNoticeJobs(
   if (jobs.length === 0) return;
 
   // 1. 送信済みを除外（再実行で同じ対象を読み直したときに send() を空振りさせない）
-  const existingKeys = await messagingService.findExistingIdempotencyKeys(
-    jobs.map((job) => job.idempotencyKey),
-  );
+  const existingKeys = await messagingService.existingIdempotencyKeys(jobs.map((job) => job.idempotencyKey));
   const pending = jobs.filter((job) => !existingKeys.has(job.idempotencyKey));
   counts.alreadySent += jobs.length - pending.length;
   if (pending.length === 0) return;
@@ -152,6 +150,7 @@ export async function sendExpirationNoticeJobs(
     .select({
       id: UserTable.id,
       status: UserTable.status,
+      name: UserTable.name,
       email: UserTable.email,
       isDemo: UserTable.isDemo,
       deletedAt: UserTable.deletedAt,
@@ -159,9 +158,9 @@ export async function sendExpirationNoticeJobs(
     .from(UserTable)
     .where(inArray(UserTable.id, [...new Set(pending.map((job) => job.userId))]));
   const userById = new Map(users.map((user) => [user.id, user]));
-  const targetStatuses = WALLET_EXPIRATION_NOTICE_SETTINGS.targetStatuses;
+  const targetStatuses = walletConfig.expirationNoticeSettings.targetStatuses;
 
-  const sendable: { job: ExpirationNoticeJob; channels: WalletExpirationNoticeChannel[] }[] = [];
+  const sendable: { job: ExpirationNoticeJob; displayName: string }[] = [];
   for (const job of pending) {
     const user = userById.get(job.userId);
     // 汎用の remove は deleted_at を入れるだけで status を変えないため、ステータスとは別に見る
@@ -177,21 +176,16 @@ export async function sendExpirationNoticeJobs(
       counts.skippedStatus += 1;
       continue;
     }
-    // メール未登録のユーザーはメールを外す（サービス内通知が指定されていればそれだけ送る）
-    const channels = job.channels.filter((channel) => channel !== "email" || Boolean(user.email));
-    if (channels.length === 0) {
-      counts.skippedNoChannel += 1;
-      continue;
-    }
-    sendable.push({ job, channels });
+    // 宛名は前のお知らせのメールと同じ(名前が無ければ「お客様」)。メール未登録ならメールの行は no_address(送る口が決める)
+    sendable.push({ job, displayName: user.name ?? "お客様" });
   }
 
   // 3. 送信（sendConcurrency 件ずつ）
-  const concurrency = Math.max(1, Math.floor(WALLET_EXPIRATION_NOTICE_SETTINGS.sendConcurrency));
+  const concurrency = Math.max(1, Math.floor(walletConfig.expirationNoticeSettings.sendConcurrency));
   for (let i = 0; i < sendable.length; i += concurrency) {
     if (Date.now() >= deadline.getTime()) throw new ExpirationNoticeStopError("deadline");
     const slice = sendable.slice(i, i + concurrency);
-    const outcomes = await Promise.all(slice.map(({ job, channels }) => sendOne(job, channels)));
+    const outcomes = await Promise.all(slice.map(({ job, displayName }) => sendOne(job, displayName)));
     for (const outcome of outcomes) {
       if (outcome === "failed") {
         counts.failed += 1;

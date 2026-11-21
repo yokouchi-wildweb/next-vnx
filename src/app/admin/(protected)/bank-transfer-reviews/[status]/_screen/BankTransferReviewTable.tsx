@@ -1,8 +1,8 @@
 // src/app/admin/(protected)/bank-transfer-reviews/[status]/_screen/BankTransferReviewTable.tsx
 //
 // 銀行振込レビュー一覧テーブル。
-// 行クリックで複数行を選択でき、選択時はバルクアクション「メール一斉送信」を
-// 表示する。承認/拒否などの判定は最右の操作列「承認作業」ボタンから
+// 行クリックで複数行を選択でき、選択時は一括操作(受け口 adminBulkActions の項目。上流の既定 = メール一斉送信、
+// fork は項目を足す)を表示する。承認/拒否などの判定は最右の操作列「承認作業」ボタンから
 // 詳細モーダルを開いて行う。
 // レビュー側の status はタブで切り替えるため列としては表示しない。
 
@@ -11,17 +11,18 @@
 import { useMemo, type Key } from "react";
 import { Pencil } from "lucide-react";
 
-import { RecordSelectionTable, type DataTableColumn } from "@/lib/tableSuite";
+import { BulkActionItems, RecordSelectionTable, type DataTableColumn } from "@/lib/tableSuite";
 import { SoftBadge } from "@/components/Badge/SoftBadge";
-import { Button } from "@/components/Form/Button";
+import { Button } from "@/components/Button/Button";
+import { Flex } from "@/components/Layout/Flex";
+import { Span } from "@/components/TextBlocks/Span";
 import { PromptPopover } from "@/components/Overlays/Popover";
-import { BulkSendEmailButton } from "@/components/BulkSendEmail";
-import {
-  adminBulkSendBankTransferReviewEmail,
-  type AdminBankTransferReviewListItem,
-  type BankTransferReviewMode,
-  type BankTransferReviewStatus,
+import type {
+  AdminBankTransferReviewListItem,
+  BankTransferReviewMode,
+  BankTransferReviewStatus,
 } from "@/features/core/bankTransferReview";
+import { useBankTransferReviewAdminBulkActions } from "@/features/core/bankTransferReview/hooks/useBankTransferReviewAdminBulkActions";
 
 import {
   approvalSourceBadgeVariant,
@@ -34,7 +35,7 @@ import {
   formatPurchaseRequestStatusLabel,
   modeBadgeVariant,
   purchaseRequestStatusBadgeVariant,
-} from "./formatters";
+} from "@/features/core/bankTransferReview/presenters";
 
 type Props = {
   /** 現在表示中のタブ。要確認タブのときは「理由」列を出す */
@@ -150,14 +151,16 @@ export function BankTransferReviewTable({
                   item.review.needs_check_context,
                 );
                 return (
-                  <div className="flex flex-col gap-0.5">
+                  <Flex direction="column" className="gap-0.5">
                     <SoftBadge variant="warning" size="sm">
                       {formatNeedsCheckReasonLabel(reason)}
                     </SoftBadge>
                     {summary ? (
-                      <span className="text-xs text-muted-foreground">{summary}</span>
+                      <Span size="xs" weight="inherit" tone="muted">
+                        {summary}
+                      </Span>
                     ) : null}
-                  </div>
+                  </Flex>
                 );
               },
               width: "240px",
@@ -210,11 +213,13 @@ export function BankTransferReviewTable({
         // 送付履歴の追記もこの列・ポップオーバーで確認できる。
         render: (item) =>
           item.review.admin_memo ? (
-            <span className="text-sm truncate max-w-[200px] block">
+            <Span size="sm" weight="inherit" className="truncate max-w-[200px] block">
               {item.review.admin_memo}
-            </span>
+            </Span>
           ) : (
-            <span className="text-sm text-muted-foreground">メモを追加</span>
+            <Span size="sm" weight="inherit" tone="muted" className="inline">
+              メモを追加
+            </Span>
           ),
         cellAction: {
           popover: (item, trigger) => (
@@ -267,6 +272,9 @@ export function BankTransferReviewTable({
     ],
   );
 
+  // 一括操作: 受け口 adminBulkActions の項目(上流の既定 = メール一斉送信 + fork の項目。D86)
+  const bulkActionItems = useBankTransferReviewAdminBulkActions();
+
   return (
     <RecordSelectionTable
       items={items}
@@ -277,22 +285,10 @@ export function BankTransferReviewTable({
       selectionBehavior="row"
       selectedKeys={selectedKeys}
       onSelectionChange={(keys) => onSelectionChange(keys)}
-      bulkActionsAlwaysVisible
-      bulkActionsEmptyMessage="レビューを選択するとメールを一斉送信できます"
+      selectionMode="always"
+      bulkActionsEmptyMessage="レビューを選択すると一括操作できます"
       bulkActions={(selection) => (
-        <BulkSendEmailButton
-          ids={selection.selectedIds}
-          onSend={adminBulkSendBankTransferReviewEmail}
-          recordNoun="振込レビュー"
-          defaultNotificationTitle="お振込に関するお知らせ"
-          defaultNotificationBody={`お振込のご確認に関する重要なお知らせをメールにて送付しております。
-お手数をおかけいたしますが、ご確認のほどお願いいたします。`}
-          subjectPlaceholder="例: お振込内容の確認のお願い"
-          onSuccess={() => {
-            selection.clear();
-            onBulkActionDone();
-          }}
-        />
+        <BulkActionItems items={bulkActionItems} selection={selection} onDone={onBulkActionDone} />
       )}
     />
   );

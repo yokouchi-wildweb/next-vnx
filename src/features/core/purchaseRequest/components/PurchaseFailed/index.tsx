@@ -7,7 +7,7 @@ import { XCircle } from "lucide-react";
 import { Stack } from "@/components/Layout/Stack";
 import { Flex } from "@/components/Layout/Flex";
 import { Para } from "@/components/TextBlocks/Para";
-import { LinkButton } from "@/components/Form/Button/LinkButton";
+import { LinkButton } from "@/components/Button/LinkButton";
 import { getCurrencyConfigBySlug } from "@/features/core/wallet";
 
 /**
@@ -57,8 +57,8 @@ export function PurchaseFailed({ slug }: PurchaseFailedProps) {
   const errorMessage = getErrorMessage(reason, errorCode);
 
   return (
-    <Stack space={8}>
-      <Flex direction="column" align="center" gap="md">
+    <Stack gap="xl">
+      <Flex direction="column" align="center" gap="lg">
         <XCircle className="h-16 w-16 text-destructive-text" />
 
         <Para align="center" size="lg" weight="bold">

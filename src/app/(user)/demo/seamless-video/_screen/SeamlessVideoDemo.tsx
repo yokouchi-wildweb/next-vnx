@@ -14,11 +14,15 @@ import {
   type ValidationReport,
 } from "@/lib/seamlessVideo";
 import { SortableList, type ReorderResult } from "@/lib/sortableList";
-import { Button } from "@/components/Form/Button";
+import { Button } from "@/components/Button/Button";
 import { Block } from "@/components/Layout/Block";
 import { Flex } from "@/components/Layout/Flex";
 import { Stack } from "@/components/Layout/Stack";
-import { Para, SecTitle } from "@/components/TextBlocks";
+import { Para } from "@/components/TextBlocks/Para";
+import { SecTitle } from "@/components/TextBlocks/SecTitle";
+import { Span } from "@/components/TextBlocks/Span";
+import { BooleanCheckboxInput } from "@/components/Input/BooleanCheckboxInput";
+import { Input } from "@/components/Input/Input";
 
 type FragmentItem = {
   id: string;
@@ -37,9 +41,9 @@ function itemStatus(item: FragmentItem): "ok" | "warning" | "ng" {
 }
 
 const STATUS_STYLE: Record<"ok" | "warning" | "ng", { label: string; className: string }> = {
-  ok: { label: "OK", className: "bg-success/15 text-success" },
-  warning: { label: "警告", className: "bg-warning/15 text-warning" },
-  ng: { label: "NG", className: "bg-destructive/15 text-destructive" },
+  ok: { label: "OK", className: "bg-success/15 text-success-text" },
+  warning: { label: "警告", className: "bg-warning/15 text-warning-text" },
+  ng: { label: "NG", className: "bg-destructive/15 text-destructive-text" },
 };
 
 // 環境サポート状況は不変なので useSyncExternalStore で読む(SSR スナップショットは非対応扱い)。
@@ -128,10 +132,10 @@ export function SeamlessVideoDemo() {
   }, [playMuxedAudio, videoRef, status]);
 
   return (
-    <Stack space={6}>
+    <Stack gap="lg">
       {/* 環境サポート */}
       <Block className="rounded-lg border bg-muted/40 p-4">
-        <Stack space={2}>
+        <Stack gap="xs">
           <SecTitle size="sm">この環境のサポート状況</SecTitle>
           <Para size="sm" tone="muted">
             MSE: {env.mse ? "対応" : "非対応"}
@@ -143,7 +147,7 @@ export function SeamlessVideoDemo() {
             これ未満の iOS では MSE 非対応のため連結再生できません。
           </Para>
           {!env.mse && (
-            <Para size="sm" className="text-destructive">
+            <Para size="sm" className="text-destructive-text">
               この環境は MSE 非対応のため連結再生できません(iPhone Safari は iOS 17.1+ が必要)。
             </Para>
           )}
@@ -152,7 +156,7 @@ export function SeamlessVideoDemo() {
 
       {/* ファイル選択 */}
       <Block className="rounded-lg border p-4">
-        <Stack space={3}>
+        <Stack gap="sm">
           <SecTitle size="sm">1. fmp4 フラグメントを選択</SecTitle>
           <Para size="sm" tone="muted">
             統一プロファイルへ変換済みの fmp4 を複数選択してください(このデモは変換しません)。選択時に自動で検証します。
@@ -175,7 +179,7 @@ export function SeamlessVideoDemo() {
           </Block>
 
           <Flex gap="xs" align="center" wrap="wrap">
-            <input
+            <Input
               ref={fileInputRef}
               type="file"
               accept="video/mp4,.mp4,.m4v"
@@ -207,22 +211,22 @@ export function SeamlessVideoDemo() {
             report.ok ? "border-success/40 bg-success/5" : "border-destructive/40 bg-destructive/5"
           }`}
         >
-          <Stack space={2}>
+          <Stack gap="xs">
             <SecTitle size="sm">検証結果: {report.ok ? "連結成立の見込みあり" : "問題あり"}</SecTitle>
             {report.mimeType && (
               <Para size="sm" tone="muted">
-                共通コーデック: <span className="font-mono">{report.mimeType}</span>
+                共通コーデック: <Span inline className="font-mono">{report.mimeType}</Span>
                 {" / 再生可否: "}
                 {report.supported ? "可" : "不可"}
               </Para>
             )}
             {report.errors.map((e, i) => (
-              <Para key={i} size="sm" className="text-destructive">
+              <Para key={i} size="sm" className="text-destructive-text">
                 ・{e}
               </Para>
             ))}
             {report.warnings.map((w, i) => (
-              <Para key={i} size="sm" className="text-warning">
+              <Para key={i} size="sm" className="text-warning-text">
                 ・{w}
               </Para>
             ))}
@@ -233,7 +237,7 @@ export function SeamlessVideoDemo() {
       {/* 並べ替え */}
       {items.length > 0 && (
         <Block className="rounded-lg border p-4">
-          <Stack space={3}>
+          <Stack gap="sm">
             <SecTitle size="sm">2. 連結順を並べ替え(順不同連結の検証)</SecTitle>
             <SortableList<FragmentItem>
               items={items}
@@ -244,15 +248,15 @@ export function SeamlessVideoDemo() {
                     const st = itemStatus(item);
                     const style = STATUS_STYLE[st];
                     return (
-                      <Stack space={1} className="min-w-0 flex-1">
+                      <Stack gap="2xs" className="min-w-0 flex-1">
                         <Flex gap="xs" align="center" className="min-w-0">
-                          <span className={`shrink-0 rounded px-1.5 py-0.5 text-xs font-medium ${style.className}`}>
+                          <Span size="xs" weight="medium" className={`shrink-0 rounded px-1.5 py-0.5 ${style.className}`}>
                             {style.label}
-                          </span>
-                          <span className="truncate font-medium">{item.name}</span>
+                          </Span>
+                          <Span size="inherit" weight="medium" className="truncate">{item.name}</Span>
                         </Flex>
                         {item.info && (
-                          <span className="text-xs text-muted-foreground">
+                          <Span size="xs" tone="muted">
                             {item.info.codec ?? "codec不明"} / {item.info.width ?? "?"}×{item.info.height ?? "?"} /{" "}
                             {item.info.isFragmented ? "fmp4" : "非fmp4"} /{" "}
                             {item.info.startsWithKeyframe === true
@@ -260,12 +264,12 @@ export function SeamlessVideoDemo() {
                               : item.info.startsWithKeyframe === false
                                 ? "非IDR始まり"
                                 : "先頭不明"}
-                          </span>
+                          </Span>
                         )}
                         {[...item.issues, ...item.warnings].map((msg, i) => (
-                          <span key={i} className="text-xs text-destructive">
+                          <Span key={i} size="xs" tone="destructive">
                             {msg}
-                          </span>
+                          </Span>
                         ))}
                       </Stack>
                     );
@@ -280,20 +284,18 @@ export function SeamlessVideoDemo() {
       {/* 再生 */}
       {items.length > 0 && (
         <Block className="rounded-lg border p-4">
-          <Stack space={4}>
+          <Stack gap="md">
             <Flex gap="xs" align="center" wrap="wrap" justify="between">
               <SecTitle size="sm">3. 継ぎ目なし連結再生</SecTitle>
-              <Flex gap="sm" align="center" wrap="wrap">
-                <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <input
-                    type="checkbox"
-                    checked={playMuxedAudio}
-                    onChange={(e) => setPlayMuxedAudio(e.target.checked)}
-                  />
-                  muxed音声を鳴らす(方式A確認)
-                </label>
-                <Button onClick={() => void handlePlay()} disabled={status === "loading" || !env.mse}>
-                  {status === "loading" ? "読み込み中..." : "連結して再生"}
+              <Flex gap="md" align="center" wrap="wrap">
+                <BooleanCheckboxInput value={playMuxedAudio} onChange={(checked) => setPlayMuxedAudio(Boolean(checked))} label={<Span size="xs" tone="muted">muxed音声を鳴らす(方式A確認)</Span>} />
+                <Button
+                  onClick={() => void handlePlay()}
+                  disabled={!env.mse}
+                  loading={status === "loading"}
+                  loadingLabel="読み込み中..."
+                >
+                  連結して再生
                 </Button>
               </Flex>
             </Flex>
@@ -303,14 +305,14 @@ export function SeamlessVideoDemo() {
             </Block>
 
             {/* 診断 */}
-            <Stack space={1}>
+            <Stack gap="2xs">
               <Para size="sm" tone="muted">
                 状態: {status}
                 {progress.total > 0 && ` / append: ${progress.appended}/${progress.total}`}
                 {duration != null && ` / 連結後尺: ${duration.toFixed(2)}s`}
               </Para>
               {error && (
-                <Para size="sm" className="text-destructive">
+                <Para size="sm" className="text-destructive-text">
                   エラー: {error.message}
                 </Para>
               )}

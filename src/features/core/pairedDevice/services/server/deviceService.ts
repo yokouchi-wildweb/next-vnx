@@ -6,28 +6,28 @@
 
 import { and, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
 
-import { PAIRED_DEVICE_CONFIG } from "@/config/app/paired-device.config";
+import { pairedDeviceConfig } from "@/features/pairedDevice/config";
 import { auditLogger } from "@/features/core/auditLog/services/server";
 import type { SessionUser } from "@/features/core/auth/entities/session";
 import {
   PAIRED_DEVICE_AUDIT_TARGET,
   type DevicePairingFlow,
-} from "@/features/core/pairedDevice/constants";
-import { DevicePairingTable, PairedDeviceTable } from "@/features/core/pairedDevice/entities/drizzle";
+} from "@/features/pairedDevice/constants";
+import { DevicePairingTable, PairedDeviceTable } from "@/features/pairedDevice/entities/drizzle";
 import type {
   PairedDevice,
   PairedDeviceForAdmin,
   PairedDeviceState,
-} from "@/features/core/pairedDevice/entities/model";
+} from "@/features/pairedDevice/entities/model";
 import type {
   CreatePairedDeviceInput,
   ListPairedDevicesInput,
   UpdatePairedDeviceInput,
-} from "@/features/core/pairedDevice/entities/schema";
-import type { DbTransaction } from "@/lib/crud/drizzle";
+} from "@/features/pairedDevice/entities/schema";
+import type { DbTransaction } from "@/lib/crud/server";
 import { db } from "@/lib/drizzle";
 
-import { isValidScopePattern } from "@/features/core/pairedDevice/utils/scopeContains";
+import { isValidScopePattern } from "@/features/pairedDevice/utils/scopeContains";
 
 import { pairedDeviceBase } from "./drizzleBase";
 import { isIdleExpired, resolveIdleRevokeDays } from "./deviceToken";
@@ -42,7 +42,7 @@ import {
   parseDeviceScope,
   resolveManageableScopes,
 } from "./kinds";
-import { getPublicColumns } from "@/lib/crud/drizzle/hiddenColumns";
+import { getPublicColumns } from "@/lib/crud/server";
 
 /** 操作者。HTTP ルートはセッションユーザー、CLI・cron は "system" */
 export type PairedDeviceActor = SessionUser | "system";
@@ -81,7 +81,7 @@ export function toPairedDeviceForAdmin(
   const online =
     state === "active" &&
     !!device.lastSeenAt &&
-    now.getTime() - device.lastSeenAt.getTime() <= PAIRED_DEVICE_CONFIG.onlineThresholdSeconds * 1000;
+    now.getTime() - device.lastSeenAt.getTime() <= pairedDeviceConfig.onlineThresholdSeconds * 1000;
   return {
     id: device.id,
     label: device.label,

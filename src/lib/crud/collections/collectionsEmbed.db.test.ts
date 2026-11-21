@@ -2,7 +2,7 @@
 // 他ドメインの withRelations で埋め込まれた主の行に、主の集まりが載るかの実 DB テスト（belongsTo / hasMany / belongsToMany・深さ 2）。
 // 開発 DB に専用の表 test_crud_emb_* を作り、終了時に DROP する（それ以外には書かない）。DATABASE_URL が無ければ全件 skip。
 // 主のサービスは作らない（表の登録 defineTableCollections だけで、主のサービスを読まない画面と同じ条件にする）。
-// 実行: pnpm test:crud-collections-db
+// 実行: pnpm test --db src/lib/crud/collections/collectionsEmbed.db.test.ts
 
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
@@ -14,7 +14,7 @@ import { config as loadEnv } from "dotenv";
 import { sql } from "drizzle-orm";
 import { pgTable, primaryKey, text, uuid } from "drizzle-orm/pg-core";
 
-const envFile = resolve(process.cwd(), process.env.APP_ENV ?? ".env.development");
+const envFile = resolve(process.cwd(), process.env.ENV_FILE ?? ".env.development");
 if (existsSync(envFile)) loadEnv({ path: envFile, quiet: true });
 
 const skip = (process.env.DATABASE_URL ?? "").trim().length === 0;
@@ -50,9 +50,9 @@ type Row = Record<string, any>;
 
 describe("集まりを持つ主の、他ドメインの withRelations での埋め込み（実 DB）", { skip }, () => {
   let db: typeof import("@/lib/drizzle").db;
-  let createCrudService: typeof import("@/lib/crud/drizzle").createCrudService;
-  let syncCollection: typeof import("@/lib/crud/drizzle").syncCollection;
-  let defineTableCollections: typeof import("@/lib/crud/collections/tableCollections").defineTableCollections;
+  let createCrudService: typeof import("../server").createCrudService;
+  let syncCollection: typeof import("../server").syncCollection;
+  let defineTableCollections: typeof import("./tableCollections").defineTableCollections;
   let ownerCollection: any;
   let loaderCalls = 0;
   const ids = { group: randomUUID(), owners: [randomUUID(), randomUUID(), randomUUID()], tag: randomUUID() };
@@ -67,8 +67,8 @@ describe("集まりを持つ主の、他ドメインの withRelations での埋�
 
   before(async () => {
     ({ db } = await import("@/lib/drizzle"));
-    ({ createCrudService, syncCollection } = await import("@/lib/crud/drizzle"));
-    ({ defineTableCollections } = await import("@/lib/crud/collections/tableCollections"));
+    ({ createCrudService, syncCollection } = await import("../server"));
+    ({ defineTableCollections } = await import("./tableCollections"));
 
     await dropTables();
     await db.execute(sql`create table test_crud_emb_groups (id uuid primary key, name text not null)`);
@@ -208,7 +208,7 @@ describe("集まりを持つ主の、他ドメインの withRelations での埋�
   });
 
   test("主のサービスを作ると、その表にも登録される（entities/drizzle.ts を手書きする主の経路）", async () => {
-    const { hasTableCollections } = await import("@/lib/crud/collections/tableCollections");
+    const { hasTableCollections } = await import("./tableCollections");
     assert.equal(hasTableCollections(PlainTable), false);
     createCrudService(PlainTable as never, {
       idType: "uuid",

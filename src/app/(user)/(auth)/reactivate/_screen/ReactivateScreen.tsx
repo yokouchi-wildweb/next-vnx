@@ -5,11 +5,11 @@
 //
 // 機能フラグ・ログイン・status の遷移制御は loader、復帰操作はセクションコンテナ Reactivate。
 
-import type { ScreenProps } from "@/lib/screens/types";
+import type { ScreenProps } from "@/lib/screens";
 import { UserPageTitle } from "@/app/(user)/_layout/PageTitle";
 import { UserPage } from "@/app/(user)/_layout/UserPage";
 import { Flex } from "@/components/Layout/Flex";
-import { Reactivate } from "@/features/core/user/components/Reactivate";
+import { Reactivate } from "@/features/core/accountLifecycle/components/Reactivate";
 
 import { loadReactivateScreen } from "./loader";
 
@@ -18,7 +18,7 @@ export async function ReactivateScreen(props: ScreenProps) {
 
   return (
     <UserPage containerType="narrowStack">
-      <Flex direction="column" justify="center" align="center" gap="md">
+      <Flex direction="column" justify="center" align="center" gap="lg">
         <UserPageTitle>アカウントの復帰</UserPageTitle>
         <Reactivate />
       </Flex>

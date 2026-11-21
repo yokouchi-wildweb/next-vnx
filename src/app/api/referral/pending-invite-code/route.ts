@@ -7,9 +7,9 @@
 // クライアント JS から直接読めないため、この公開エンドポイントがサーバーサイドで返す。
 // リクエスト元自身の cookie の中身を返すだけなので認可は不要（access: "public"）。
 //
-// ゲートは referral 機能フラグのみ。流入経路解析（ACQUISITION_CONFIG.enabled）とは独立。
+// ゲートは referral 機能フラグのみ。流入経路解析（記録の opt-in）とは独立。
 
-import { APP_FEATURES } from "@/config/app/app-features.config";
+import { gate } from "@/featureGate";
 import { createApiRoute } from "@/wiring/apiRoute";
 import { INVITE_LINK_COOKIE_NAME } from "@/features/core/referral/lib/inviteLinkCookie";
 
@@ -20,7 +20,7 @@ export const GET = createApiRoute(
     access: "public",
   },
   async (req) => {
-    if (!APP_FEATURES.marketing.referral.enabled) {
+    if (!gate.enabled("referral")) {
       return { inviteCode: null };
     }
 

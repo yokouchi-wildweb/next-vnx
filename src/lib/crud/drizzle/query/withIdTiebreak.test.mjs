@@ -1,5 +1,5 @@
 // withIdTiebreak（ORDER BY 末尾の id による並べ分け）と composeSearchOrderBy（search の ORDER BY 合成順）の契約テスト。
-// 実行: pnpm test:crud-search-rank （node:test + Node 組み込みの TypeScript type stripping）
+// 実行: pnpm test src/lib/crud/drizzle/query/withIdTiebreak.test.mjs （node:test + Node 組み込みの TypeScript type stripping）
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { asc, desc, sql } from "drizzle-orm";
@@ -8,7 +8,7 @@ import { pgTable, text, integer, PgDialect } from "drizzle-orm/pg-core";
 import { withIdTiebreak, composeSearchOrderBy } from "./withIdTiebreak.ts";
 
 const dialect = new PgDialect();
-const toSql = (clauses) => dialect.sqlToQuery(sql.join(clauses, sql`, `)).sql;
+const toSql = (/** @type {import("drizzle-orm").SQLChunk[]} */ clauses) => dialect.sqlToQuery(sql.join(clauses, sql`, `)).sql;
 
 const Items = pgTable("items", {
   id: text("id").primaryKey(),

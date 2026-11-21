@@ -2,12 +2,14 @@
 
 import { ArrowRight } from "lucide-react";
 
-import { LinkButton } from "@/components/Form/Button/LinkButton";
+import { LinkButton } from "@/components/Button/LinkButton";
 import { Flex } from "@/components/Layout/Flex";
 import { Section } from "@/components/Layout/Section";
 import { Stack } from "@/components/Layout/Stack";
-import { PageTitle, Para, Span } from "@/components/TextBlocks";
-import { businessConfig } from "@/config/business.config";
+import { PageTitle } from "@/components/TextBlocks/PageTitle";
+import { Para } from "@/components/TextBlocks/Para";
+import { Span } from "@/components/TextBlocks/Span";
+import { business } from "@/business";
 
 type HeroProps = {
   /** デモ機能が有効なときだけ「デモを見る」を出す */
@@ -17,7 +19,7 @@ type HeroProps = {
 export function Hero({ showDemoLink }: HeroProps) {
   return (
     <Section>
-      <Stack space={6} className="items-center text-center">
+      <Stack gap="lg" className="items-center text-center">
         <Span
           size="xs"
           weight="medium"
@@ -27,12 +29,12 @@ export function Hero({ showDemoLink }: HeroProps) {
           Next.js 16 · React 19 · App Router
         </Span>
 
-        <Stack space={3} className="items-center">
+        <Stack gap="sm" className="items-center">
           <PageTitle
             align="center"
             className="text-4xl font-semibold tracking-tighter text-balance sm:text-5xl lg:text-6xl"
           >
-            {businessConfig.serviceName}
+            {business.serviceName}
           </PageTitle>
           <Para
             tone="muted"

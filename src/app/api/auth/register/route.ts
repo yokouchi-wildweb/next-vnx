@@ -2,9 +2,8 @@
 
 import { NextResponse } from "next/server";
 
-import { ACQUISITION_CONFIG } from "@/config/app/acquisition.config";
-import { APP_FEATURES } from "@/config/app/app-features.config";
-import { RECAPTCHA_ACTIONS } from "@/lib/recaptcha/constants";
+import { gate } from "@/featureGate";
+import { RECAPTCHA_ACTIONS } from "@/lib/recaptcha";
 import { createApiRoute } from "@/wiring/apiRoute";
 import { register } from "@/features/core/auth/services/server/registration";
 import { issueSessionCookie } from "@/features/core/auth/services/server/session/issueSessionCookie";
@@ -15,7 +14,7 @@ import {
   parseAttributionCookie,
   toAcquisitionTouch,
 } from "@/features/core/userAcquisition/lib/attributionCookie";
-import { getClientIp } from "@/lib/request/getClientIp";
+import { getClientIp } from "@/lib/request";
 
 export const POST = createApiRoute(
   {
@@ -33,8 +32,9 @@ export const POST = createApiRoute(
 
     // 流入経路: proxy が蓄積したタッチ履歴 cookie をサーバーサイドで復元して渡す
     // (クライアント申告値ではないため RegistrationSchema には含めない)
-    // enabled=false 時は蓄積側(proxy)と揃えて確定保存も行わない (期限切れ前の残存 cookie 対策)
-    const cookieTouches = ACQUISITION_CONFIG.enabled
+    // 流入経路の機能(門番の規則 userAcquisition)が閉じている間は蓄積側(proxy)と揃えて確定保存もしない
+    // (期限切れ前の残存 cookie 対策、設定 L1.56)
+    const cookieTouches = gate.enabled("userAcquisition")
       ? parseAttributionCookie(req.cookies.get(ACQUISITION_COOKIE_NAME)?.value)
       : [];
     const gaClientId = extractGaClientId(req.cookies.get("_ga")?.value);
@@ -47,7 +47,7 @@ export const POST = createApiRoute(
         : undefined;
 
     // 招待リンク由来の保留コード（referral 専用 cookie、解析のオンオフとは独立）
-    const pendingInviteCode = APP_FEATURES.marketing.referral.enabled
+    const pendingInviteCode = gate.enabled("referral")
       ? req.cookies.get(INVITE_LINK_COOKIE_NAME)?.value?.trim() || null
       : null;
 

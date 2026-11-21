@@ -3,7 +3,7 @@
 // なることの実 DB テスト。開発 DB に専用の表 test_crud_sort_coll / test_crud_sort_int を作り、終了時に DROP する。
 // C 以外の照合順序（ICU / glibc の en_US）が DB に無ければ、その照合順序のケースは明示して飛ばす。
 // DATABASE_URL が無ければ全件 skip。
-// 実行: pnpm test:crud-sort-collation-db
+// 実行: pnpm test --db src/lib/crud/drizzle/fractionalSort/sortCollation.db.test.ts
 
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
@@ -14,9 +14,9 @@ import { resolve } from "node:path";
 import { config as loadEnv } from "dotenv";
 import { asc, sql } from "drizzle-orm";
 import { integer, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
-import { generateInitialSortKeys } from "@/lib/crud/drizzle/fractionalSort";
+import { generateInitialSortKeys } from "./index";
 
-const envFile = resolve(process.cwd(), process.env.APP_ENV ?? ".env.development");
+const envFile = resolve(process.cwd(), process.env.ENV_FILE ?? ".env.development");
 if (existsSync(envFile)) loadEnv({ path: envFile, quiet: true });
 
 const skip = (process.env.DATABASE_URL ?? "").trim().length === 0;
@@ -48,16 +48,16 @@ const byteLess = (a: string, b: string) => a < b;
 
 describe("並びの鍵の照合順序（COLLATE \"C\"）", { skip }, () => {
   let db: typeof import("@/lib/drizzle").db;
-  let createCrudService: typeof import("@/lib/crud/drizzle").createCrudService;
-  let buildOrderBy: typeof import("@/lib/crud/drizzle").buildOrderBy;
-  let server: typeof import("@/lib/crud/drizzle/fractionalSort/server");
+  let createCrudService: typeof import("../../server").createCrudService;
+  let buildOrderBy: typeof import("../../server").buildOrderBy;
+  let server: typeof import("./server");
   let nonCCollation: string | undefined;
   let sorted: any;
 
   before(async () => {
     ({ db } = await import("@/lib/drizzle"));
-    ({ createCrudService, buildOrderBy } = await import("@/lib/crud/drizzle"));
-    server = await import("@/lib/crud/drizzle/fractionalSort/server");
+    ({ createCrudService, buildOrderBy } = await import("../../server"));
+    server = await import("./server");
 
     await db.execute(sql`drop table if exists test_crud_sort_coll`);
     await db.execute(sql`drop table if exists test_crud_sort_int`);

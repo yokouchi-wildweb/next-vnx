@@ -1,21 +1,14 @@
 // src/features/purchaseRequest/presenters.ts
 
 import type { PurchaseRequest } from "@/features/core/purchaseRequest/entities";
-import type { FieldPresenter } from "@/lib/crud";
-import {
-  formatBoolean,
-  formatNumber,
-  formatString,
-  formatStringArray,
-  formatEnumLabel,
-  formatDateValue,
-} from "@/lib/crud";
+import type { FieldPresenter } from "@/lib/domain";
+import { formatBoolean, formatNumber, formatString, formatStringArray, formatEnumLabel, formatDateValue } from "@/lib/domain";
 import { formatDateJa } from "@/utils/date";
-import { CURRENCY_CONFIG, type WalletType } from "@/config/app/currency.config";
+import { walletConfig, type WalletType } from "@/features/wallet/config";
 
-// CURRENCY_CONFIG から動的にラベルマップを生成
+// walletConfig.currency から動的にラベルマップを生成
 const walletTypeLabels = Object.fromEntries(
-  Object.entries(CURRENCY_CONFIG).map(([key, config]) => [key, config.label])
+  Object.entries(walletConfig.currency).map(([key, config]) => [key, config.label])
 ) as Record<WalletType, string>;
 
 export type PurchaseRequestFieldPresenter = FieldPresenter<PurchaseRequest>;

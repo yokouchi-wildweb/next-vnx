@@ -1,7 +1,9 @@
 // src/features/core/purchaseRequest/hooks/usePurchaseStatusPolling.ts
 
+"use client";
+
 import { useEffect, useRef, useState, useCallback } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/lib/unsavedGuard";
 import { getPurchaseStatus } from "../services/client/purchaseRequestClient";
 
 const POLL_INTERVAL = 2000; // 2秒
@@ -14,15 +16,51 @@ type PollingState = {
   isPolling: boolean;
 };
 
-type UsePurchaseStatusPollingParams = {
+type PollingTarget = {
   /** 購入リクエストID */
   requestId: string | null;
-  /** URLスラッグ（リダイレクト先のパス用） */
-  slug: string;
 };
+
+/** slug と、省いてよい行き先(省いた方は /wallet/<slug>/purchase/... になる) */
+type PollingWithSlug = PollingTarget & {
+  /** URLスラッグ（既定のリダイレクト先のパス用。completePath か failedPath を省くときだけ要る） */
+  slug: string;
+  /** 完了時のリダイレクト先のパス（省略 = /wallet/<slug>/purchase/complete）。request_id を付けて移る */
+  completePath?: string;
+  /** 失敗・期限切れ・タイムアウト時のリダイレクト先のパス（省略 = /wallet/<slug>/purchase/failed）。request_id と error_code / reason を付けて移る */
+  failedPath?: string;
+};
+
+/** 行き先を両方渡す形(slug は使われないので省ける) */
+type PollingWithPaths = PollingTarget & {
+  /** URLスラッグ（completePath か failedPath を省くときだけ要る。両方渡すときは使われない） */
+  slug?: string;
+  /** 完了時のリダイレクト先のパス。request_id を付けて移る */
+  completePath: string;
+  /** 失敗・期限切れ・タイムアウト時のリダイレクト先のパス。request_id と error_code / reason を付けて移る */
+  failedPath: string;
+};
+
+/** slug は既定のパスを使うときだけ要る(行き先を両方渡すときは省ける) */
+export type UsePurchaseStatusPollingParams = PollingWithSlug | PollingWithPaths;
+
+/**
+ * リダイレクト先の URL を組み立てる（純関数）。
+ * クエリは request_id → error_code → reason の順（値のあるものだけ）。パスに ? があれば & で続ける
+ */
+export function buildPurchaseResultUrl(
+  path: string,
+  query: { requestId: string; errorCode?: string; reason?: string },
+): string {
+  const searchParams = new URLSearchParams({ request_id: query.requestId });
+  if (query.errorCode) searchParams.set("error_code", query.errorCode);
+  if (query.reason) searchParams.set("reason", query.reason);
+  return `${path}${path.includes("?") ? "&" : "?"}${searchParams.toString()}`;
+}
 
 /**
  * 購入ステータスをポーリングし、結果に応じてリダイレクトするフック
+ * 移り先は completePath / failedPath で変えられる（値だけ。fork が自前の購入の結果画面を持つとき。README「usePurchaseStatusPolling」）
  *
  * @param params パラメータ
  * @returns ポーリング状態
@@ -30,6 +68,8 @@ type UsePurchaseStatusPollingParams = {
 export function usePurchaseStatusPolling({
   requestId,
   slug,
+  completePath,
+  failedPath,
 }: UsePurchaseStatusPollingParams): PollingState {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
@@ -39,21 +79,22 @@ export function usePurchaseStatusPolling({
   const isPollingRef = useRef(false);
   const isMountedRef = useRef(true);
 
+  // slug を読むのはパスが無いときだけ(パスを省くときは型が slug を求める)
+  const completeTarget = completePath ?? `/wallet/${slug}/purchase/complete`;
+  const failedTarget = failedPath ?? `/wallet/${slug}/purchase/failed`;
+
   const redirectToComplete = useCallback(
     (id: string) => {
-      router.replace(`/wallet/${slug}/purchase/complete?request_id=${id}`);
+      router.replace(buildPurchaseResultUrl(completeTarget, { requestId: id }));
     },
-    [router, slug]
+    [router, completeTarget]
   );
 
   const redirectToFailed = useCallback(
     (id: string, params: { errorCode?: string; reason?: string }) => {
-      const searchParams = new URLSearchParams({ request_id: id });
-      if (params.errorCode) searchParams.set("error_code", params.errorCode);
-      if (params.reason) searchParams.set("reason", params.reason);
-      router.replace(`/wallet/${slug}/purchase/failed?${searchParams.toString()}`);
+      router.replace(buildPurchaseResultUrl(failedTarget, { requestId: id, ...params }));
     },
-    [router, slug]
+    [router, failedTarget]
   );
 
   useEffect(() => {

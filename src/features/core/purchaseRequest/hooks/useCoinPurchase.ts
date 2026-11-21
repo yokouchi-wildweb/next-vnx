@@ -6,11 +6,11 @@ import { useState, useCallback, useMemo, useRef } from "react";
 import { v4 as uuidv4 } from "uuid";
 import { initiatePurchase } from "../services/client/purchaseRequestClient";
 import { executePaymentLaunch } from "../services/client/launchers";
-import { err } from "@/lib/errors/httpError";
-import { CURRENCY_CONFIG, type WalletType } from "@/config/app/currency.config";
+import { err } from "@/lib/errors";
+import { walletConfig, type WalletType } from "@/features/wallet/config";
 
-// CURRENCY_CONFIG の最初のキーをデフォルト値として使用
-const defaultWalletType = Object.keys(CURRENCY_CONFIG)[0] as WalletType;
+// walletConfig.currency の最初のキーをデフォルト値として使用
+const defaultWalletType = Object.keys(walletConfig.currency)[0] as WalletType;
 
 type UseCoinPurchaseParams = {
   walletType?: WalletType;
@@ -18,7 +18,7 @@ type UseCoinPurchaseParams = {
   paymentAmount: number;
   /**
    * ユーザーが選択した支払い方法 ID。
-   * payment.config.ts の paymentMethods[i].id と一致する値（"credit_card" 等）。
+   * purchaseRequest の config.ts の payment. paymentMethods[i].id と一致する値（"credit_card" 等）。
    * サーバー側で provider 解決に使用されるため、UI 上で選択された値を必ず渡すこと。
    */
   paymentMethod: string;

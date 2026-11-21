@@ -3,14 +3,14 @@
 "use client";
 
 import { useCallback, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/lib/unsavedGuard";
 import { signOut } from "firebase/auth";
 
 import { useAuthSession } from "@/features/core/auth/hooks/useAuthSession";
 import { logout as logoutService } from "@/features/core/auth/services/client/logout";
 import type { HttpError } from "@/lib/errors";
 import { isHttpError } from "@/lib/errors";
-import { auth } from "@/lib/firebase/client/app";
+import { auth } from "@/lib/firebase/client";
 
 type UseLogoutOptions = {
   redirectTo?: string;

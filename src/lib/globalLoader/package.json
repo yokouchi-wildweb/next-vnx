@@ -1,0 +1,11 @@
+{
+  "exports": {
+    ".": "./index.ts"
+  },
+  "libs": [
+    "isClient"
+  ],
+  "peers": [
+    "components"
+  ]
+}

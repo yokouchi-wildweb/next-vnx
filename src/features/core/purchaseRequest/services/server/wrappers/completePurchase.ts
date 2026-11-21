@@ -5,11 +5,12 @@ import { and, eq, or, sql } from "drizzle-orm";
 import { db } from "@/lib/drizzle";
 import { PurchaseRequestTable } from "@/features/core/purchaseRequest/entities/drizzle";
 import type { PurchaseRequest } from "@/features/core/purchaseRequest/entities/model";
-import { DomainError } from "@/lib/errors/domainError";
+import { DomainError } from "@/lib/errors";
 import { evaluateMilestones } from "@/features/core/milestone/services/server/wrappers/evaluateMilestones";
 import { MILESTONE_TRIGGER_PURCHASE_COMPLETED } from "@/features/core/milestone/constants/triggers";
 import type { PersistedMilestoneResult } from "@/features/core/milestone/types/milestone";
 import { couponService } from "@/features/core/coupon/services/server/couponService";
+import { gate } from "@/featureGate";
 import { PURCHASE_DISCOUNT_CATEGORY } from "../../../types/couponEffect";
 import { commitQuota } from "@/features/core/purchaseQuota/services/server/wrappers/purchaseQuotaHelper";
 import { getPurchaseCompleteHooks } from "../hooks/purchaseCompleteHookRegistry";
@@ -112,7 +113,7 @@ export async function completePurchase(
     }
 
     // 購入クォータ台帳を reserved → committed に遷移 (集計値は不変、状態遷移のみ)。
-    // PURCHASE_QUOTA_RULES が空なら no-op。
+    // rules が空なら no-op。
     await commitQuota(purchaseRequest.id, tx);
 
     // 購入完了戦略をディスパッチ
@@ -144,7 +145,12 @@ export async function completePurchase(
     // SAVEPOINT で囲み、redeem / ハンドラー内で SQL エラーが起きても外側 tx が
     // abort 状態にならないようにする（ポストフックと同じ隔離パターン）。
     // 囲まないと catch 内の coupon_redeem_failed 更新自体が失敗し、購入完了ごと巻き戻る。
-    if (purchaseRequest.coupon_code) {
+    // クーポンの機能が閉じているときは消費を飛ばす（開始で断るので通常は来ない。閉じる前に始まった購入だけ）
+    if (purchaseRequest.coupon_code && !gate.enabled("coupon")) {
+      console.warn(
+        `[completePurchase] クーポンの機能が閉じているため消費を飛ばした: code=${purchaseRequest.coupon_code}, requestId=${purchaseRequest.id}`,
+      );
+    } else if (purchaseRequest.coupon_code) {
       const couponSavepoint = "purchase_coupon_redeem";
       // redeem が不成立（期限切れ・上限到達など success: false）でも例外と同じく失敗として記録する。
       // 記録しないと割引だけが適用され、使用履歴の無い購入になる
@@ -218,18 +224,21 @@ export async function completePurchase(
       }
     }
 
-    // マイルストーン評価（登録済みマイルストーンがなければ何もしない）
-    const milestoneResult = await evaluateMilestones(
-      MILESTONE_TRIGGER_PURCHASE_COMPLETED,
-      {
-        userId: purchaseRequest.user_id,
-        payload: {
-          purchaseRequest: { ...updated, wallet_history_id: walletHistoryId },
-          walletHistoryId,
-        },
-      },
-      tx,
-    );
+    // マイルストーン評価（登録済みマイルストーンがなければ何もしない）。
+    // マイルストーンの機能が閉じているときは評価しない（結果は空。付け足しの連携、D47）
+    const milestoneResult = gate.enabled("milestone")
+      ? await evaluateMilestones(
+          MILESTONE_TRIGGER_PURCHASE_COMPLETED,
+          {
+            userId: purchaseRequest.user_id,
+            payload: {
+              purchaseRequest: { ...updated, wallet_history_id: walletHistoryId },
+              walletHistoryId,
+            },
+          },
+          tx,
+        )
+      : { results: [] };
 
     // マイルストーン結果を永続化（達成されたもののみ）
     const persistedResults: PersistedMilestoneResult[] = milestoneResult.results
@@ -238,6 +247,7 @@ export async function completePurchase(
         milestoneKey: r.key,
         achieved: true,
         ...(r.metadata && { metadata: r.metadata as Record<string, unknown> }),
+        ...(r.series && { seriesKey: r.series.seriesKey, stageKey: r.series.stageKey }),
       }));
 
     if (persistedResults.length > 0) {

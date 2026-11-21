@@ -319,7 +319,7 @@ export function TunnelBackgroundView() {
           {/* グラデーション */}
           <div className="mb-4">
             <label className="block text-sm mb-2">グラデーション</label>
-            <Stack space={2}>
+            <Stack gap="xs">
               <div>
                 <label className="block text-xs text-gray-400 mb-1">開始色</label>
                 <div className="flex gap-1">
@@ -557,7 +557,7 @@ export function TunnelBackgroundView() {
             </button>
 
             {showSavePanel && (
-              <Stack space={3}>
+              <Stack gap="sm">
                 {/* 新規保存 */}
                 <div className="flex gap-2">
                   <input
@@ -579,7 +579,7 @@ export function TunnelBackgroundView() {
 
                 {/* 保存済み一覧 */}
                 {savedPresets.length > 0 && (
-                  <Stack space={1} className="max-h-40 overflow-y-auto">
+                  <Stack gap="2xs" className="max-h-40 overflow-y-auto">
                     {savedPresets.map((preset, index) => (
                       <div
                         key={index}

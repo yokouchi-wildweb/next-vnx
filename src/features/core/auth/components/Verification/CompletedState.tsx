@@ -4,14 +4,13 @@
 
 import { useEffect } from "react";
 
-import { Button } from "@/components/Form/Button/Button";
+import { Button } from "@/components/Button/Button";
 import { Block } from "@/components/Layout/Block";
-import { Para } from "@/components/TextBlocks";
-import { APP_FEATURES } from "@/config/app/app-features.config";
+import { Para } from "@/components/TextBlocks/Para";
+import { authConfig } from "@/features/auth/config";
 import { useGuardedNavigation } from "@/lib/transitionGuard";
 
-const { afterVerificationPath, emailVerificationRedirect } =
-  APP_FEATURES.auth.signup;
+const { afterVerificationPath, emailVerificationRedirect } = authConfig.signup;
 
 export function CompletedState() {
   const { guardedPush } = useGuardedNavigation();

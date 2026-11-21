@@ -7,6 +7,10 @@ import React from "react";
 import { Lock, PencilLine } from "lucide-react";
 
 import { cn } from "@/lib/cn";
+import { Block } from "@/components/Layout/Block";
+import { InBlock } from "@/components/Layout/InBlock";
+import { Span } from "@/components/TextBlocks/Span";
+import { useUnsavedGuard, useUnsavedTasks } from "@/lib/unsavedGuard";
 
 import {
   Table,
@@ -19,10 +23,12 @@ import {
   ReorderableRow,
   DragHandleHead,
   useTableReorder,
+  InfiniteTableFooter,
 } from "../shared";
 import { resolveColumnTextAlignClass, resolveRowClassName, ROW_HEIGHT_CLASS } from "../types";
 import type { EditableGridColumn, EditableGridTableProps } from "./types";
 import { EditableGridCell } from "./components/EditableGridCell";
+import { EDIT_GUARD_REASON, createDraftCells, editUnsavedGuard } from "./utils/editGuard";
 
 type KeyedRow<T> = {
   row: T;
@@ -47,11 +53,20 @@ export default function EditableGridTable<T>({
   highlightReadonlyCells = true,
   scrollContainerRef,
   bottomSentinelRef,
+  infiniteFooter,
   disableRowHover = false,
   sort,
   onSortChange,
   reorderable,
+  guardUnsaved = true,
 }: EditableGridTableProps<T>) {
+  // 未保存の守り: 書きかけのセルがある間 + onCellChange の保存待ちの間(理由 = 未保存)
+  const [draftCount, setDraftCount] = React.useState(0);
+  const [draftCells] = React.useState(() => createDraftCells(setDraftCount));
+  const guard = editUnsavedGuard({ draftCount, guardUnsaved });
+  useUnsavedGuard(guard.when, { reason: guard.reason });
+  const saving = useUnsavedTasks({ when: guardUnsaved, reason: EDIT_GUARD_REASON });
+
   const keyedRows = React.useMemo<KeyedRow<T>[]>(
     () =>
       items.map((row, rowIndex) => ({
@@ -77,25 +92,25 @@ export default function EditableGridTable<T>({
 
       if (shouldShowReadonlyIcon && column.editorType === "readonly") {
         return (
-          <span
+          <InBlock
             aria-label="閲覧のみ"
             className="text-muted-foreground text-[10px] leading-none flex items-center"
             title="この列は閲覧のみです"
           >
             <Lock aria-hidden="true" className="h-3 w-3" strokeWidth={2} />
-          </span>
+          </InBlock>
         );
       }
 
       if (shouldShowEditableIcon && column.editorType !== "readonly") {
         return (
-          <span
+          <InBlock
             aria-label="編集可能"
             className="text-info-text text-[10px] leading-none flex items-center"
             title="この列は編集可能です"
           >
             <PencilLine aria-hidden="true" className="h-3 w-3" strokeWidth={2} />
-          </span>
+          </InBlock>
         );
       }
 
@@ -107,10 +122,10 @@ export default function EditableGridTable<T>({
   const resolvedMaxHeight = maxHeight ?? "70vh";
   const rowHeightClass = ROW_HEIGHT_CLASS[rowHeight];
 
-  const reorder = useTableReorder({ items, getKey, reorderable, sort });
+  const reorder = useTableReorder({ items, getKey, reorderable, sort, guardUnsaved });
 
   return (
-    <div
+    <Block
       className={cn("w-full max-w-full overflow-x-auto overflow-y-auto", className)}
       style={{ maxHeight: resolvedMaxHeight }}
       ref={scrollContainerRef}
@@ -133,7 +148,7 @@ export default function EditableGridTable<T>({
                 style={column.width ? { width: column.width } : undefined}
                 className={resolveColumnTextAlignClass(column.align)}
               >
-                <span>{renderColumnHeader(column.header, column.headerHelp)}</span>
+                <Span inline>{renderColumnHeader(column.header, column.headerHelp)}</Span>
                 {renderHeaderIcon(column)}
               </SortableTableHead>
             ))}
@@ -163,14 +178,17 @@ export default function EditableGridTable<T>({
                   cellPaddingX={column.paddingX ?? cellPaddingX}
                   cellPaddingY={column.paddingY ?? cellPaddingY}
                   highlightReadonly={highlightReadonlyCells}
-                  onValidChange={(value) =>
-                    onCellChange?.({
-                      rowKey,
-                      field: column.field,
-                      value,
-                      row,
-                    })
-                  }
+                  onValidChange={(value) => {
+                    saving.track(
+                      onCellChange?.({
+                        rowKey,
+                        field: column.field,
+                        value,
+                        row,
+                      }),
+                    );
+                  }}
+                  onDraftChange={(drafting) => draftCells.set(`${String(rowKey)}-${column.field}`, drafting)}
                 />
               ))}
             </ReorderableRow>
@@ -178,10 +196,11 @@ export default function EditableGridTable<T>({
         </TableBody>
       </Table>
       </TableReorderProvider>
+      {infiniteFooter ? <InfiniteTableFooter {...infiniteFooter} /> : null}
       {bottomSentinelRef ? (
-        <div ref={bottomSentinelRef} aria-hidden="true" className="h-px w-full" />
+        <Block ref={bottomSentinelRef} aria-hidden="true" className="h-px w-full" />
       ) : null}
-    </div>
+    </Block>
   );
 }
 

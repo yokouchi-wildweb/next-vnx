@@ -3,7 +3,7 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/lib/unsavedGuard";
 
 import Dialog from "@/components/Overlays/Dialog";
 import { useToast } from "@/lib/toast";
@@ -11,8 +11,9 @@ import { Block } from "@/components/Layout/Block";
 import { Stack } from "@/components/Layout/Stack";
 import { Flex } from "@/components/Layout/Flex";
 import { Para } from "@/components/TextBlocks/Para";
-import { Button } from "@/components/Form/Button/Button";
-import { SelectInput, Input } from "@/components/Form/Input/Manual";
+import { Button } from "@/components/Button/Button";
+import { SelectInput } from "@/components/Input/Select";
+import { Input } from "@/components/Input/Input";
 import { err } from "@/lib/errors";
 import type { User } from "@/features/core/user/entities";
 import type { UserStatus } from "@/features/core/user/types";
@@ -73,29 +74,29 @@ export function StatusTabContent({ user, onClose }: Props) {
   };
 
   const confirmContent = (
-    <Flex direction="column" gap="md" className="mt-2">
+    <Flex direction="column" gap="lg" className="mt-2">
       <Block className="rounded-md border border-border bg-muted/50 p-4">
-        <Flex justify="between" align="center" gap="lg">
-          <div className="flex-1">
+        <Flex justify="between" align="center" gap="xl">
+          <Block className="flex-1">
             <Para size="xs" tone="muted" className="mb-1">変更前</Para>
             <Para size="sm" className="font-medium">
               {formatUserStatusLabel(user.status, FALLBACK)}
             </Para>
-          </div>
-          <div className="text-muted-foreground">→</div>
-          <div className="flex-1 text-right">
+          </Block>
+          <Block className="text-muted-foreground">→</Block>
+          <Block className="flex-1 text-right">
             <Para size="xs" tone="muted" className="mb-1">変更後</Para>
             <Para size="sm" className="font-medium text-primary">
               {formatUserStatusLabel(selectedStatus as UserStatus, FALLBACK)}
             </Para>
-          </div>
+          </Block>
         </Flex>
       </Block>
       {reason.trim() && (
-        <div>
+        <Block>
           <Para size="xs" tone="muted" className="mb-1">変更理由</Para>
           <Para size="sm">{reason.trim()}</Para>
-        </div>
+        </Block>
       )}
     </Flex>
   );
@@ -112,7 +113,7 @@ export function StatusTabContent({ user, onClose }: Props) {
 
   return (
     <>
-      <Stack space={4} padding="md">
+      <Stack gap="md" padding={{ base: "sm", sm: "md" }}>
         <UserInfoHeader user={user} />
 
         {lockoutSummary ? (
@@ -126,8 +127,8 @@ export function StatusTabContent({ user, onClose }: Props) {
           </Block>
         ) : null}
 
-        <Stack space={6} className="mt-4">
-          <div>
+        <Stack gap="lg" className="mt-4">
+          <Block>
             <Para size="sm" className="mb-2 font-medium">
               変更先ステータス
             </Para>
@@ -136,13 +137,12 @@ export function StatusTabContent({ user, onClose }: Props) {
               onChange={(value) => setSelectedStatus(String(value ?? ""))}
               options={statusOptions}
               placeholder="ステータスを選択"
-              contentClassName="surface-ui-layer"
             />
             <Para size="xs" tone="muted" className="mt-1">
               「セキュリティロック」は連続ログイン失敗で自動的にセットされるため、手動では選択できません。
             </Para>
-          </div>
-          <div>
+          </Block>
+          <Block>
             <Para size="sm" className="mb-2 font-medium">
               変更理由（任意）
             </Para>
@@ -154,8 +154,8 @@ export function StatusTabContent({ user, onClose }: Props) {
             <Para size="xs" tone="muted" className="mt-1">
               500文字以内
             </Para>
-          </div>
-          <Flex gap="sm" justify="end" className="mt-4">
+          </Block>
+          <Flex gap="md" justify="end" className="mt-4">
             <Button type="button" variant="outline" onClick={handleClose} disabled={isMutating}>
               キャンセル
             </Button>
@@ -177,8 +177,6 @@ export function StatusTabContent({ user, onClose }: Props) {
         cancelLabel="キャンセル"
         onConfirm={handleConfirm}
         confirmDisabled={isMutating}
-        layer="alert"
-        overlayLayer="alert"
       >
         {confirmContent}
       </Dialog>

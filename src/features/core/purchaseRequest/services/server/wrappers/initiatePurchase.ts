@@ -8,28 +8,26 @@ import {
   getPaymentProvider,
   type PaymentProviderName,
 } from "../payment";
-import {
-  getProviderSessionExpiryMinutes,
-  isPaymentMethodSelectable,
-  resolveProviderForMethod,
-} from "@/config/app/payment.config";
+import { getProviderSessionExpiryMinutes, isPaymentMethodSelectable, resolveProviderForMethod } from "@/features/purchaseRequest/utils/paymentMethods";
+import { purchaseRequestConfig, type PurchaseTypeKey } from "@/features/purchaseRequest/config";
 import { reserveQuota } from "@/features/core/purchaseQuota/services/server/wrappers/purchaseQuotaHelper";
 import { getSlugByWalletType, type WalletType } from "@/features/core/wallet";
 import { assertHoldingLimit } from "@/features/core/wallet/services/server/wrappers/checkHoldingLimit";
+import { assertWalletPurchaseAllowed } from "@/features/core/wallet/services/server/wrappers/purchaseRestriction";
 import { userService } from "@/features/core/user/services/server/userService";
-import { DomainError } from "@/lib/errors/domainError";
+import { DomainError } from "@/lib/errors";
 import { formatToE164 } from "@/features/core/user/utils/phoneNumber";
 import { couponService } from "@/features/core/coupon/services/server/couponService";
+import { gate } from "@/featureGate";
 import { PURCHASE_DISCOUNT_CATEGORY, type PurchaseDiscountEffect } from "../../../types/couponEffect";
 import { getPaymentSessionEnricher } from "../payment/getSessionEnricher";
-import { PURCHASE_TYPE_CONFIG, type PurchaseTypeKey } from "@/config/app/purchaseType.config";
 import { getPurchaseCompletionStrategy } from "../completion";
 import {
   findByIdempotencyKey,
   buildCompletedResult,
   buildRedirectResumeResult,
 } from "./purchaseHelpers";
-import { resolveInitiation } from "./resolveInitiation";
+import { resolveInitiation, restrictedPurchaseType } from "./resolveInitiation";
 import { expireStaleClientSdkSessions } from "./expireStaleSessions";
 import type { InitiatePurchaseParams, InitiatePurchaseResult } from "./purchaseService";
 
@@ -192,7 +190,7 @@ export async function initiatePurchase(
   const resolvedProvider = paymentProviderOverride ?? resolveProviderForMethod(paymentMethod);
   if (!resolvedProvider) {
     throw new DomainError(
-      `支払い方法 "${paymentMethod}" に対応するプロバイダを解決できませんでした。payment.config.ts を確認してください。`,
+      `支払い方法 "${paymentMethod}" に対応するプロバイダを解決できませんでした。purchaseRequest/config.ts の payment を確認してください。`,
       { status: 500 },
     );
   }
@@ -227,6 +225,13 @@ export async function initiatePurchase(
   }
   if (outcome.kind === "completed") {
     return buildCompletedResult(outcome.request);
+  }
+
+  // 2.1. 購入の制限(財布の purchaseRestriction、設定 D111): 財布に入金する購入の種類(requiresWalletType)なら、
+  //      新規・再利用・再開のどれでも財布の守りを通す(必須 + 未認証は 403)。財布を通らない購入(direct_sale 等)は止めない
+  const guardedType = restrictedPurchaseType(outcome, purchaseType);
+  if (guardedType && purchaseRequestConfig.type[guardedType as PurchaseTypeKey]?.requiresWalletType) {
+    await assertWalletPurchaseAllowed({ userId });
   }
   if (outcome.kind === "resume") {
     // redirect 型: 保存済み redirect_url を再利用する（createSession は再実行しない）。
@@ -270,7 +275,7 @@ export async function initiatePurchase(
 
   // 2. purchase_type に対応する戦略を解決し、戦略固有の事前バリデーション（パッケージ照合等）を委譲
   //    戦略未登録 = 設定エラーなので明示的に失敗させる（サイレント skip は絶対に避ける）
-  const typeConfig = PURCHASE_TYPE_CONFIG[purchaseType];
+  const typeConfig = purchaseRequestConfig.type[purchaseType];
   if (!typeConfig) {
     throw new DomainError(`未知の purchase_type です: ${purchaseType}`, { status: 400 });
   }
@@ -291,7 +296,7 @@ export async function initiatePurchase(
   // パッケージ照合（サーバー権威の金額検証）を再走させないと金額詐称の穴になる（セキュリティ要件）。
   await strategy.validateInitiation({ params });
 
-  // 2.5. ウォレット保有上限チェック (CURRENCY_CONFIG.maxHoldingAmount が設定されている通貨のみ)。
+  // 2.5. ウォレット保有上限チェック (walletConfig.currency の maxHoldingAmount が設定されている通貨のみ)。
   //      非ウォレット購入 (walletType=null) はスキップ。失敗時は 409 で早期 fail-fast。
   if (walletType) {
     await assertHoldingLimit({ userId, walletType });
@@ -301,6 +306,10 @@ export async function initiatePurchase(
   let actualPaymentAmount = paymentAmount;
   let discountAmount: number | undefined;
   if (couponCode) {
+    // クーポンの機能が閉じているときは断る（黙って定価にすると、割引のつもりの利用者が定価を払う）
+    if (!gate.enabled("coupon")) {
+      throw new DomainError("クーポンは現在使えません。", { status: 400 });
+    }
     const validation = await couponService.validateForCategory(
       couponCode,
       PURCHASE_DISCOUNT_CATEGORY,
@@ -332,7 +341,7 @@ export async function initiatePurchase(
   //    冪等キーが同じでも metadata が変わるケース（商品ID差し替え等）に追従するため。
   //
   //    クォータ予約 (reserveQuota) を同一 tx で行うため、全ケースを tx で包む。
-  //    PURCHASE_QUOTA_RULES が空ならクォータ予約は no-op で従来挙動と同一。
+  //    rules が空ならクォータ予約は no-op で従来挙動と同一。
   let purchaseRequest: PurchaseRequest;
   if (reuseTarget) {
     purchaseRequest = await db.transaction(async (tx) => {
@@ -385,8 +394,8 @@ export async function initiatePurchase(
       payment_method: paymentMethod,
       payment_provider: paymentProvider,
       status: "pending" as const,
-      // expires_at: プロバイダ別に有効期限を設定（payment.config.ts の sessionExpiryMinutes、
-      // 未指定時は PROVIDER_DEFAULT_SESSION_EXPIRY_MINUTES = 30 分）。
+      // expires_at: プロバイダ別に有効期限を設定（purchaseRequest の config.ts の payment. sessionExpiryMinutes、
+      // 未指定時は providerDefaultSessionExpiryMinutes = 30 分）。
       // 銀行振込のように振込確定までユーザーの実時間が必要なプロバイダは長めに設定する。
       expires_at: new Date(
         Date.now() + getProviderSessionExpiryMinutes(paymentProvider) * 60 * 1000,
@@ -401,7 +410,7 @@ export async function initiatePurchase(
       }),
     };
     // 新規作成: create + reserveQuota + (任意) afterInitiate を 1 tx で atomic に。
-    // reserveQuota は PURCHASE_QUOTA_RULES が空なら no-op。
+    // reserveQuota は rules が空なら no-op。
     // afterInitiate 内で throw されると create もロールバックされ、
     // 副次テーブルとの整合を保ったまま購入失敗として呼び出し元に伝播する。
     purchaseRequest = await db.transaction(async (tx) => {

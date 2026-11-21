@@ -2,16 +2,18 @@
 
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/lib/unsavedGuard";
 import { Trash2, type LucideIcon } from "lucide-react";
 
-import { Button, type ButtonStyleProps } from "@/components/Form/Button/Button";
+import { Button } from "@/components/Button/Button";
+import { type ButtonStyleProps } from "@/components/Button/variants";
 import { ConfirmPopover } from "@/components/Overlays/Popover";
 import { useToast } from "@/lib/toast";
 import { err } from "@/lib/errors";
-import type { DomainDisplay } from "@/lib/domain/types/display";
-import { createApiClient } from "@/lib/crud/client";
-import { useBulkDeleteByIdsDomain } from "@/lib/crud/hooks";
+import type { DomainDisplay } from "@/lib/domain";
+import { createApiClient } from "../../client";
+import { formatMessage } from "./bulkMessage";
+import { useBulkDeleteByIdsDomain } from "../../hooks";
 
 export type BulkDeleteButtonProps = ButtonStyleProps & {
   /** ドメインの表示用の写し（<domain>/entities/display.ts の domainDisplay） */
@@ -52,13 +54,6 @@ export type BulkDeleteButtonProps = ButtonStyleProps & {
   onSuccess?: () => void;
   /** ボタンを無効化するかどうか @default false */
   disabled?: boolean;
-};
-
-/**
- * メッセージ内の {count} プレースホルダーを件数に置換
- */
-const formatMessage = (message: string, count: number): string => {
-  return message.replace(/\{count\}/g, String(count));
 };
 
 export function BulkDeleteButton({

@@ -6,7 +6,7 @@
 // 背景:
 //   ドキュメントを整備しても、辿り着かなかった開発者は CORS 未設定のまま実装を進め、
 //   本番で初めて `Failed to fetch`(MSE/fetch) や tainted canvas(SecurityError) に直面する。
-//   これらの素のエラーは原因が分かりにくい。そこで開発時(NODE_ENV !== "production")に限り、
+//   これらの素のエラーは原因が分かりにくい。そこで開発時(段階が development、@/lib/appEnv)に限り、
 //   「CORS 未設定の可能性」と対処コマンド・一次ドキュメントへの導線を console に案内する。
 //
 // 重要な設計方針:
@@ -17,17 +17,18 @@
 //   - 新基盤の 2 バケットも診断する: 公開バケットは publicStorageHosts / 公開 base(lib/storage/ref)から、
 //     非公開バケットは固定 URL /api/storage/objects/<id>(同一 origin だが 302 で非公開バケットへ飛ぶ)から判別する。
 
-import { isPrivateObjectPath, isPublicStorageUrl, publicStorageHosts } from "@/lib/storage/ref";
+import { isDevelopment } from "@/lib/appEnv";
+import { isPrivateObjectPath, isPublicStorageUrl, publicStorageHosts } from "@/lib/storage";
 
 /** 一次ドキュメント(設定手順・前提・判定ルール・トラブルシュートの集約先)。 */
 export const STORAGE_CORS_DOC_PATH =
   "docs/setup/StorageのCORS設定（リモートメディア読み取りの基盤前提）.md";
 
 /** CORS 設定コマンド(旧バケット用。引数なしで origin "*"、ドメイン指定で本番限定)。 */
-export const STORAGE_CORS_SETUP_COMMAND = "pnpm storage:setup-cors";
+export const STORAGE_CORS_SETUP_COMMAND = "pnpm ops storage setup-cors";
 
 /** 新基盤の公開・非公開バケットの準備コマンド(CORS を含む。origin はアプリの origin)。 */
-export const STORAGE_SETUP_COMMAND = "pnpm storage:setup -- --origin <アプリの origin>";
+export const STORAGE_SETUP_COMMAND = "pnpm ops storage setup -- --origin <アプリの origin>";
 
 /** Firebase Storage と判別しやすくするためのホストヒント(案内文の文言調整に使用)。 */
 const FIREBASE_STORAGE_HOST_HINTS = [
@@ -41,7 +42,7 @@ const FIREBASE_STORAGE_HOST_HINTS = [
 const warnedKeys = new Set<string>();
 
 function isDev(): boolean {
-  return process.env.NODE_ENV !== "production";
+  return isDevelopment();
 }
 
 function isBrowser(): boolean {
@@ -152,7 +153,7 @@ function describeTarget(url?: string): string {
   }
 }
 
-/** 対処の案内(新基盤の 2 バケットは storage:setup、それ以外は旧バケット用の設定コマンド) */
+/** 対処の案内(新基盤の 2 バケットは pnpm ops storage setup、それ以外は旧バケット用の設定コマンド) */
 function setupGuidance(url?: string): string {
   const kind = url ? classifyStorageUrl(url) : "other";
   if (kind === "public" || kind === "private") {

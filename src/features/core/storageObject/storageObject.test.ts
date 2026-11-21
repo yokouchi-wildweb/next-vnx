@@ -3,8 +3,8 @@
 // issue → commit → attach → detach → 掃除対象化の往復と、発行・commit・取り消し・読み取りの受入項目。
 // 描き直しは既定で passThroughImageStrip（中身をそのまま返す）に差し替える。実 sharp で描き直す strip の流れは
 // 末尾の「metadata: strip の受け入れ」で確かめる。
-// SQL の原子性は test:storage-object-db（実 DB）で別に確かめる。
-// 実行: pnpm test:storage-object
+// SQL の原子性は pnpm test --db src/features/core/storageObject/services/server/ledger/drizzleLedger.db.test.ts（実 DB）で別に確かめる。
+// 実行: pnpm test src/features/core/storageObject/storageObject.test.ts
 
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
@@ -14,7 +14,7 @@ import sharp from "sharp";
 import type { SessionUser } from "@/features/core/auth/entities/session";
 import { DomainError } from "@/lib/errors";
 import type { StoragePurposeMap } from "@/lib/storage";
-import { createFakeStoragePort, passThroughImageStrip, type FakeStoragePort } from "@/lib/storage/server/fake";
+import { createFakeStoragePort, passThroughImageStrip, type FakeStoragePort } from "@/lib/storage/server";
 import { StorageNotConfiguredError, locationOf, type StoragePort } from "@/lib/storage/server";
 
 import { issueUploadInputSchema } from "./services/server/http";
@@ -118,6 +118,7 @@ const PURPOSES: StoragePurposeMap = {
     upload: { allow: "authenticated" },
     read: { allow: "authenticated" },
     metadata: "strip",
+    image: { maxDimension: 2048, quality: 80 },
   },
 };
 
@@ -314,12 +315,15 @@ describe("issue", () => {
 });
 
 describe("describePurpose（用途の方針。GET /api/storage/purposes/[purpose]）", () => {
-  test("strip / keep / 省略（= strip）を返し、未登録・ID の形式違いは 404", () => {
+  test("strip / keep / 省略（= strip）と縮小の指定（無ければ null）を返し、未登録・ID の形式違いは 404", () => {
     const h = setup();
-    assert.deepEqual(h.service.describePurpose("album.photo"), { metadata: "strip" });
-    assert.deepEqual(h.service.describePurpose("profile.photo"), { metadata: "strip" }, "省略は strip");
-    assert.deepEqual(h.service.describePurpose("chatRoom.file"), { metadata: "keep" });
-    assert.deepEqual(h.service.describePurpose("purchaseRequest.bankProof"), { metadata: "keep" });
+    assert.deepEqual(h.service.describePurpose("album.photo"), {
+      metadata: "strip",
+      image: { maxDimension: 2048, quality: 80 },
+    });
+    assert.deepEqual(h.service.describePurpose("profile.photo"), { metadata: "strip", image: null }, "省略は strip");
+    assert.deepEqual(h.service.describePurpose("chatRoom.file"), { metadata: "keep", image: null });
+    assert.deepEqual(h.service.describePurpose("purchaseRequest.bankProof"), { metadata: "keep", image: null });
     assert.throws(() => h.service.describePurpose("user.cover"), rejectsWith(404));
     assert.throws(() => h.service.describePurpose("../etc"), rejectsWith(404));
     assert.throws(() => h.service.describePurpose("toString"), rejectsWith(404));
@@ -334,7 +338,7 @@ describe("describePurpose（用途の方針。GET /api/storage/purposes/[purpose
       now: () => new Date(),
       newId: () => "01920000-0000-7000-8000-000000000001",
     });
-    assert.deepEqual(service.describePurpose("user.avatar"), { metadata: "strip" });
+    assert.deepEqual(service.describePurpose("user.avatar"), { metadata: "strip", image: null });
   });
 });
 
@@ -829,6 +833,54 @@ describe("metadata: strip の受け入れ（実 sharp）", () => {
       h.service.putFromServer({ purpose: "profile.photo", body: new Uint8Array([1, 2, 3]), contentType: "image/png", ownerUserId: null }),
       rejectsWith(422),
     );
+  });
+
+  test("用途の image で縮め直す: commit・putFromServer・copy とも長い辺を maxDimension に（image の無い用途はそのまま）", async () => {
+    const h = setup({ realStrip: true });
+    const large = new Uint8Array(
+      await sharp({ create: { width: 3000, height: 2000, channels: 3, background: { r: 200, g: 120, b: 40 } } }).jpeg().toBuffer(),
+    );
+    const sizeOf = async (body: Uint8Array | undefined) => {
+      const { width, height } = await sharp(Buffer.from(body ?? new Uint8Array())).metadata();
+      return [width, height];
+    };
+
+    const issued = await issueAndSend(h, "album.photo", large);
+    await h.service.commit(alice, issued.objectId);
+    assert.deepEqual(await sizeOf(h.fake.objects.get(`priv-bucket/album.photo/${issued.objectId}.jpg`)?.body), [2048, 1365]);
+
+    const put = await h.service.putFromServer({ purpose: "album.photo", body: large, contentType: "image/jpeg", ownerUserId: null });
+    assert.deepEqual(await sizeOf(h.fake.objects.get(`priv-bucket/album.photo/${put.objectId}.jpg`)?.body), [2048, 1365]);
+
+    const original = await h.service.putFromServer({ purpose: "sample.original", body: large, contentType: "image/jpeg", ownerUserId: null });
+    const copied = await h.service.copy({ source: original.ref, purpose: "album.photo", ownerUserId: null });
+    assert.deepEqual(await sizeOf(h.fake.objects.get(`priv-bucket/album.photo/${copied.objectId}.jpg`)?.body), [2048, 1365]);
+
+    const plain = await h.service.putFromServer({ purpose: "profile.photo", body: large, contentType: "image/jpeg", ownerUserId: null });
+    assert.deepEqual(await sizeOf(h.fake.objects.get(`pub-bucket/profile.photo/${plain.objectId}.jpg`)?.body), [3000, 2000]);
+  });
+
+  test("描き直しの差し替えには用途の image（無ければ null）が届く", async () => {
+    const received: unknown[] = [];
+    const service = createStorageObjectService({
+      ledger: createMemoryLedger(),
+      port: () => createFakeStoragePort(),
+      purposes: () => PURPOSES,
+      locate: (store, key) => ({ bucket: `${store}-bucket`, path: key }),
+      now: () => new Date(),
+      newId: (() => {
+        let n = 0;
+        return () => `01920000-0000-7000-8000-${String(++n).padStart(12, "0")}`;
+      })(),
+      stripImage: async (body, contentType, image) => {
+        received.push(image);
+        return { body, contentType };
+      },
+    });
+    const jpeg = new Uint8Array(await sharp({ create: { width: 4, height: 4, channels: 3, background: "#fff" } }).jpeg().toBuffer());
+    await service.putFromServer({ purpose: "album.photo", body: jpeg, contentType: "image/jpeg", ownerUserId: null });
+    await service.putFromServer({ purpose: "profile.photo", body: jpeg, contentType: "image/jpeg", ownerUserId: null });
+    assert.deepEqual(received, [{ maxDimension: 2048, quality: 80 }, null]);
   });
 
   test("user.avatar は登録表で keep に上書きしても strip で扱う", async () => {

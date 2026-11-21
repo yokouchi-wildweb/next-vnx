@@ -4,12 +4,14 @@
 
 import type { ChatRoom } from "@/features/core/chatRoom/entities";
 import { DataTable, TableCellAction, type DataTableColumn } from "@/lib/tableSuite";
-import { EditButton, DeleteButton } from "@/lib/crud/components";
+import { EditButton, DeleteButton } from "@/lib/crud";
 import presenters from "@/features/core/chatRoom/presenters";
 import { useState } from "react";
 import ChatRoomDetailModal from "../common/ChatRoomDetailModal";
 import { buildDomainColumns } from "@/lib/crud";
-import { UI_BEHAVIOR_CONFIG } from "@/config/ui/ui-behavior-config";
+import { formatDateJa } from "@/utils/date";
+import { truncateJapanese } from "@/utils/string";
+import { adminConfig } from "@/features/admin/config";
 import { domainDisplay as chatRoomDisplay } from "@/features/core/chatRoom/entities/display";
 
 export type AdminChatRoomListTableProps = {
@@ -20,11 +22,13 @@ export type AdminChatRoomListTableProps = {
   chatRooms?: ChatRoom[];
 };
 
-const [{ adminDataTable }] = UI_BEHAVIOR_CONFIG;
-const adminDataTableFallback = adminDataTable?.emptyFieldFallback ?? "(未設定)";
+const { dataTable } = adminConfig;
+const adminDataTableFallback = dataTable.emptyFieldFallback ?? "(未設定)";
 
 const columns: DataTableColumn<ChatRoom>[] = buildDomainColumns<ChatRoom>({
   config: chatRoomDisplay,
+  formatDate: formatDateJa,
+  truncate: truncateJapanese,
   presenters,
   actionColumn: {
     header: "操作",

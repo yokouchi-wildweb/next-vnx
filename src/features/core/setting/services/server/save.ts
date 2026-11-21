@@ -3,15 +3,24 @@
 
 import { sql, type SQL } from "drizzle-orm";
 
-import { USER_UPDATE_VALIDATION } from "@/config/app/user-update.config";
+import { userConfig } from "@/features/user/config";
 import { userFacingValidationMessage } from "@/features/core/user/services/server/helpers/validationMessage";
 import { db } from "@/lib/drizzle";
-import type { TransactionClient } from "@/lib/drizzle/transaction";
+import type { TransactionClient } from "@/lib/drizzle";
 import { DomainError } from "@/lib/errors";
 
 import { settingTable } from "../../entities/drizzle";
 import { fields } from "../../extensions/fields";
 import type { SettingFieldDefinition } from "../../types/definition";
+import { codeValueKeys } from "./codeValues";
+
+/** コードで持つキー(config の codeValues)を送ったら 409(保存しても読まれないため)。送っていない(undefined)キーは見ない */
+export function assertNotCodeValues(input: Record<string, unknown>, codeKeys: readonly string[]): void {
+  const sent = codeKeys.filter((key) => input[key] !== undefined);
+  if (sent.length > 0) {
+    throw new DomainError(`この設定はコードで管理しているため、画面からは変えられません(${sent.join(", ")})`, { status: 409 });
+  }
+}
 
 /** 送った値を検証して保存の形にする。一覧に無いキーは 400、undefined は送っていない扱い */
 export function validateSettingInput(
@@ -25,7 +34,7 @@ export function validateSettingInput(
     if (!field) throw new DomainError(`設定キー "${key}" はありません`, { status: 400 });
     const parsed = field.schema.safeParse(value);
     if (!parsed.success) {
-      throw new DomainError(userFacingValidationMessage(parsed.error.errors[0], USER_UPDATE_VALIDATION.fallbackMessage), { status: 400 });
+      throw new DomainError(userFacingValidationMessage(parsed.error.errors[0], userConfig.updateValidation.fallbackMessage), { status: 400 });
     }
     values[key] = parsed.data;
   }
@@ -45,6 +54,7 @@ export function mergedExtendedSql(values: Record<string, unknown>, keys: readonl
 
 /** 保存する(行が無ければ作る)。読み手のメモの破棄は呼び手(settingService) */
 export async function saveSettingValues(input: Record<string, unknown>, tx?: TransactionClient): Promise<void> {
+  assertNotCodeValues(input, codeValueKeys);
   const values = validateSettingInput(input, fields);
   const client = tx ?? db;
   await client

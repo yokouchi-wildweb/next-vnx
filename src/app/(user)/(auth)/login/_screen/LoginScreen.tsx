@@ -9,7 +9,7 @@ import { UserPageTitle } from "@/app/(user)/_layout/PageTitle";
 import { UserPage } from "@/app/(user)/_layout/UserPage";
 import { Flex } from "@/components/Layout/Flex";
 import { UserLogin } from "@/features/core/auth/components/UserLogin";
-import type { ScreenProps } from "@/lib/screens/types";
+import type { ScreenProps } from "@/lib/screens";
 
 import { loadLoginScreen, type LoginScreenSearchParams } from "./loader";
 
@@ -18,7 +18,7 @@ export async function LoginScreen(props: ScreenProps<Record<string, never>, Logi
 
   return (
     <UserPage containerType="narrowStack">
-      <Flex direction="column" justify="center" align="center" gap="md">
+      <Flex direction="column" justify="center" align="center" gap="lg">
         <UserPageTitle>ログイン</UserPageTitle>
         <UserLogin redirectTo={redirectTo} />
       </Flex>

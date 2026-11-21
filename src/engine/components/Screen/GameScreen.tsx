@@ -9,8 +9,8 @@
 "use client"
 
 import { useMemo } from "react"
-import FullScreen, { type FullScreenLayer } from "@/components/Layout/FullScreen"
-import { useViewportSizeStore } from "@/stores/viewportSize"
+import { FullScreen, type FullScreenLayer } from "@/components/Layout/FullScreen"
+import { useViewportSize } from "@/lib/viewport"
 import {
   GameScreenContext,
   calculateGameSize,
@@ -52,10 +52,10 @@ type Props = {
 export default function GameScreen({
   children,
   displayConfig: displayConfigProp,
-  layer = "base",
+  layer = "content",
   className,
 }: Props) {
-  const { width: viewportWidth, height: viewportHeight } = useViewportSizeStore()
+  const { width: viewportWidth, height: viewportHeight } = useViewportSize()
 
   // display設定をマージ
   const displayConfig: DisplayConfig = useMemo(() => ({

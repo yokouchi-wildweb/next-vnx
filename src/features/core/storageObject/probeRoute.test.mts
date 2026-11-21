@@ -3,12 +3,16 @@
 // - priv の ref は用途の read（この管理者で resolveRead）を通ったときだけ、その署名 URL を lib に渡す。admin の暗黙の通過なし
 // - storagePath は旧バケット内だけ。pub / priv の保存先と重なるパスは lib を呼ばずに 400
 // 判定（resolveRead・旧バケットの判定・probeMedia）をモックし、ルートの分岐を確かめる。
-// 実行: pnpm test:storage-object
+// 実行: pnpm test src/features/core/storageObject/probeRoute.test.mts
 
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 
-import { NextRequest } from "next/server";
+import nextServer, { NextRequest } from "next/server";
+
+// 入口の芯は最初に next/server の connection() を待つ。Next のリクエストの外(ここ)では throw するので、
+// next/server は本物のまま connection だけ空にする(入口を読み込む前に置く)
+mock.module("next/server", { namedExports: { ...nextServer, connection: async () => {} } });
 
 type Resolution = { kind: "redirect"; url: string } | { kind: "unauthenticated" } | { kind: "not_found" };
 
@@ -30,9 +34,9 @@ mock.module("@/features/core/storageObject/services/server/storageObjectService"
 });
 // ルートの門（admin）は Factory が DB 同期の利用者で評価し、その利用者を ctx.user で渡す
 mock.module("@/features/core/auth/services/server/session/getSessionUser", {
-  namedExports: { getSessionUser: async () => ADMIN },
+  namedExports: { getSessionUser: async () => ADMIN, getSessionUserForRoute: async () => ADMIN },
 });
-mock.module("@/lib/mediaProbe", {
+mock.module("@/lib/mediaProbe/server", {
   namedExports: {
     probeMedia: async (ref: unknown) => {
       probed.push(ref);

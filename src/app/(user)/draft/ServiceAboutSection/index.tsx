@@ -80,7 +80,7 @@ export function ServiceAboutSection() {
 
               {/* 右：テキスト（前面に表示） */}
               <Stack
-                space={6}
+                gap="lg"
                 className="relative z-10 flex-1 text-white font-bold text-center"
                 style={{
                   textShadow: `

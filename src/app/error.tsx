@@ -1,8 +1,9 @@
 "use client";
 
+import { isDevelopment } from "@/lib/appEnv";
 import { useEffect } from "react";
 
-import { Button } from "@/components/Form/Button/Button";
+import { Button } from "@/components/Button/Button";
 import { Flex } from "@/components/Layout/Flex";
 import { Para } from "@/components/TextBlocks/Para";
 import { SecTitle } from "@/components/TextBlocks/SecTitle";
@@ -22,8 +23,8 @@ export default function ErrorPage({ error, reset }: ErrorPageProps) {
       direction="column"
       align="center"
       justify="center"
-      gap="md"
-      padding="lg"
+      gap="lg"
+      padding={{ base: "md", sm: "lg" }}
       className="min-h-[50vh]"
     >
       <SecTitle as="h1" size="xxl">
@@ -32,16 +33,16 @@ export default function ErrorPage({ error, reset }: ErrorPageProps) {
       <Para tone="muted" align="center">
         予期しないエラーが発生しました。
       </Para>
-      {process.env.NODE_ENV === "development" && (
+      {isDevelopment() && (
         <Para tone="destructive" size="sm">
           {error.message}
         </Para>
       )}
-      <Flex gap="sm">
+      <Flex gap="md">
         <Button variant="outline" onClick={() => reset()}>
           再試行
         </Button>
-        <Button variant="default" onClick={() => (window.location.href = "/")}>
+        <Button variant="default" onClick={() => window.location.assign(new URL("/", window.location.origin))}>
           トップへ戻る
         </Button>
       </Flex>

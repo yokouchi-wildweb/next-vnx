@@ -6,8 +6,6 @@ import { getTableConfig, type AnyPgColumn, type PgTable } from "drizzle-orm/pg-c
 import type { BulkRelationResult } from "../types";
 import type { BelongsToManyRelationConfig } from "./types";
 
-const hasOwn = Object.prototype.hasOwnProperty;
-
 type RelationValueMap = Map<string, unknown[]>;
 
 export function separateBelongsToManyInput<
@@ -28,7 +26,7 @@ export function separateBelongsToManyInput<
   const relationValues: RelationValueMap = new Map();
 
   relations.forEach((relation) => {
-    if (hasOwn.call(sanitizedData, relation.fieldName)) {
+    if (Object.hasOwn(sanitizedData, relation.fieldName)) {
       const value = sanitizedData[relation.fieldName];
       relationValues.set(relation.fieldName, Array.isArray(value) ? value : []);
       delete sanitizedData[relation.fieldName];

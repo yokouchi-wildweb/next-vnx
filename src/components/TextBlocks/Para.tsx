@@ -1,11 +1,13 @@
 import { type VariantProps } from "class-variance-authority";
 import type { ComponentPropsWithoutRef, ReactNode } from "react";
 
+import { variantOverrides } from "@/lib/variantOverrides";
 import { cn } from "@/lib/cn";
 
 import { createTextVariants } from "./textVariants";
 
-const paraVariants = createTextVariants("my-2 leading-relaxed");
+// 見た目の上書き口: src/config/lib/variantOverrides.config.ts の para({ base, tone, size, weight, align })
+const paraVariants = createTextVariants("my-2 leading-relaxed", variantOverrides.para);
 
 export type ParaProps = ComponentPropsWithoutRef<"p"> &
   VariantProps<typeof paraVariants> & { children: ReactNode };

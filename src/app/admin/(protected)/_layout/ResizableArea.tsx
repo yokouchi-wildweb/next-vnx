@@ -3,7 +3,9 @@
 "use client";
 
 import { ReactNode, useEffect, useRef, useState } from "react";
-import { APP_FEATURES } from "@/config/app/app-features.config";
+import { adminLayoutConfig } from "@/app/admin/_layout/config";
+import { Block } from "@/components/Layout/Block";
+import { Flex } from "@/components/Layout/Flex";
 import { Footer } from "./Footer";
 import { PcSidebar } from "./Sidebar/PcSidebar";
 import { SpSidebar } from "./Sidebar/SpSidebar";
@@ -26,7 +28,7 @@ export function ResizableArea({
   const hasSidebar = sidebar !== null;
   const [sidebarWidth, setSidebarWidth] = useState(192); // default 192px
   const dragging = useRef(false);
-  const isSidebarResizable = APP_FEATURES.adminConsole.enableSidebarResizing;
+  const isSidebarResizable = adminLayoutConfig.enableSidebarResizing;
 
   useEffect(() => {
     if (!isSidebarResizable || !hasSidebar) {
@@ -51,7 +53,7 @@ export function ResizableArea({
   }, [isSidebarResizable, hasSidebar]);
 
   return (
-    <div className="flex h-full min-h-0 relative">
+    <Flex className="h-full min-h-0 relative">
       {hasSidebar ? (
         <>
           <SpSidebar width={sidebarWidth} isOpen={isSidebarOpen} onClose={onSidebarClose} content={sidebar} />
@@ -60,7 +62,8 @@ export function ResizableArea({
       ) : null}
 
       {hasSidebar && isSidebarResizable ? (
-        <div
+        <Block
+          data-slot="admin-sidebar"
           onMouseDown={() => {
             dragging.current = true;
             document.body.style.cursor = "ew-resize";
@@ -78,16 +81,16 @@ export function ResizableArea({
           直接 flex アイテム化すると Main の overflow-hidden により最小高が 0 に
           潰れてクリップされる（＝スクロール不能になる）ため、ここは必ずブロック。
 
-          <AdminPage fill> の時だけ、配下の data-admin-fill を :has() で検知して
-          このラッパーを flex-col + min-h-0 の束縛モードに切り替える（styles/_base/config.css）。
-          これにより fill の flex-1 min-h-0 高さチェーンがページへ伝播し、内部ペインが
-          独自スクロール、外側は非スクロールになる。 */}
-      <div className="flex flex-1 min-h-0 min-w-0 flex-col overflow-y-auto overflow-x-hidden">
-        <div data-admin-main-wrapper className="flex-1">
+          ルートの枠の宣言が fill(frame.ts / frame.override.ts の fill: true)の時だけ、外枠の
+          data-frame-fill を読んでこのラッパーを flex-col + min-h-0 の束縛モードに切り替え、直下の
+          ページの本文(Main の印 main)を flex-1 min-h-0 にする（styles/core/frame.css）。
+          これにより高さチェーンがページへ伝播し、内部ペインが独自スクロール、外側は非スクロールになる。 */}
+      <Flex direction="column" className="flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden">
+        <Block data-slot="admin-main" className="flex-1">
           {children}
-        </div>
+        </Block>
         {footer === undefined ? <Footer /> : footer}
-      </div>
-    </div>
+      </Flex>
+    </Flex>
   );
 }

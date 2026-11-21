@@ -1,11 +1,11 @@
 // src/features/core/user/services/server/helpers/passwordChange.test.ts
 // planPasswordChange の単体テスト (newPassword → プロバイダー別書き込み先の写像)
-// 実行: pnpm test:user-password-change
+// 実行: pnpm test src/features/core/user/services/server/helpers/passwordChange.test.ts
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { planPasswordChange } from "./passwordChange";
-import { DomainError } from "@/lib/errors/domainError";
+import { DomainError } from "@/lib/errors";
 
 test("local ユーザー: newPassword は localPassword へ写像される (回帰: 無言 no-op 防止)", () => {
   const plan = planPasswordChange({ providerType: "local", newPassword: "  secret123  " });

@@ -2,7 +2,7 @@
 // dataMigration の import の実 DB テスト（チャンクの TX・binding の attach・copy / putFromServer）。
 // 開発 DB に専用の表 test_dm_items を作り、終了時に DROP する。台帳には用途 ID `testDm.*` の行を作り、消す。
 // ストレージは fake ポート、旧バケットは env をテスト用の名前に差し替える。DATABASE_URL が無ければ全件 skip。
-// 実行: pnpm test:data-migration-db
+// 実行: pnpm test --db src/features/core/storageObject/dataMigrationImport.db.test.ts
 
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
@@ -14,7 +14,7 @@ import { config as loadEnv } from "dotenv";
 import { sql } from "drizzle-orm";
 import { pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 
-const envFile = resolve(process.cwd(), process.env.APP_ENV ?? ".env.development");
+const envFile = resolve(process.cwd(), process.env.ENV_FILE ?? ".env.development");
 if (existsSync(envFile)) loadEnv({ path: envFile, quiet: true });
 
 const skip = (process.env.DATABASE_URL ?? "").trim().length === 0;
@@ -47,10 +47,10 @@ const legacyUrl = (path: string) =>
 describe("dataMigration import（実 DB の TX）", { skip }, () => {
   let db: typeof import("@/lib/drizzle").db;
   let ledger: typeof import("./services/server/ledger/drizzleLedger").drizzleLedger;
-  let fake: import("@/lib/storage/server/fake").FakeStoragePort;
+  let fake: import("@/lib/storage/server").FakeStoragePort;
   let storageService: import("./services/server/storageObjectService").StorageObjectService;
-  let importServiceChunk: typeof import("@/lib/dataMigration/import/importChunk").importServiceChunk;
-  let media: import("@/lib/dataMigration/media").DataMigrationMediaResolver;
+  let importServiceChunk: typeof import("@/lib/dataMigration/server").importServiceChunk;
+  let media: import("@/lib/dataMigration/server").DataMigrationMediaResolver;
   let service: any;
   let runAs: (fn: () => Promise<any>) => Promise<any>;
   const bulkUpsertCalls: { records: Record<string, unknown>[]; options: any }[] = [];
@@ -61,13 +61,13 @@ describe("dataMigration import（実 DB の TX）", { skip }, () => {
     process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET = LEGACY_BUCKET;
     ({ db } = await import("@/lib/drizzle"));
     ({ drizzleLedger: ledger } = await import("./services/server/ledger/drizzleLedger"));
-    const { createFakeStoragePort, passThroughImageStrip } = await import("@/lib/storage/server/fake");
+    const { createFakeStoragePort, passThroughImageStrip } = await import("@/lib/storage/server");
     const { createStorageObjectService } = await import("./services/server/storageObjectService");
     const { storageBindingFor } = await import("./services/server/crudBinding");
-    const { createCrudService } = await import("@/lib/crud/drizzle");
-    const { runWithAuditContext } = await import("@/lib/audit");
+    const { createCrudService } = await import("@/lib/crud/server");
+    const { runWithAuditContext } = await import("@/lib/audit/server");
     const { createDataMigrationMediaResolver } = await import("@/app/api/data-migration/_shared/mediaResolver");
-    ({ importServiceChunk } = await import("@/lib/dataMigration/import/importChunk"));
+    ({ importServiceChunk } = await import("@/lib/dataMigration/server"));
     const { uuidv7 } = await import("uuidv7");
 
     fake = createFakeStoragePort();

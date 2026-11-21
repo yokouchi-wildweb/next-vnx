@@ -4,12 +4,12 @@
 
 import { useMemo, useState } from "react";
 
+import { Flex } from "@/components/Layout/Flex";
 import { Stack } from "@/components/Layout/Stack";
 import { Para } from "@/components/TextBlocks/Para";
 import { InfiniteScrollList } from "@/components/Widgets/InfiniteScrollList";
 import { DataTable, type DataTableColumn } from "@/lib/tableSuite";
-import DetailModal from "@/components/Overlays/DetailModal/DetailModal";
-import type { DetailModalRow } from "@/components/Overlays/DetailModal/types";
+import DetailModal, { type DetailModalRow } from "@/components/Overlays/DetailModal";
 import type { AuditLog } from "@/features/core/auditLog/entities";
 import {
   formatActionLabel,
@@ -36,6 +36,8 @@ export type AuditLogListQuery = {
   hasMore: boolean;
   error: unknown;
   sentinelRef: (node: HTMLElement | null) => void;
+  /** 失敗したページを取り直す (フックの retry)。渡すと失敗時に「再試行」が出る */
+  retry?: () => void;
 };
 
 type Props = {
@@ -63,7 +65,7 @@ type Props = {
 export function AuditLogListView({ query, showTargetColumn, className }: Props) {
   const [detailLog, setDetailLog] = useState<AuditLog | null>(null);
 
-  const { items: logs, total, isInitialLoading, isFetchingMore, error, hasMore, sentinelRef } = query;
+  const { items: logs, total, isInitialLoading, isFetchingMore, error, hasMore, sentinelRef, retry } = query;
 
   const columns: DataTableColumn<AuditLog>[] = [
     { header: "日時", render: (log) => formatAuditDate(log.createdAt) },
@@ -136,7 +138,7 @@ export function AuditLogListView({ query, showTargetColumn, className }: Props) 
 
   return (
     <>
-      <Stack space={4} className={className}>
+      <Stack gap="md" className={className}>
         <Para size="xs" tone="muted">
           {total ? `合計 ${total} 件` : "履歴 0 件"}
         </Para>
@@ -147,21 +149,22 @@ export function AuditLogListView({ query, showTargetColumn, className }: Props) 
           hasMore={hasMore}
           error={error}
           sentinelRef={sentinelRef}
+          onRetry={retry}
           completedText="すべて読み込み済み"
           initialLoadingNode={
-            <div className="flex min-h-[160px] items-center justify-center">
+            <Flex align="center" justify="center" className="min-h-[160px]">
               <Para tone="muted">履歴を読込中...</Para>
-            </div>
+            </Flex>
           }
           errorNode={
-            <div className="flex min-h-[160px] items-center justify-center rounded-lg border border-destructive/40 bg-destructive/5">
+            <Flex align="center" justify="center" className="min-h-[160px] rounded-lg border border-destructive/40 bg-destructive/5">
               <Para tone="destructive">履歴の取得に失敗しました</Para>
-            </div>
+            </Flex>
           }
           emptyNode={
-            <div className="flex min-h-[160px] items-center justify-center rounded-lg border border-dashed border-border py-6">
+            <Flex align="center" justify="center" className="min-h-[160px] rounded-lg border border-dashed border-border py-6">
               <Para tone="muted">操作履歴はまだありません</Para>
-            </div>
+            </Flex>
           }
         >
           {(items) => (

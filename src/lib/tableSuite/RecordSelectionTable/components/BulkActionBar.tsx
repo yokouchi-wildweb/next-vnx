@@ -1,8 +1,16 @@
 import React from "react";
 import { X } from "lucide-react";
 
-import { Button } from "@/components/Form/Button";
+import { Button } from "@/components/Button/Button";
+import { SwitchInput } from "@/components/Input/SwitchInput";
+import { Checkbox } from "@/components/Primitives/Checkbox";
 import { cn } from "@/lib/cn";
+import { Block } from "@/components/Layout/Block";
+import { Flex } from "@/components/Layout/Flex";
+import { Label } from "@/components/Input/Label";
+import { Span } from "@/components/TextBlocks/Span";
+
+import type { SelectionMode } from "../hooks/useSelectionMode";
 
 export type BulkActionSelection<T> = {
   /** 選択されたレコードのキー配列 */
@@ -33,15 +41,20 @@ const SPACING_MT: Record<BulkActionBarSpacing, string> = {
   lg: "mt-3",
 };
 
-type BulkActionBarProps<T> = {
+export type BulkActionBarProps<T> = {
   selection: BulkActionSelection<T>;
   bulkActions: (selection: BulkActionSelection<T>) => React.ReactNode;
   /** テーブルとの余白 @default "md" */
   spacing?: BulkActionBarSpacing;
   /** テーブルの上か下か @default "top" */
   placement?: "top" | "bottom";
-  /** 常に表示するかどうか @default false */
-  alwaysVisible?: boolean;
+  /** 選択の出し方(onSelect = 選んだ時だけ帯 / always = いつも / toggle = いつも + 選択モードの切り替え) @default "onSelect" */
+  mode?: SelectionMode;
+  /** toggle の切り替えの今の値(入 = チェックと操作を出す) */
+  selectionOn?: boolean;
+  onSelectionOnChange?: (on: boolean) => void;
+  /** 帯の左の「すべて選択」(見出しの行の無い一覧で使う) */
+  selectAll?: { checked: boolean; indeterminate: boolean; onToggle: (checked: boolean) => void; label?: string };
   /** 0件選択時のメッセージ @default "行を選択して一括処理を実行" */
   emptyMessage?: string;
   /** スクロールしても見える位置に留めるかどうか @default false */
@@ -53,16 +66,19 @@ export function BulkActionBar<T>({
   bulkActions,
   spacing = "md",
   placement = "top",
-  alwaysVisible = false,
+  mode = "onSelect",
+  selectionOn = true,
+  onSelectionOnChange,
+  selectAll,
   emptyMessage = "行を選択して一括処理を実行",
   sticky = false,
 }: BulkActionBarProps<T>) {
   const hasSelection = selection.count > 0;
-  const isVisible = alwaysVisible || hasSelection;
+  const isVisible = mode !== "onSelect" || hasSelection;
   const spacingClass = placement === "top" ? SPACING_MB[spacing] : SPACING_MT[spacing];
 
   return (
-    <div
+    <Block
       className={cn(
         "overflow-hidden transition-all duration-[600ms] ease-out",
         isVisible ? `${spacingClass} max-h-20 opacity-100` : "mb-0 max-h-0 opacity-0",
@@ -71,19 +87,36 @@ export function BulkActionBar<T>({
         sticky && (placement === "top" ? "top-0" : "bottom-0")
       )}
     >
-      <div
+      {/* 中の行の高さの下限 = sm のボタン(h-9)+ 上下の余白(py-3)+ 枠(1px × 2)。選択の on / off でボタンや「選択解除」が出入りしても
+          バーの高さが変わってがたつかないように */}
+      <Flex
+        align="center"
         className={cn(
-          "flex items-center gap-4 rounded-lg border px-4 py-3 transition-colors",
+          "min-h-[3.875rem] gap-4 rounded-lg border px-4 py-3 transition-colors",
           hasSelection
             ? "border-primary/20 bg-primary/5"
             : "border-muted-foreground/20 bg-muted/50"
         )}
       >
         {/* 左側: 共通部分 */}
-        <div className="flex flex-1 items-center gap-2">
-          {hasSelection ? (
+        <Flex wrap="wrap" align="center" className="flex-1 gap-2">
+          {mode === "toggle" ? (
+            <SwitchInput value={selectionOn} onChange={(on) => onSelectionOnChange?.(on)} label="選択モード" />
+          ) : null}
+          {selectAll && selectionOn ? (
+            // Form/Label の既定の leading-none は後ろの text-sm が、font-medium は font-normal が打ち消す
+            <Label className="cursor-pointer gap-2 text-sm font-normal">
+              <Checkbox
+                checked={selectAll.indeterminate ? "indeterminate" : selectAll.checked}
+                onCheckedChange={(checked) => selectAll.onToggle(checked === true)}
+                aria-label={selectAll.label ?? "すべて選択"}
+              />
+              {selectAll.label ?? "すべて選択"}
+            </Label>
+          ) : null}
+          {!selectionOn ? null : hasSelection ? (
             <>
-              <span className="font-medium text-primary">{selection.count}件選択中</span>
+              <Span inline tone="primary" weight="medium">{selection.count}件選択中</Span>
               <Button
                 type="button"
                 variant="ghost"
@@ -96,13 +129,13 @@ export function BulkActionBar<T>({
               </Button>
             </>
           ) : (
-            <span className="text-muted-foreground">{emptyMessage}</span>
+            <Span inline tone="muted">{emptyMessage}</Span>
           )}
-        </div>
+        </Flex>
 
         {/* 右側: カスタムアクション */}
-        <div className="flex gap-2">{bulkActions(selection)}</div>
-      </div>
-    </div>
+        {selectionOn ? <Flex className="gap-2">{bulkActions(selection)}</Flex> : null}
+      </Flex>
+    </Block>
   );
 }

@@ -1,5 +1,5 @@
 // eslint-rules/hidden-columns.test.mjs
-// 秘匿カラムの生 select / returning 検出規則の契約テスト。実行: pnpm test:hidden-columns-lint (node:test)
+// 秘匿カラムの生 select / returning 検出規則の契約テスト。実行: pnpm test eslint-rules/hidden-columns.test.mjs (node:test)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
@@ -22,8 +22,8 @@ test("parseHiddenColumnDeclarations: defineHiddenColumns の宣言を読み取�
   });
 });
 
-test("collectHiddenColumns: リポジトリの entities/drizzle.ts から宣言を集める（users.localPassword を含む）", () => {
-  const collected = collectHiddenColumns(path.join(import.meta.dirname, "..", "src"));
+test("collectHiddenColumns: features の地区の entities/drizzle.ts から宣言を集める（users.localPassword を含む）", () => {
+  const collected = collectHiddenColumns(path.join(import.meta.dirname, ".."));
   assert.ok(collected.UserTable?.includes("localPassword"));
 });
 

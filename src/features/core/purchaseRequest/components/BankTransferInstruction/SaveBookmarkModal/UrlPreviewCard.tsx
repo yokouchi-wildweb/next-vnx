@@ -9,10 +9,12 @@
 import { useState } from "react";
 import { Check, Copy, Link as LinkIcon } from "lucide-react";
 
+import { Button } from "@/components/Button/Button";
 import { Block } from "@/components/Layout/Block";
 import { Flex } from "@/components/Layout/Flex";
+import { InBlock } from "@/components/Layout/InBlock";
 import { Stack } from "@/components/Layout/Stack";
-import { Span } from "@/components/TextBlocks";
+import { Span } from "@/components/TextBlocks/Span";
 import { useToast } from "@/lib/toast";
 
 type Props = {
@@ -40,24 +42,28 @@ export function UrlPreviewCard({ title, url }: Props) {
   };
 
   return (
-    <Block padding="sm" className="rounded-lg border border-border bg-primary/5">
-      <Stack space={2}>
+    <Block padding="xs" className="rounded-lg border border-border bg-primary/5">
+      <Stack gap="xs">
         <Flex align="center" gap="xs">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+          <InBlock className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
             <LinkIcon className="h-4 w-4" aria-hidden />
-          </span>
+          </InBlock>
           <Span weight="semiBold" size="sm" className="truncate">
             {title}
           </Span>
         </Flex>
 
-        <Block paddingInline="xs" className="rounded-md bg-card border border-border">
+        <Block paddingInline="2xs" className="rounded-md bg-card border border-border">
           <Flex align="center" gap="xs" className="py-2 px-2">
             <Span size="xs" tone="muted" className="flex-1 truncate font-mono">
               {url}
             </Span>
-            <button
+            <Button
               type="button"
+              variant="none"
+              size="none"
+              iconSizing="none"
+              propagateClick
               onClick={handleCopy}
               aria-label="URL をコピー"
               className="inline-flex shrink-0 items-center gap-1 rounded-md border border-border bg-card px-2 py-1 text-xs font-medium text-foreground transition-colors hover:bg-accent/30 active:bg-accent/50"
@@ -73,7 +79,7 @@ export function UrlPreviewCard({ title, url }: Props) {
                   コピー
                 </>
               )}
-            </button>
+            </Button>
           </Flex>
         </Block>
       </Stack>

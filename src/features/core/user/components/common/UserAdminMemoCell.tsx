@@ -3,9 +3,11 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/lib/unsavedGuard";
 
-import { PromptPopover } from "@/components/Overlays/Popover/PromptPopover";
+import { PromptPopover } from "@/components/Overlays/Popover";
+import { Button } from "@/components/Button/Button";
+import { Span } from "@/components/TextBlocks/Span";
 import { useUpdateUser } from "@/features/core/user/hooks/useUpdateUser";
 import { useToast } from "@/lib/toast";
 import { err } from "@/lib/errors";
@@ -23,7 +25,7 @@ type Props = {
  * 管理画面のユーザー一覧から adminMemo を編集できるセル。
  * - クリックで PromptPopover (textarea) が開き、保存すると useUpdateUser 経由で PATCH される。
  * - 監査ログには drizzleBase.audit.trackedFields の adminMemo として自動記録される。
- * - 機能フラグ APP_FEATURES.adminConsole.enableUserMemo の制御は呼び出し側 (列追加可否) で行う。
+ * - 機能フラグ userConfig.enableUserMemo の制御は呼び出し側 (列追加可否) で行う。
  */
 export function UserAdminMemoCell({
   userId,
@@ -67,16 +69,20 @@ export function UserAdminMemoCell({
   return (
     <PromptPopover
       trigger={
-        <button
+        // Button/Button の既定の font-medium は元の button に無いので font-normal で打ち消す。クリックは元どおり親へ伝える
+        <Button
           type="button"
+          variant="none"
+          size="none"
+          propagateClick
           disabled={isMutating}
           title={currentMemo ?? emptyLabel}
-          className="block max-w-[16rem] truncate text-left text-sm hover:underline disabled:opacity-50"
+          className="block max-w-[16rem] truncate text-left text-sm font-normal hover:underline disabled:opacity-50"
         >
-          <span className={currentMemo ? "text-foreground" : "text-muted-foreground"}>
+          <Span inline tone={currentMemo ? "default" : "muted"}>
             {preview}
-          </span>
-        </button>
+          </Span>
+        </Button>
       }
       title="管理者メモ"
       description="このユーザーに紐づく管理者向けの自由記述メモ。空にするとメモが削除されます。"

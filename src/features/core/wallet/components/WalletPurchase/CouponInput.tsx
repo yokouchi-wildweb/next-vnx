@@ -7,14 +7,14 @@ import { useState, useCallback, useEffect } from "react";
 import { Stack } from "@/components/Layout/Stack";
 import { Flex } from "@/components/Layout/Flex";
 import { Section } from "@/components/Layout/Section";
-import { Input } from "@/components/Form/Input/Manual/Input";
-import { Button } from "@/components/Form/Button/Button";
-import { Span } from "@/components/TextBlocks";
+import { Input } from "@/components/Input/Input";
+import { Button } from "@/components/Button/Button";
+import { Span } from "@/components/TextBlocks/Span";
 import { Para } from "@/components/TextBlocks/Para";
-import { Spinner } from "@/components/Overlays/Loading/Spinner";
 import { useValidateCouponForCategory } from "@/features/core/coupon/hooks/useValidateCouponForCategory";
 import { PURCHASE_DISCOUNT_CATEGORY, type PurchaseDiscountEffect } from "@/features/core/purchaseRequest/types/couponEffect";
 import { getActiveCoupon } from "@/features/core/wallet/utils/couponParam";
+import { useGate } from "@/featureGate/client";
 
 type CouponInputProps = {
   /** 元の支払い金額（割引計算のmetadataとして送信。未指定時は割引条件のみ取得） */
@@ -27,23 +27,20 @@ type CouponInputProps = {
   onClear: () => void;
 };
 
-export function CouponInput({ paymentAmount, purchaseAmount, onApply, onClear }: CouponInputProps) {
+/** クーポンか決済の機能が閉じていれば描かない(購入割引はクーポンと決済の付け足しの連携) */
+export function CouponInput(props: CouponInputProps) {
+  const gate = useGate();
+  if (!gate.enabled("coupon") || !gate.enabled("payment")) return null;
+  return <CouponInputBody {...props} />;
+}
+
+function CouponInputBody({ paymentAmount, purchaseAmount, onApply, onClear }: CouponInputProps) {
   const [code, setCode] = useState("");
   const [appliedCode, setAppliedCode] = useState<string | null>(null);
   const [appliedEffect, setAppliedEffect] = useState<PurchaseDiscountEffect | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const { validate, isLoading } = useValidateCouponForCategory();
-
-  // マウント時にアクティブクーポンを復元して自動適用
-  useEffect(() => {
-    const saved = getActiveCoupon();
-    if (saved) {
-      setCode(saved);
-      applyCode(saved);
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   const applyCode = useCallback(async (targetCode: string) => {
     if (!targetCode.trim()) return;
@@ -77,6 +74,17 @@ export function CouponInput({ paymentAmount, purchaseAmount, onApply, onClear }:
     }
   }, [paymentAmount, purchaseAmount, validate, onApply]);
 
+  // マウント時にアクティブクーポンを復元して自動適用(保存先はブラウザだけにあるので、描画ではなくマウント後に読む)
+  useEffect(() => {
+    const saved = getActiveCoupon();
+    if (saved) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- ブラウザに保存した適用中のコードをマウント後に 1 回だけ取り込む(サーバーの描画では読めない)
+      setCode(saved);
+      applyCode(saved);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 復元はマウント時の 1 回だけ(金額が変わるたびに適用し直さない)
+  }, []);
+
   const handleApply = useCallback(() => {
     applyCode(code);
   }, [code, applyCode]);
@@ -93,7 +101,7 @@ export function CouponInput({ paymentAmount, purchaseAmount, onApply, onClear }:
   if (appliedCode && appliedEffect) {
     return (
       <Section>
-        <Stack space={2}>
+        <Stack gap="xs">
           <Flex justify="between" align="center">
             <Span size="sm" tone="muted">クーポン</Span>
             <Button variant="ghost" size="xxs" onClick={handleClear}>
@@ -121,9 +129,9 @@ export function CouponInput({ paymentAmount, purchaseAmount, onApply, onClear }:
   // 入力状態
   return (
     <Section>
-      <Stack space={2}>
+      <Stack gap="xs">
         <Span size="sm" tone="muted">クーポンコード</Span>
-        <Flex gap="sm">
+        <Flex gap="md">
           <Input
             value={code}
             onChange={(e) => {
@@ -144,9 +152,11 @@ export function CouponInput({ paymentAmount, purchaseAmount, onApply, onClear }:
             variant="outline"
             size="md"
             onClick={handleApply}
-            disabled={isLoading || !code.trim()}
+            disabled={!code.trim()}
+            loading={isLoading}
+            loadingLabel={null}
           >
-            {isLoading ? <Spinner className="h-4 w-4" /> : "適用"}
+            適用
           </Button>
         </Flex>
         {errorMessage && (

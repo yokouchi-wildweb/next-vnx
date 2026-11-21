@@ -1,34 +1,81 @@
 #!/usr/bin/env node
 // 指令メールボックスの補助スクリプト（/order・/inbox 共通）
-// 置き場: $TEAM_ORDERS（既定 ~/.team/orders）
+// 置き場: $ORDER_STATE_DIR（既定 $XDG_STATE_HOME/next-starter/orders → ~/.local/state/next-starter/orders。古い ~/.team/orders は最初の 1 回に移し、そこへのリンクを残す）
 //   <root>/<fork-id>/*.md      = そのリポ宛ての未対応の指令
 //   <root>/<fork-id>/done/*.md = 対応済み
-//   fork-id = 各 checkout の .claude/rules/project.md の `fork_id: <短い名前>`（小文字・数字・ハイフン。下記 forkIdOf）
-//   council の legate は council 自身のフォルダ（~/.team/_council/legates/）にあり、ここには単発の指令（from: council <議題id>）だけが入る
+//   fork-id = 各 checkout の repo.json の repo_id（古い形は .claude/rules/project.md の `fork_id:`。読みは forkIds.mjs の forkIdOfTexts、下記 forkIdOf）
 // 使い方:
 //   node mailbox.mjs self    自リポの fork-id と受信箱
-//   node mailbox.mjs from    起票する指令の from: 行（チームのタブなら発行元はそのチーム。下記 fromLine）
+//   node mailbox.mjs from    起票する指令の from: 行（env ORDER_ACTOR があれば発行元はその名前。下記 fromLine）
 //   node mailbox.mjs repos   手元のリポ（自リポと同じ親ディレクトリにあるもの）と各受信箱
 //   node mailbox.mjs me      この者の名前（taken_by / routed_by に書く値。下記 actorOf）
-//   node mailbox.mjs inbox   自リポ宛ての未対応の指令（状態 open | routed | taken、waiting_on: の待ち、担当が自分なら (you)）
-//   node mailbox.mjs route <指令> --to=<council <id> | guild:<instance|name> | legate <id>.<k> plan-SS> [--by=]
+//   node mailbox.mjs inbox [--kind=<値>]   自リポ宛ての未対応の指令（状態 open | routed | taken、waiting_on: の待ち、担当が自分なら (you)）。
+//                            --kind = 先頭の kind: がその値の指令だけ
+//   node mailbox.mjs route <指令> --to=<振り先の名前> [--by=]   振り先は中を読まない文字列（引き受ける者の me: の名前と完全一致で照合）
 //                            振り分ける: open | routed → routed（振り直し可）。着手中は断る
 //   node mailbox.mjs take <指令> [--as=<id>]      着手する: open → taken。routed は振り分け先の本人だけ（違えば担当を出して断る）
 //   node mailbox.mjs release <指令> [--as=<id>] [--force=<理由>]   手放す: taken → 取る前の状態（取った者だけ）
-//   node mailbox.mjs name-check <名前>   その名前を自リポの fork_id: にしてよいか（形・fleet.conf・手元のリポ・既存の受信箱と
+//   node mailbox.mjs unroute <指令> [--as=<id>] [--force=<理由>]   振り分けを外す: routed → open（振り分け先か振り分けた者だけ）
+//   node mailbox.mjs name-check <名前> [--repos-file=<path>]   その名前を自リポの fork_id: にしてよいか（形・リポの一覧
+//                            （--repos-file か env DOWNSTREAM_REPOS_FILE: `<名前> <パス>` の行）・手元のリポ・既存の受信箱と
 //                            重ならないか。/fork-init が名前を決めるときに使う。重なれば理由を出して exit 1）
 //   node mailbox.mjs resolve <指令ファイル> --status=<done|partial|relayed|rejected|withdrawn> --body=<ファイル>
 //                            [--commit=<sha|->] [--pushed=<yes|no|...>] [--branch=<名前>] [--as=<id>] [--force=<理由>]
 //                            指令に答える: RESOLUTION を末尾に追記し、先頭の status: をその status に書き換えて done/ へ移す。
 //                            他人の taken・別の振り分け先の routed は断る（--force で通すと RESOLUTION に forced: が残る）
-//                            （/inbox 手順 4 と guild close の共通の書き手）
+//                            （/inbox 手順 4 と道具の共通の書き手）。隣にブラウザ確認のシートがあれば一緒に done/ へ移す
+//   node mailbox.mjs file --to=<self | fork-id | checkout のパス> --title=<日本語の短い題> --need=<1 行> [--kind=<値>]
+//                            [--why=] [--done-when=] [--constraints=] [--refs=] [--notes=] [--tried=] [--from=<行>] [--slug=<kebab>] [--body=<ファイル>]
+//                            指令を 1 件、宛先の受信箱に書く（指令ファイルのただ 1 つの書き手。/order 手順 4 と道具が呼ぶ）:
+//                            <box>/<ts>-<slug>.md を /order の形（先頭 id / from / to / date / status:open / [kind] / title / need / why /
+//                            done_when / constraints / refs / notes / [tried]、--body があればその後に本文）で、一時ファイル経由で書き、パスを出す。
+//                            箱が無ければ作る。同じ秒の衝突は -2… | from = from の値（--from で上書き）| 省いた欄は `-`
+//   node mailbox.mjs check <add | file | attach | run | result | show> …   ブラウザ確認のシート（<指令>.check.md。書式は checkSheet.mjs）
+//                            add --sheet=<path> --page=/<パス> --as=guest|user|admin --step=<手順>（繰り返す）--expect=<期待>
+//                                [--needs=] [--widths=375,1280] [--source=] [--title=] [--base=]   項目を足す（無ければ作る。同じ項目はまとめる）
+//                            file --sheet=<path> --to=<fork-id | checkout のパス> --title=<題> [--why=] [--only=C1,C2] [--slug=] [--from=]
+//                                宛先の受信箱にブラウザ確認の指令（kind: browser-check）とシートを並べて書く（道具の入口。元のシートは残す）
+//                            attach <指令ファイル> --sheet=<path> [--only=C1,C2]   書いた指令にシートを付ける（only = その項目だけ、結果を消して was: に）
+//                            run <sheet>   1 回の確認の始まり（runs +1）| result <sheet> C<n> ok|ng|skip [--evidence=]   結果を書き戻す
+//                            show <sheet>  数と、まだ結果のない項目・スクリーンショットの置き場
 import { execFileSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmdirSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { forkIdOfTexts } from "../../../src/lib/forkOwnership/node.mjs";
+import { addItem, copySheet, isSheetFile, readSheet, setResult, sheetPathFor, shotsDirOf, startRun, summarize, writeSheet } from "./checkSheet.mjs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-const ROOT = process.env.TEAM_ORDERS || join(homedir(), ".team", "orders");
+// 受け箱の根: ORDER_STATE_DIR → $XDG_STATE_HOME/next-starter/orders → ~/.local/state/next-starter/orders（peer と同じ並び）
+export function ordersRoot(env = process.env) {
+  if (env.ORDER_STATE_DIR) return { root: resolve(env.ORDER_STATE_DIR), explicit: true };
+  const base = env.XDG_STATE_HOME || join(env.HOME || homedir(), ".local", "state");
+  return { root: join(base, "next-starter", "orders"), explicit: false };
+}
+
+// 既定の根を使う時の最初の 1 回: 根が無く古い置き場（~/.team/orders）が実のフォルダなら丸ごと移し（依頼の id・ファイル名・中の
+// リンクはそのまま）、古い場所に新しい根へのリンクを残す（古い道具も同じ箱を読む）。古い場所が既にリンクならその先を使う。
+// 移せなければ（別のファイルシステムなど）古い場所をそのまま使い、note に理由
+export function settleRoot(root, old = join(homedir(), ".team", "orders")) {
+  if (existsSync(root)) return { root };
+  let st;
+  try { st = lstatSync(old); } catch { return { root }; }
+  if (st.isSymbolicLink()) {
+    try { const t = resolve(dirname(old), readlinkSync(old)); if (existsSync(t)) return { root: t }; } catch { /* 壊れたリンク */ }
+    return { root };
+  }
+  if (!st.isDirectory()) return { root };
+  try {
+    mkdirSync(dirname(root), { recursive: true });
+    renameSync(old, root);
+    symlinkSync(root, old);
+    return { root, moved: old };
+  } catch (e) {
+    return { root: existsSync(root) ? root : old, note: `受け箱を ${root} へ移せませんでした（${String(e.message).split("\n")[0]}）: ${old} のまま使います` };
+  }
+}
+
+let ROOT = ordersRoot().root;
 
 function git(cwd, args) {
   try {
@@ -56,24 +103,37 @@ export function forkIdFromUrl(url) {
 
 export const FORK_ID_RE = /^[a-z0-9][a-z0-9-]*$/;
 
-// 宣言された fork_id: の値（行が無ければ ""。旧い `-` もそのまま返す）
+// 宣言された名前: 読みは src/lib/forkOwnership/forkIds.mjs の forkIdOfTexts だけ（repo.json の repo_id を先に、無ければ古い形の project.md の fork_id:）。
+// 手元のほかのリポ（まだ移していないリポ）も読むので、古い形も読む。返り値 = { forkId, error, source }（forkIds.mjs と同じ）
 export function declaredForkId(top) {
-  const file = join(top, ".claude", "rules", "project.md");
-  if (!existsSync(file)) return "";
-  const m = readFileSync(file, "utf8").match(/^fork_id:[ \t]*(\S*)/m);
-  return m ? m[1] : "";
+  const read = (file) => (existsSync(file) ? readFileSync(file, "utf8") : null);
+  return forkIdOfTexts({ repoJson: read(join(top, "repo.json")), projectMd: read(join(top, ".claude", "rules", "project.md")) });
 }
 
-// リポの名前（受信箱の名前）= project.md の fork_id:（council 20261030-104205 D27。~/.team/_bin の tk_fork_id_of と同じ規則）。
-// 形が違えば throw。未宣言（行なし・旧い `-`）は移行中だけ旧い導き方に戻る（declared: false）。
-// env TK_FORK_ID_STRICT=1 なら未宣言も throw（移行の終わり）
-export function forkIdOf(top, origin, env = process.env) {
-  const v = declaredForkId(top);
-  if (v && v !== "-") {
-    if (!FORK_ID_RE.test(v)) throw new Error(`fork_id: の形が違います（${v}: 小文字・数字・ハイフン）: ${top}/.claude/rules/project.md`);
-    return { id: v, declared: true };
+// 未宣言 = 名前の宣言が無いか、旧い `-` の印（受信箱の移行中だけ旧い導き方に戻る。名前そのものの読みは上の declaredForkId）
+function isUndeclared(top) {
+  const repoJson = join(top, "repo.json");
+  if (existsSync(repoJson)) {
+    try {
+      const v = JSON.parse(readFileSync(repoJson, "utf8"))?.repo_id;
+      return v === undefined || v === "-";
+    } catch {
+      return false;
+    }
   }
-  if (env.TK_FORK_ID_STRICT === "1") throw new Error(`fork_id: が宣言されていません: ${top}/.claude/rules/project.md`);
+  const file = join(top, ".claude", "rules", "project.md");
+  const m = existsSync(file) ? readFileSync(file, "utf8").match(/^fork_id:[ \t]*(\S*)/m) : null;
+  return !m || m[1] === "" || m[1] === "-";
+}
+
+// リポの名前（受信箱の名前）= repo.json の repo_id（古い形は project.md の fork_id:）。
+// 形が違えば throw。未宣言（行なし・旧い `-`）は移行中だけ旧い導き方に戻る（declared: false）。
+// env ORDER_REPO_ID_STRICT=1 なら未宣言も throw（移行の終わり）
+export function forkIdOf(top, origin, env = process.env) {
+  const { forkId, error } = declaredForkId(top);
+  if (forkId) return { id: forkId, declared: true };
+  if (!isUndeclared(top)) throw new Error(`repo_id の形が違います（${error}）: ${top}/repo.json`);
+  if (env.ORDER_REPO_ID_STRICT === "1") throw new Error(`repo_id が宣言されていません: ${top}/repo.json`);
   return { id: origin ? forkIdFromUrl(origin) : `local--${basename(top).toLowerCase()}`, declared: false };
 }
 
@@ -88,7 +148,7 @@ function repoInfo(dir) {
   return { top, origin, upstream, repoId, declared, oldId };
 }
 
-// 宣言済みのリポの受信箱を fork-id の名前へ移す（~/.team/_bin の tk_box_settle と同じ規則。名前を読むたびに呼ぶ）:
+// 宣言済みのリポの受信箱を fork-id の名前へ移す（名前を読むたびに呼ぶ）:
 // 旧い箱だけ → 改名 / 両方（古い送り手が旧い箱を作り直した分裂）→ 旧い方の指令（open と done/）を移す。同名は上書きせず残して言う /
 // どちらもない → 新しく作る。最後に旧い名前を新しい箱へのリンクにする（旧い名前で書く送り手も同じ箱に入る）。旧い名前がリンクなら何もしない
 export function settleBox(id, oldId, root = ROOT) {
@@ -115,7 +175,7 @@ export function settleBox(id, oldId, root = ROOT) {
       if (!existsSync(from)) continue;
       mkdirSync(join(n, sub), { recursive: true });
       for (const f of readdirSync(from)) {
-        if (!f.endsWith(".md")) continue;
+        if (!f.endsWith(".md") && !f.endsWith(".check")) continue;   // .check = ブラウザ確認のスクリーンショットの置き場
         if (existsSync(join(n, sub, f))) left = true;
         else renameSync(join(from, f), join(n, sub, f));
       }
@@ -140,10 +200,9 @@ export function settleBox(id, oldId, root = ROOT) {
   }
 }
 
-// fleet.conf の `<名前> <パス>` の行（~ 可、# はコメント）
-function fleetConf(env = process.env) {
-  const file = env.FLEET_CONF || join(homedir(), ".team", "fleet.conf");
-  if (!existsSync(file)) return [];
+// リポの一覧のファイル（--repos-file か env DOWNSTREAM_REPOS_FILE）の `<名前> <パス>` の行（~ 可、# はコメント）。無ければ空
+function reposList(file) {
+  if (!file || !existsSync(file)) return [];
   return readFileSync(file, "utf8")
     .split("\n")
     .map((l) => l.trim().split(/\s+/))
@@ -152,11 +211,11 @@ function fleetConf(env = process.env) {
 }
 
 // その名前を self の fork_id: にしてよいか: 重なる理由の一覧（空 = よい）。
-// fleet.conf の別のパスの名前・手元の別のリポの名前・持ち主が self でない既存の受信箱と重なれば不可（D30 K3）
+// リポの一覧の別のパスの名前・手元の別のリポの名前・持ち主が self でない既存の受信箱と重なれば不可
 export function nameProblems(name, self, others, conf, root = ROOT) {
   const out = [];
   if (!FORK_ID_RE.test(name)) out.push(`形が違います（${name}: 小文字・数字・ハイフン）`);
-  for (const c of conf) if (c.name === name && c.path !== resolve(self.top)) out.push(`fleet.conf で ${c.path} の名前です`);
+  for (const c of conf) if (c.name === name && c.path !== resolve(self.top)) out.push(`リポの一覧で ${c.path} の名前です`);
   for (const r of others) if (r.top !== self.top && r.repoId === name) out.push(`手元の別のリポ ${r.top} の名前です`);
   const box = join(root, name);
   if (existsSync(box)) {
@@ -210,27 +269,30 @@ function localRepos(self) {
   return [...byId.values()].sort((a, b) => a.repoId.localeCompare(b.repoId));
 }
 
-// 起票する指令の from: の値。チームのタブ（起動スクリプトが TK_TEAM 等を export する）では発行元 = そのチームで、
-// 動いていたリポは repo: に参考として残す。評議会の legate の `council <議題id> | instance:…` と同じく先頭が発行元
-//   チーム: <team> <instance> | role:<役職名> | repo:<origin> | branch:<b> | cwd:<path>
+// 起票する指令の from: の値。env ORDER_ACTOR（動く者の名前、任意の 1 行。例 `<名前> | role:<役>`）があれば発行元 = その名前で、
+// 動いていたリポは repo: に参考として残す。先頭が発行元
+//   ORDER_ACTOR あり: <ORDER_ACTOR> | repo:<origin> | branch:<b> | cwd:<path>
 //   それ以外: <origin> | branch:<b> | cwd:<path>
 export function fromLine(env, { origin, repoId, branch, cwd }) {
   const repo = origin || repoId;
-  if (env.TK_TEAM && env.TK_INSTANCE) {
-    const role = env.TK_LABEL || env.TK_ROLE || "-";   // TK_LABEL が無いのは、それを渡す前に起動したタブ
-    return `${env.TK_TEAM} ${env.TK_INSTANCE} | role:${role} | repo:${repo} | branch:${branch || "-"} | cwd:${cwd}`;
-  }
+  const actor = envActor(env);
+  if (actor) return `${actor} | repo:${repo} | branch:${branch || "-"} | cwd:${cwd}`;
   return `${repo} | branch:${branch || "-"} | cwd:${cwd}`;
 }
 
+// env ORDER_ACTOR（無ければ null）。動く者の名前の環境変数を読むのはこの 1 か所だけ（from: と taken_by / routed_by が同じ値になる）
+function envActor(env) {
+  const v = String(env.ORDER_ACTOR || "").replace(/\s*\r?\n\s*/g, " ").trim();
+  return v || null;
+}
+
 // 指令の発行元（from: の値）を読む。先頭が発行元
-//   council = 評議会の legate（`council <議題id> | …`、role: 欄なし）| team = チームの役職（role: 欄あり）| repo = リポのセッション
-// 戻り値 { kind, label（一覧に出す名前）, repo（発行元のリポ。council は null）}
+//   actor = ORDER_ACTOR の名前（repo: 欄か role: 欄あり。--from で手書きした `<名前> | role:<役>` も名前）| repo = リポのセッション
+// 戻り値 { kind, label（一覧に出す名前 = 名前 + 役）, repo（発行元のリポ。名前で repo: 欄が無ければ null）}
 export function requester(from) {
   const [head = "", ...rest] = from.split(" | ").map((x) => x.trim());
   const kv = Object.fromEntries(rest.map((x) => [x.slice(0, x.indexOf(":")), x.slice(x.indexOf(":") + 1)]).filter(([k]) => k));
-  if (kv.role) return { kind: "team", label: `${head} ${kv.role}`, repo: kv.repo || null };
-  if (head.startsWith("council ")) return { kind: "council", label: head, repo: null };
+  if (kv.repo || kv.role) return { kind: "actor", label: kv.role ? `${head} ${kv.role}` : head, repo: kv.repo || null };
   return { kind: "repo", label: head, repo: head };
 }
 
@@ -249,7 +311,7 @@ function fields(text, name) {
 function mdFiles(dir) {
   try {
     return readdirSync(dir)
-      .filter((f) => f.endsWith(".md"))
+      .filter((f) => f.endsWith(".md") && !isSheetFile(f))   // 隣のシート（.check.md）は指令ではない
       .map((f) => join(dir, f))
       .filter((p) => statSync(p).isFile())
       .sort();
@@ -273,7 +335,7 @@ function orderState(path) {
   return { state: "missing", path: cur };
 }
 
-// RESOLUTION の本文（--body）に status ごとに要る行。評議会の legate からの指令（requester が council）の done / partial は findings / verify も
+// RESOLUTION の本文（--body）に status ごとに要る行（依頼元が自分の欄を足して求める時は、依頼元が答えを読んで確かめる）
 const REQUIRED = {
   done: ["implemented", "consume", "propagate", "notice", "notes"],
   partial: ["implemented", "consume", "propagate", "notice", "notes"],
@@ -290,7 +352,7 @@ function isoNow(d = new Date()) {
 }
 
 // ---- 指令の状態（status: は 1 つの値）--------------------------------------------------------------
-// open（未対応）→ routed（評議会・ギルド・legate の計画に振り分け済み）→ taken（担当が着手）→ 答え（REQUIRED の status）
+// open（未対応）→ routed（振り先に振り分け済み）→ taken（担当が着手）→ 答え（REQUIRED の status）
 // routed は routed_to / routed_by / routed_at、taken は taken_by / taken_at を先頭に持つ（今の状態。release で taken_* は消える）。
 // 移り変わりは末尾の `## STATUS_LOG` に 1 行ずつ足す（消さない。前の担当が見える）。答え（resolve）の記録は RESOLUTION が持つ。
 // status: が無い・知らない値の古い指令は open として読む
@@ -338,19 +400,25 @@ function appendLog(text, entry) {
   return lines.join("\n");
 }
 
+// 指令の種類 = 先頭の `kind:`（任意の値。意味は書く者と読む者のもので、ここは読まない）。印の正はこの欄だけで、題の書き方では読まない
+export function kindOf(text) {
+  return headField(text, "kind");
+}
+
 export function orderStatus(text) {
   const s = headField(text, "status");
   return LIVE.includes(s) || REQUIRED[s] ? s : "open";
 }
 
 // 動いている者の名前（taken_by / routed_by に書く）
-//   チームのタブ: <team> <instance> | role:<役職名>（from: と同じ環境変数）| リポのセッション: <origin> | branch:<b>
+//   ORDER_ACTOR があればその名前（from: と同じ envActor）| リポのセッション: <origin> | branch:<b>
 export function actorOf(env, { origin, repoId, branch }) {
-  if (env.TK_TEAM && env.TK_INSTANCE) return `${env.TK_TEAM} ${env.TK_INSTANCE} | role:${env.TK_LABEL || env.TK_ROLE || "-"}`;
+  const actor = envActor(env);
+  if (actor) return actor;
   return `${origin || repoId} | branch:${branch || "-"}`;
 }
 
-// 同じ担当かを比べる鍵: チーム（role: 欄あり）は <team> <instance>（同じタブの組の誰でも）、リポは cwd: を除いた全体
+// 同じ担当かを比べる鍵: role: 欄のある名前は先頭だけ（同じ名前の誰でも）、ほかは cwd: を除いた全体
 function actorKey(a) {
   const parts = String(a).split(" | ").map((x) => x.trim()).filter((x) => x && !x.startsWith("cwd:"));
   return parts.some((x) => x.startsWith("role:")) ? parts[0] : parts.join(" | ");
@@ -360,13 +428,12 @@ export function sameActor(a, b) {
   return actorKey(a) === actorKey(b);
 }
 
-// routed_to（council <id> | guild:<instance|name> | legate <id>.<k> plan-SS）がこの者を指すか。
-// as = 明示した名前（--as）。チームのタブは council <instance> / <team>:<instance> / <team> <instance> とも照合する
+// routed_to（中を読まない文字列）がこの者を指すか: 名前（または同じ担当の鍵）と完全一致（空白の幅だけそろえる）。
+// as = 明示した名前（--as）
 export function routedMatches(routedTo, actor, as, env = {}) {
   const norm = (s) => String(s).trim().replace(/\s+/g, " ");
   const want = norm(routedTo);
   const names = as ? [as] : [actor, actorKey(actor)];
-  if (!as && env.TK_TEAM && env.TK_INSTANCE) names.push(`${env.TK_TEAM} ${env.TK_INSTANCE}`, `${env.TK_TEAM}:${env.TK_INSTANCE}`);
   return names.some((n) => norm(n) === want);
 }
 
@@ -393,7 +460,7 @@ function liveOrder(orderPath) {
 
 // 振り分ける: open | routed → routed（振り直しも可。ログに残る）。taken は断る（取った者が release してから）
 export function routeOrder(orderPath, { to, by, now = isoNow() }) {
-  if (!to) throw new Error("--to=<council <id> | guild:<instance|name> | legate <id>.<k> plan-SS> が要ります");
+  if (!to) throw new Error("--to=<振り先の名前> が要ります");
   const text = liveOrder(orderPath);
   const s = orderStatus(text);
   if (s === "taken") throw new Error(`着手中です（${whoHas(text)}）: 振り分けるなら取った者が release してから`);
@@ -436,6 +503,22 @@ export function releaseOrder(orderPath, { actor, as, force, now = isoNow() }) {
   return { from: s, to: back };
 }
 
+// 振り分けを外す: routed → open（routed_* は消える。ログに残る）。振り分け先の本人か振り分けた者だけ（force = 理由）。
+// 着手中は断る（取った者が release してから）
+export function unrouteOrder(orderPath, { actor, as, env = {}, force, now = isoNow() }) {
+  const text = liveOrder(orderPath);
+  const s = orderStatus(text);
+  if (s !== "routed") throw new Error(`振り分けられていません（${s === "taken" ? whoHas(text) : s}）${s === "taken" ? ": 外すなら取った者が release してから" : ""}`);
+  const to = headField(text, "routed_to");
+  const who = as || actor;
+  const mine = routedMatches(to, actor, as, env) || sameActor(headField(text, "routed_by"), who);
+  if (!mine && !force) throw new Error(`振り分け先は別の担当です: routed to ${to}（外すなら --force=<理由>）`);
+  const next = setHead(text, { status: "open", routed_to: null, routed_by: null, routed_at: null });
+  const why = mine ? "" : ` | forced:${force} (was routed to ${to})`;
+  writeAtomic(orderPath, appendLog(next, `- ${now} routed → open | to:${to} | by:${who}${why}`));
+  return { from: s, to: "open" };
+}
+
 // 答えてよいか: 他人の taken・別の振り分け先の routed は断る（force = 理由。RESOLUTION の forced: に残る）
 function resolveGuard(text, { actor, as, env, force }) {
   if (!actor) return "";
@@ -462,7 +545,6 @@ export function resolveOrder(orderPath, { status, body, by, now = isoNow(), acto
   const forced = resolveGuard(text, { actor, as, env, force });
   const lines = body.split("\n").map((l) => l.replace(/\s+$/, "")).filter((l) => l.trim() !== "");
   const want = [...REQUIRED[status]];
-  if ((status === "done" || status === "partial") && requester(field(text, "from")).kind === "council") want.push("findings", "verify");
   const missing = want.filter((k) => !lines.some((l) => l.startsWith(`${k}:`)));
   if (missing.length) throw new Error(`RESOLUTION の本文に ${missing.map((k) => `${k}:`).join(" ")} の行がありません`);
   const full = status === "done" || status === "partial";
@@ -476,7 +558,137 @@ export function resolveOrder(orderPath, { status, body, by, now = isoNow(), acto
   mkdirSync(doneDir, { recursive: true });
   const dest = join(doneDir, basename(orderPath));
   renameSync(orderPath, dest);
+  moveSheet(orderPath, text, doneDir);
   return dest;
+}
+
+// 指令の隣のシート（先頭の check_sheet:、無ければ <名前>.check.md）とスクリーンショットの置き場を dir へ移す
+function sheetOf(orderPath, text) {
+  const name = headField(text, "check_sheet");
+  return name ? join(dirname(orderPath), name) : sheetPathFor(orderPath);
+}
+
+function moveSheet(orderPath, text, dir) {
+  const sheet = sheetOf(orderPath, text);
+  for (const p of [sheet, shotsDirOf(sheet)]) if (existsSync(p)) renameSync(p, join(dir, basename(p)));
+}
+
+// 指令ファイルの先頭に欄を足す・書き換える（無ければ kind: か status: の次）
+function setHeadAfter(text, key, value) {
+  let [top, rest] = splitHead(text);
+  const line = new RegExp(`^${key}:.*$`, "m");
+  if (line.test(top)) top = top.replace(line, () => `${key}: ${value}`);
+  else {
+    const a = ["kind", "status", "date"].find((x) => new RegExp(`^${x}:`, "m").test(top));
+    top = a ? top.replace(new RegExp(`^${a}:.*$`, "m"), (l) => `${l}\n${key}: ${value}`) : top.replace(/^.*$/m, (l) => `${l}\n${key}: ${value}`);
+  }
+  return top + rest;
+}
+
+// 書いた指令にシートを付ける: src のシートを <指令>.check.md へ写し（only = その項目だけ。結果を消して was: に）、
+// シートの先頭の order: / repo: を指令に合わせ、指令の先頭に check_sheet: を書く。戻り値 = シートのパス
+export function attachSheet(orderPath, { src, only, now = isoNow(), title }) {
+  const text = liveOrder(orderPath);
+  const id = (text.match(/^# ORDER id:(\S+)/m) || [])[1];
+  if (!id) throw new Error(`指令の 1 行目が # ORDER id:<id> ではありません: ${orderPath}`);
+  const dest = sheetPathFor(orderPath);
+  const sheet = copySheet(readSheet(src), { only, now, order: id, repo: basename(dirname(orderPath)), title: title || headField(text, "title") || undefined });
+  if (!sheet.items.length) throw new Error(`シートに項目がありません: ${src}`);
+  if (resolve(src) === resolve(dest)) sheet.head = { ...readSheet(src).head, order: id, repo: basename(dirname(orderPath)), updated: now };
+  writeSheet(dest, sheet);
+  writeAtomic(orderPath, setHeadAfter(text, "check_sheet", basename(dest)));
+  return dest;
+}
+
+export function tsId(d = new Date()) {
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+}
+
+// kind: の値の形（意味は問わない）
+export const KIND_RE = /^[a-z][a-z0-9-]*$/;
+
+// 先頭の 1 行の欄に入れる値（改行は空白に。空・未指定は `-`）
+function oneLine(v) {
+  const t = v === undefined || v === null ? "" : String(v).replace(/\s*\r?\n\s*/g, " ").trim();
+  return t || "-";
+}
+
+// need から slug（英小文字の kebab、5 語まで）。英字が無ければ "order"
+export function slugOf(text) {
+  const words = String(text || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().split(/\s+/).filter(Boolean).slice(0, 5);
+  return words.join("-") || "order";
+}
+
+// 指令ファイルのただ 1 つの書き手: 宛先の受信箱 box に /order の形で 1 件書き、パスを返す。
+// to = 宛先の `<origin> | box:<fork-id>`、from = 発行元の行。title / need は要る、ほかは省けば `-`（kind / tried は省けば行なし）。
+// need は id を名指したい呼び手のために (id) => 文字列 でもよい（道具の check file）。body = 先頭の後に続ける本文（任意）。一時ファイルに書いてから、まだ無い名前へ link で置く（同じ秒の衝突は -2…、上書きしない）
+export function fileOrder({ box, to, from, title, need, kind, why, doneWhen, constraints, refs, notes, tried, body, slug, now = new Date() }) {
+  if (!title) throw new Error("--title=<日本語の短い題> が要ります");
+  if (!need) throw new Error("--need=<1 行> が要ります");
+  if (kind && !KIND_RE.test(kind)) throw new Error(`--kind は小文字・数字・ハイフンの値です（${kind}）`);
+  const s = slug ? String(slug) : slugOf(typeof need === "function" ? "" : need);
+  if (/[/\\\s]/.test(s) || s.startsWith(".")) throw new Error(`--slug にはパスの区切り・空白・先頭の . を使えません（${s}）`);
+  mkdirSync(box, { recursive: true });
+  const ts = tsId(now);
+  const head = (id) => [
+    `# ORDER id:${id}`,
+    `from: ${oneLine(from)}`,
+    `to: ${oneLine(to)}`,
+    `date: ${isoNow(now)}`,
+    "status: open",
+    ...(kind ? [`kind: ${kind}`] : []),
+    `title: ${oneLine(title)}`,
+    `need: ${oneLine(typeof need === "function" ? need(id) : need)}`,
+    `why: ${oneLine(why)}`,
+    `done_when: ${oneLine(doneWhen)}`,
+    `constraints: ${oneLine(constraints)}`,
+    `refs: ${oneLine(refs)}`,
+    `notes: ${oneLine(notes)}`,
+    ...(tried ? [`tried: ${oneLine(tried)}`] : []),
+    "",
+  ].join("\n");
+  const rest = body && body.trim() ? `\n${body.replace(/^\n+/, "").replace(/\n*$/, "\n")}` : "";
+  const tmp = join(box, `.order.tmp.${process.pid}.${Date.now()}`);
+  for (let i = 1; ; i++) {
+    const id = i === 1 ? `${ts}-${s}` : `${ts}-${s}-${i}`;
+    const path = join(box, `${id}.md`);
+    if (existsSync(path)) continue;
+    writeFileSync(tmp, head(id) + rest);
+    try {
+      linkSync(tmp, path);   // まだ無い名前にだけ置く（別の書き手が同じ名前を先に取れば次の番号へ）
+    } catch (e) {
+      if (e.code === "EEXIST") continue;
+      throw e;
+    } finally {
+      try {
+        unlinkSync(tmp);
+      } catch {
+        // 消せなくても指令は書けている
+      }
+    }
+    return path;
+  }
+}
+
+// 道具の入口: 宛先の受信箱 box にブラウザ確認の指令（kind: browser-check）を書き、src のシートを隣に付ける（src は残す）。
+// to = 宛先の `<origin> | box:<fork-id>`、from = 発行元の行。戻り値 { order, sheet }
+export function fileCheckOrder({ box, to, from, src, title, why, only, slug = "browser-check", now = new Date() }) {
+  if (!title) throw new Error("--title=<日本語の短い題> が要ります");
+  const sheet = readSheet(src);
+  const n = only && only.length ? only.length : sheet.items.length;
+  if (!n) throw new Error(`シートに項目がありません: ${src}`);
+  const sources = [...new Set(sheet.items.flatMap((it) => it.source).filter((s) => s && s !== "-").map((s) => s.split(" ")[0]))];
+  const orderPath = fileOrder({
+    box, to, from, title, now, slug,
+    kind: "browser-check",
+    need: (id) => `run the browser checks of ${id}.check.md (${n} items) with /patrol`,
+    why: why || `items collected by ${sources.join(", ") || "the sender"}; they need the running app, which the sender did not start`,
+    doneWhen: "every item of the sheet has a result (ok | ng | skip); ng items handed on as fix orders, each with a sheet of its ng items",
+    refs: src,
+  });
+  const dest = attachSheet(orderPath, { src, only, now: isoNow(now), title });
+  return { order: orderPath, sheet: dest };
 }
 
 // 一覧の 1 件。先頭の語 = open | routed | taken | waiting | resumable（waiting_on: があれば待ちが先）。
@@ -486,7 +698,18 @@ function printOrder(path, actor, env) {
   const waits = fields(text, "waiting_on").map(orderState);
   let state = orderStatus(text);
   if (waits.length) state = waits.every((w) => w.state === "done") ? "resumable" : "waiting";
-  console.log(`${state} ${path}\n  from: ${requester(field(text, "from")).label}\n  need: ${field(text, "need")}`);
+  const title = headField(text, "title");
+  const kind = headField(text, "kind");
+  console.log(`${state} ${path}\n  from: ${requester(field(text, "from")).label}${kind ? `\n  kind: ${kind}` : ""}${title ? `\n  title: ${title}` : ""}\n  need: ${field(text, "need")}`);
+  const sheet = sheetOf(path, text);
+  if (existsSync(sheet)) {
+    try {
+      const n = summarize(readSheet(sheet));
+      console.log(`  check_sheet: ${basename(sheet)} | ${n.total} items | ok ${n.ok} ng ${n.ng} skip ${n.skip} pending ${n.pending}`);
+    } catch (e) {
+      console.log(`  check_sheet: ${basename(sheet)} | 読めません: ${e.message}`);
+    }
+  }
   const to = headField(text, "routed_to");
   const by = headField(text, "taken_by");
   if (to) console.log(`  routed_to: ${to}${routedMatches(to, actor, undefined, env) ? " (you)" : ""}`);
@@ -497,12 +720,105 @@ function printOrder(path, actor, env) {
 // 直接実行されたときだけ CLI として動く（テストは resolveOrder などを import する）
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();
 
+// 答えた後の口: env ORDER_RESOLVED_HOOK = 実行ファイルのパス（シェルを通さない）。答えた指令（done/ の中）のパスを引数に呼ぶ。
+// 設定が無ければ何もしない（fork の既定）。呼び手の道具はここで依頼元への知らせなどを付ける。
+// 口が落ちても答えは取り消さない（RESOLUTION と done/ は書き終わっている）: 理由を 1 行出して exit 0 のまま
+export function afterResolve(dest, env = process.env) {
+  const hook = env.ORDER_RESOLVED_HOOK;
+  if (!hook) return;
+  try {
+    execFileSync(hook, [dest], { stdio: "inherit", env });
+  } catch (e) {
+    console.error(`resolve: 答えた後の口（ORDER_RESOLVED_HOOK=${hook}）が落ちました: ${e.message.split("\n")[0]}`);
+  }
+}
+
 function opt(args, name) {
   const a = args.find((x) => x.startsWith(`--${name}=`));
   return a === undefined ? undefined : a.slice(name.length + 3);
 }
 
+function opts(args, name) {
+  return args.filter((x) => x.startsWith(`--${name}=`)).map((x) => x.slice(name.length + 3));
+}
+
+function home(p) {
+  return p ? p.replace(/^~(?=\/)/, homedir()) : p;
+}
+
+function onlyOf(args) {
+  const v = opt(args, "only");
+  return v ? v.split(",").map((x) => x.trim()).filter(Boolean) : undefined;
+}
+
+// 宛先（fork-id か checkout のパス）→ { box, to }。パスならそのリポを読み、名前なら手元のリポ（repos と同じ）から探す
+function targetOf(self, name) {
+  const dir = home(name);
+  let r = null;
+  if (dir && existsSync(dir) && statSync(dir).isDirectory()) r = repoInfo(dir);
+  else {
+    const hits = localRepos(self).filter((x) => x.repoId === name || x.paths.some((p) => basename(p) === name));
+    if (hits.length > 1) throw new Error(`宛先が 1 つに決まりません: ${name}（${hits.map((x) => x.repoId).join(", ")}）`);
+    r = hits[0] || null;
+  }
+  if (!r) throw new Error(`宛先のリポが見つかりません: ${name}（fork-id か checkout のパス）`);
+  return { box: boxOf(r.repoId), to: `${r.origin || "-"} | box:${r.repoId}` };
+}
+
+function checkCli(self, args) {
+  const sub = args[0];
+  const rest = args.slice(1);
+  const pos = rest.filter((a) => !a.startsWith("--"));
+  const now = isoNow();
+  if (sub === "add") {
+    const sheet = home(opt(rest, "sheet"));
+    if (!sheet) throw new Error("usage: check add --sheet=<path> --page=/<パス> --as=guest|user|admin --step=<手順>… --expect=<期待> [--needs=] [--widths=] [--source=] [--title=] [--base=]");
+    const r = addItem(
+      sheet,
+      { page: opt(rest, "page"), as: opt(rest, "as"), steps: opts(rest, "step"), expect: opt(rest, "expect"), needs: opt(rest, "needs"), widths: opt(rest, "widths"), source: opt(rest, "source") },
+      { now, title: opt(rest, "title"), base: opt(rest, "base") },
+    );
+    console.log(`check add: ${r.id}${r.merged ? " (merged: same page / as / expect)" : ""} ${sheet}`);
+  } else if (sub === "file") {
+    const src = home(opt(rest, "sheet"));
+    const to = opt(rest, "to");
+    if (!src || !to) throw new Error("usage: check file --sheet=<path> --to=<fork-id | checkout のパス> --title=<題> [--why=] [--only=C1,C2] [--slug=] [--from=]");
+    const t = targetOf(self, to);
+    const from = opt(rest, "from") || fromLine(process.env, { origin: self.origin, repoId: self.repoId, branch: git(self.top, ["rev-parse", "--abbrev-ref", "HEAD"]), cwd: process.cwd() });
+    const r = fileCheckOrder({ box: t.box, to: t.to, from, src, title: opt(rest, "title"), why: opt(rest, "why"), only: onlyOf(rest), slug: opt(rest, "slug") || "browser-check" });
+    console.log(`check file: ${r.order}\n  sheet: ${r.sheet}`);
+  } else if (sub === "attach") {
+    const order = home(pos[0]);
+    const src = home(opt(rest, "sheet"));
+    if (!order || !src) throw new Error("usage: check attach <指令ファイル> --sheet=<path> [--only=C1,C2] [--title=]");
+    console.log(`check attach: ${attachSheet(order, { src, only: onlyOf(rest), now, title: opt(rest, "title") })}`);
+  } else if (sub === "run") {
+    if (!pos[0]) throw new Error("usage: check run <sheet>");
+    console.log(`check run: run ${startRun(home(pos[0]), { now })} ${home(pos[0])}`);
+  } else if (sub === "result") {
+    if (!pos[0] || !pos[1] || !pos[2]) throw new Error("usage: check result <sheet> C<n> ok|ng|skip [--evidence=]");
+    setResult(home(pos[0]), pos[1], { result: pos[2], evidence: opt(rest, "evidence"), now });
+    console.log(`check result: ${pos[1]} ${pos[2]}`);
+  } else if (sub === "show") {
+    if (!pos[0]) throw new Error("usage: check show <sheet>");
+    const path = home(pos[0]);
+    const sheet = readSheet(path);
+    const n = summarize(sheet);
+    console.log(`sheet: ${path}\norder: ${sheet.head.order}  repo: ${sheet.head.repo}\ntitle: ${sheet.head.title}\nruns: ${sheet.head.runs}  last_run: ${sheet.head.lastRun}\nitems: ${n.total} | ok ${n.ok} ng ${n.ng} skip ${n.skip} pending ${n.pending}\nshots: ${shotsDirOf(path)}`);
+    for (const it of sheet.items) console.log(`${it.id} ${it.result} ${it.as} ${it.page} — ${it.expect}`);
+  } else {
+    throw new Error("usage: check <add | file | attach | run | result | show> …（mailbox.mjs の先頭のコメント）");
+  }
+}
+
 function main() {
+  // 既定の置き場への最初の移し（repoInfo が受け箱を読む前に）
+  if (!ordersRoot().explicit) {
+    const r = settleRoot(ROOT);
+    ROOT = r.root;
+    if (r.moved) console.error(`受け箱を ${r.moved} から ${ROOT} へ移しました（${r.moved} はリンクで残します）`);
+    if (r.note) console.error(r.note);
+  }
   let self;
   try {
     self = repoInfo(process.cwd());
@@ -515,7 +831,7 @@ function main() {
     process.exit(1);
   }
   const cmd = process.argv[2];
-  if (!self.declared && cmd !== "name-check") console.error(`注意: このリポは fork_id: が未宣言です（移行中は旧い名前 ${self.repoId} を使う）`);
+  if (!self.declared && cmd !== "name-check") console.error(`注意: このリポは repo_id が未宣言です（移行中は旧い名前 ${self.repoId} を使う）`);
 
   if (cmd === "self") {
     console.log(`self: ${self.repoId}\ndeclared: ${self.declared ? "yes" : "no (old name)"}\norigin: ${self.origin || "-"}\ntop: ${self.top}\nbox: ${boxOf(self.repoId)}\nroot: ${ROOT}`);
@@ -530,10 +846,10 @@ function main() {
   } else if (cmd === "name-check") {
     const name = process.argv[3];
     if (!name) {
-      console.error("usage: node mailbox.mjs name-check <名前>");
+      console.error("usage: node mailbox.mjs name-check <名前> [--repos-file=<path>]");
       process.exit(1);
     }
-    const probs = nameProblems(name, self, localRepos(self), fleetConf());
+    const probs = nameProblems(name, self, localRepos(self), reposList(opt(process.argv.slice(4), "repos-file") ?? process.env.DOWNSTREAM_REPOS_FILE));
     if (probs.length) {
       for (const p of probs) console.log(`name-check: ${name} — ${p}`);
       process.exit(1);
@@ -543,20 +859,27 @@ function main() {
     console.log(`me: ${actorOf(process.env, { ...self, branch: git(self.top, ["rev-parse", "--abbrev-ref", "HEAD"]) })}`);
   } else if (cmd === "inbox") {
     const actor = actorOf(process.env, { ...self, branch: git(self.top, ["rev-parse", "--abbrev-ref", "HEAD"]) });
+    const onlyKind = opt(process.argv.slice(3), "kind");
+    if (onlyKind !== undefined && !KIND_RE.test(onlyKind)) throw new Error(`--kind は小文字・数字・ハイフンの値です（${onlyKind}）`);
     console.log(`box: ${boxOf(self.repoId)}`);
-    for (const p of mdFiles(boxOf(self.repoId))) printOrder(p, actor, process.env);
-  } else if (["route", "take", "release"].includes(cmd)) {
+    for (const p of mdFiles(boxOf(self.repoId))) {
+      if (onlyKind !== undefined && kindOf(readFileSync(p, "utf8")) !== onlyKind) continue;
+      printOrder(p, actor, process.env);
+    }
+  } else if (["route", "take", "release", "unroute"].includes(cmd)) {
     const args = process.argv.slice(3);
     const file = args.find((a) => !a.startsWith("--"));
     const actor = actorOf(process.env, { ...self, branch: git(self.top, ["rev-parse", "--abbrev-ref", "HEAD"]) });
     try {
-      if (!file) throw new Error(`usage: node mailbox.mjs ${cmd} <指令ファイル> ${{ route: "--to=<id> [--by=]", take: "[--as=<id>]", release: "[--as=<id>] [--force=<理由>]" }[cmd]}`);
+      if (!file) throw new Error(`usage: node mailbox.mjs ${cmd} <指令ファイル> ${{ route: "--to=<id> [--by=]", take: "[--as=<id>]", release: "[--as=<id>] [--force=<理由>]", unroute: "[--as=<id>] [--force=<理由>]" }[cmd]}`);
       const path = file.replace(/^~(?=\/)/, homedir());
       const r = cmd === "route"
         ? routeOrder(path, { to: opt(args, "to"), by: opt(args, "by") || actor })
         : cmd === "take"
           ? takeOrder(path, { actor, as: opt(args, "as"), env: process.env })
-          : releaseOrder(path, { actor, as: opt(args, "as"), force: opt(args, "force") });
+          : cmd === "release"
+            ? releaseOrder(path, { actor, as: opt(args, "as"), force: opt(args, "force") })
+            : unrouteOrder(path, { actor, as: opt(args, "as"), env: process.env, force: opt(args, "force") });
       console.log(`${cmd}: ${r.from} → ${r.to} ${path}`);
     } catch (e) {
       console.error(`${cmd}: ${e.message}`);
@@ -581,12 +904,49 @@ function main() {
         force: opt(args, "force"),
       });
       console.log(`resolved: ${dest}`);
+      afterResolve(dest, process.env);
     } catch (e) {
       console.error(`resolve: ${e.message}`);
       process.exit(1);
     }
+  } else if (cmd === "file") {
+    const args = process.argv.slice(3);
+    try {
+      const to = opt(args, "to");
+      if (!to || !opt(args, "title") || !opt(args, "need")) throw new Error("usage: node mailbox.mjs file --to=<self | fork-id | checkout のパス> --title=<題> --need=<1 行> [--kind=<値>] [--why=] [--done-when=] [--constraints=] [--refs=] [--notes=] [--tried=] [--from=<行>] [--slug=<kebab>] [--body=<ファイル>]");
+      const t = to === "self" ? { box: boxOf(self.repoId), to: `${self.origin || "-"} | box:${self.repoId}` } : targetOf(self, to);
+      const from = opt(args, "from") || fromLine(process.env, { origin: self.origin, repoId: self.repoId, branch: git(self.top, ["rev-parse", "--abbrev-ref", "HEAD"]), cwd: process.cwd() });
+      const bodyFile = home(opt(args, "body"));
+      const path = fileOrder({
+        box: t.box,
+        to: t.to,
+        from,
+        title: opt(args, "title"),
+        need: opt(args, "need"),
+        kind: opt(args, "kind"),
+        why: opt(args, "why"),
+        doneWhen: opt(args, "done-when"),
+        constraints: opt(args, "constraints"),
+        refs: opt(args, "refs"),
+        notes: opt(args, "notes"),
+        tried: opt(args, "tried"),
+        slug: opt(args, "slug"),
+        body: bodyFile ? readFileSync(bodyFile, "utf8") : undefined,
+      });
+      console.log(path);
+    } catch (e) {
+      console.error(`file: ${e.message}`);
+      process.exit(1);
+    }
+  } else if (cmd === "check") {
+    try {
+      checkCli(self, process.argv.slice(3));
+    } catch (e) {
+      console.error(`check: ${e.message}`);
+      process.exit(1);
+    }
   } else {
-    console.error("usage: node mailbox.mjs self | from | me | repos | inbox | name-check <名前> | route <指令> --to=<id> | take <指令> [--as=] | release <指令> | resolve <指令ファイル> --status=… --body=<ファイル>");
+    console.error("usage: node mailbox.mjs self | from | me | repos | inbox | name-check <名前> | file --to=<self|fork-id|path> --title=<題> --need=<1 行> … | route <指令> --to=<id> | take <指令> [--as=] | release <指令> | unroute <指令> | resolve <指令ファイル> --status=… --body=<ファイル> | check <add | file | attach | run | result | show> …");
     process.exit(1);
   }
 }

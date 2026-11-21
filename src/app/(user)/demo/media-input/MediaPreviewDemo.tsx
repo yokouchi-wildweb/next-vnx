@@ -2,12 +2,16 @@
 
 import { useCallback, useId, useMemo, useRef, useState, type ChangeEvent } from "react";
 
-import { Button } from "@/components/Form/Button/Button";
-import { Input } from "@/components/Form/Input/Manual/Input";
+import { Button } from "@/components/Button/Button";
+import { Input } from "@/components/Input/Input";
+import { Block } from "@/components/Layout/Block";
+import { Flex } from "@/components/Layout/Flex";
+import { Grid } from "@/components/Layout/Grid";
 import { Stack } from "@/components/Layout/Stack";
-import { Para, Span } from "@/components/TextBlocks";
+import { Para } from "@/components/TextBlocks/Para";
+import { Span } from "@/components/TextBlocks/Span";
 import { MediaPreview, detectMediaType } from "@/lib/mediaInputSuite";
-import { useImageMetadata, useVideoMetadata } from "@/lib/mediaInputSuite/hooks";
+import { useImageMetadata, useVideoMetadata } from "@/lib/mediaInputSuite";
 import type { MediaOrientation } from "@/lib/mediaInputSuite";
 
 export const MediaPreviewDemo = () => {
@@ -75,8 +79,8 @@ export const MediaPreviewDemo = () => {
   const previewAvailable = Boolean(file || resolvedUrl);
 
   return (
-    <Stack space={6} padding="xl" className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-3">
+    <Stack gap="lg" padding={{ base: "lg", sm: "2xl" }} className="flex flex-col gap-4">
+      <Flex wrap="wrap" align="center" gap="sm">
         <Button onClick={handleOpenFileDialog}>ファイルを選択</Button>
         <Button variant="ghost" size="sm" onClick={handleClear}>
           クリア
@@ -90,9 +94,9 @@ export const MediaPreviewDemo = () => {
             ファイルまたは URL を指定してください
           </Span>
         )}
-      </div>
+      </Flex>
 
-      <div className="flex flex-col gap-2">
+      <Stack gap="xs">
         <Para tone="muted" size="sm">
           直接 URL を入力するとリモートファイルのプレビューを確認できます。
         </Para>
@@ -101,9 +105,9 @@ export const MediaPreviewDemo = () => {
           onChange={handleUrlChange}
           placeholder="https://example.com/sample.jpg"
         />
-      </div>
+      </Stack>
 
-      <div className="rounded-lg border border-dashed border-border bg-muted/50 p-4">
+      <Block className="rounded-lg border border-dashed border-border bg-muted/50 p-4">
         {previewAvailable ? (
           <MediaPreview
             file={source.file ?? undefined}
@@ -117,14 +121,14 @@ export const MediaPreviewDemo = () => {
             プレビュー可能なメディアが選択されていません。
           </Para>
         )}
-      </div>
+      </Block>
 
       <Para tone="muted" size="sm">
         判定結果: <Span tone="default">{mediaType}</Span>
       </Para>
 
-      <div className="grid gap-4 md:grid-cols-2">
-        <Stack appearance="surface" padding="lg" space={2} className="h-full shadow-none">
+      <Grid gap="md" className="md:grid-cols-2">
+        <Stack appearance="surface" padding={{ base: "md", sm: "lg" }} gap="xs" className="h-full shadow-none">
           <Span weight="semiBold">画像メタ情報</Span>
           {imageMetadata ? (
             <MetadataList
@@ -142,7 +146,7 @@ export const MediaPreviewDemo = () => {
             </Para>
           )}
         </Stack>
-        <Stack appearance="surface" padding="lg" space={2} className="h-full shadow-none">
+        <Stack appearance="surface" padding={{ base: "md", sm: "lg" }} gap="xs" className="h-full shadow-none">
           <Span weight="semiBold">動画メタ情報</Span>
           {videoMetadata ? (
             <MetadataList
@@ -161,13 +165,13 @@ export const MediaPreviewDemo = () => {
             </Para>
           )}
         </Stack>
-      </div>
+      </Grid>
 
-      <input
+      <Input
         ref={fileInputRef}
         id={inputId}
         type="file"
-        className="sr-only"
+        hidden
         onChange={handleFileChange}
       />
     </Stack>
@@ -183,10 +187,10 @@ const MetadataList = ({ items }: { items: MetadataItem[] }) => {
   return (
     <dl className="mt-3 flex flex-col gap-2 text-sm text-muted-foreground">
       {items.map((item) => (
-        <div key={item.label} className="flex items-center justify-between gap-2">
+        <Flex key={item.label} align="center" justify="between" gap="xs">
           <dt>{item.label}</dt>
           <dd className="text-right text-foreground">{item.value}</dd>
-        </div>
+        </Flex>
       ))}
     </dl>
   );

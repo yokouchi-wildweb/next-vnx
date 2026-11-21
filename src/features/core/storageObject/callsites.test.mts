@@ -6,16 +6,16 @@
 // - core の保存（アバター・振込明細）が新 ref の検査を迂回しない: 実際の drizzleBase の binding 設定（fields / scope）を使う
 // core.ts の check は本物の判定関数（isChatParticipant / isOwnPendingPurchaseRequest）を通す。
 // 判定関数が読むデータ源（Firestore のルーム・購入リクエスト・振込レビュー）だけをモックする（下の注記）。
-// 実行: pnpm test:storage-object
+// 実行: pnpm test src/features/core/storageObject/callsites.test.mts
 
 import { describe, mock, test } from "node:test";
 import assert from "node:assert/strict";
 
 import type { SessionUser } from "@/features/core/auth/entities/session";
 import type { AuditContext } from "@/lib/audit";
-import type { DbTransaction } from "@/lib/crud/drizzle/types";
+import type { DbTransaction } from "@/lib/crud/server";
 import type { StoragePurposeMap } from "@/lib/storage";
-import type { FakeStoragePort } from "@/lib/storage/server/fake";
+import type { FakeStoragePort } from "@/lib/storage/server";
 
 // 判定先: ルーム → 参加者、振込依頼 → 依頼者（自社銀行振込・処理中・レビュー未判定）。
 // モックは判定関数が読む先にだけ掛け、core.ts の配線と判定関数の条件は実物を動かす。
@@ -50,14 +50,17 @@ mock.module("@/features/core/bankTransferReview/services/server/wrappers/findHel
   namedExports: { findByPurchaseRequest: async () => null, findActiveByUser: async () => null },
 });
 
+// core 用途の配線そのものを見るので、全部の機能を開ける(上流は付け足しの機能 wallet・chatRoom などを既定で閉じて出荷する、D115。
+// 閉じた機能の用途は issue が 403 で断る)。テストは 1 ファイル 1 プロセスなので戻さない
+const { overrideSwitches, configRules } = await import("@/featureGate/ruleList");
+overrideSwitches(Object.fromEntries(configRules.map((rule) => [rule.name, true])));
 const { UserSelfUpdateSchema, UserUpdateByAdminSchema } = await import("@/features/core/user/entities/schema");
 const { baseOptions: userBaseOptions } = await import("@/features/core/user/services/server/drizzleBase");
 const { storageBinding: bankTransferReviewBinding } = await import(
   "@/features/core/bankTransferReview/services/server/drizzleBase"
 );
-const { storageBinding: notificationBinding } = await import("@/features/core/notification/services/server/drizzleBase");
-const { runWithAuditContext } = await import("@/lib/audit");
-const { createFakeStoragePort, passThroughImageStrip } = await import("@/lib/storage/server/fake");
+const { runWithAuditContext } = await import("@/lib/audit/server");
+const { createFakeStoragePort, passThroughImageStrip } = await import("@/lib/storage/server");
 const { purposes: PURPOSE_ITEMS } = await import("@/features/core/storageObject/extensions/purposes");
 const { storageBindingFor } = await import("./services/server/crudBinding");
 const { createMemoryLedger } = await import("./services/server/ledger/memoryLedger");
@@ -238,24 +241,6 @@ describe("core の保存が新 ref の検査を迂回しない（実際の bindi
     // 紐付いた後は本人と admin が読める
     assert.equal(await read(h, forA.objectId, alice), "redirect");
     assert.equal(await read(h, forA.objectId, admin), "redirect");
-  });
-
-  test("お知らせの image は送信した admin の未紐付けの ref だけ（sendDirect も同じ binding を通る）", async () => {
-    const fields = notificationBinding.fields;
-    assert.deepEqual(fields.map((f) => [f.name, f.purpose]), [["image", "notification.image"]]);
-
-    const h = setup();
-    const binding = bindingOf(h, "notification", fields);
-    const otherAdmin = user("44444444-4444-4444-8444-444444444444", "admin");
-    const mine = await readyRef(h, admin, "notification.image");
-    const theirs = await readyRef(h, otherAdmin, "notification.image");
-    await assert.rejects(as(admin, () => binding.afterWrite(TX, null, { id: "n-1", image: theirs.ref })), rejects400);
-    await assert.rejects(
-      as(admin, () => binding.afterWrite(TX, null, { id: "n-1", image: "https://storage.googleapis.com/old/n.png" })),
-      rejects400,
-    );
-    await as(admin, () => binding.afterWrite(TX, null, { id: "n-1", image: null }));
-    await as(admin, () => binding.afterWrite(TX, null, { id: "n-2", image: mine.ref }));
   });
 });
 

@@ -12,7 +12,7 @@ export type UserRoleType = (typeof USER_ROLES)[number];
 export type UserStatus = (typeof USER_STATUSES)[number];
 
 /**
- * 表示名の「予約名」プロバイダ（src/features/core/user/reservedNames/<名前>.<fork の名前>.ts の export const provider）。
+ * 表示名の「予約名」プロバイダ（src/features/core/user/reservedNames/<名前>.ts の export const provider）。
  * users テーブル外で表示名を占有する存在（ボット・NPC・合成ランキング・予約語等）を
  * 一意性チェック (services/server/helpers/nameAvailability.ts) に参加させる。
  *
@@ -29,7 +29,7 @@ export type ReservedUserNameProvider = {
   key: string;
   filterReserved(
     normalizedNames: string[],
-    ctx: { executor?: import("@/lib/crud/drizzle/types").DbExecutor },
+    ctx: { executor?: import("@/lib/crud/server").DbExecutor },
   ): Promise<string[]>;
 };
 
@@ -43,3 +43,59 @@ export {
 
 // ロール関連の型
 export { type RoleCategory, type CoreRoleOverride, type RoleConfig, type RoleOverride } from "./role";
+
+/**
+ * 管理一覧の一括操作の項目の access(表示の出し分け。権限の守りは API の側)。
+ * roles に今の管理者のロールがあれば出す(useAdminBulkActionCan)。user 以外の管理一覧の受け口も同じ形を使う
+ */
+export type AdminBulkActionAccess = { roles: readonly UserRoleType[] };
+
+/**
+ * user の管理一覧の一括操作の項目(src/features/core/user/adminBulkActions/<名前>.tsx の export const bulkAction)。
+ * lists は "general"(一般)/ "managerial"(システム管理者)/ "demo"(デモ)。作り方: src/lib/tableSuite/README.md「一括操作の受け口」
+ */
+export type UserAdminBulkActionItem = import("@/lib/tableSuite").BulkActionItem<
+  import("@/features/core/user/entities").User,
+  AdminBulkActionAccess
+> & {
+  /** この機能(門番の規則の名前)が閉なら出さない(useGate、useUserAdminBulkActions が見る。機能の入切は門番の持ち物、D35) */
+  feature?: import("@/featureGate").FeatureName;
+};
+
+/**
+ * 管理のユーザー管理モーダル(AdminUserManageModal)に足すタブ(受け口 adminManageTabs:
+ * src/features/core/user/adminManageTabs/<名前>.tsx の export const tab)。上流の 6 つのタブの後ろに order → key の順で並ぶ。
+ * key は上流のタブの value(summary / auth / status / role / delete / history)と重ねない(重なる項目は出さない)
+ */
+export type UserAdminManageTabItem = {
+  /** タブの識別子(TabbedModal の value) */
+  key: string;
+  /** タブの見出し */
+  label: import("react").ReactNode;
+  /** 並び(小さいほど前。省略 = 0)。同じなら key の順 */
+  order?: number;
+  /** この機能(門番の規則の名前)が閉なら出さない(useGate) */
+  feature?: import("@/featureGate").FeatureName;
+  /** タブの中身。モーダルが開いている利用者と、モーダルを閉じる関数を受ける */
+  Content: import("react").ComponentType<{
+    user: import("@/features/core/user/entities").User;
+    onClose: () => void;
+  }>;
+};
+
+// マイページのメニューの項目の型(受け口 mypageMenu。書き方: src/features/core/user/Extension.md「マイページのメニュー(拡張点 mypageMenu)」)
+export type {
+  MypageMenuAction,
+  MypageMenuVariant,
+  MypageMenuLinkItem,
+  MypageMenuActionItem,
+  MypageMenuItem,
+  MypageMenuItemOverride,
+  MypageMenuActionBinding,
+  MypageMenuBuiltLinkRow,
+  MypageMenuBuiltActionRow,
+  MypageMenuBuiltRow,
+  MypageMenuHiddenEntry,
+  BuildMypageMenuInput,
+  BuiltMypageMenu,
+} from "./mypageMenu";

@@ -1,13 +1,13 @@
 // src/lib/domain/service/server/tableLookup.ts
 // 登録表の table / idColumn（domainEntry.ts に書いた表の物理名と主キー列名）で、表 ↔ ドメインを引く汎用関数。
 // サービスを読み込まない同期関数。登録表は引数で受ける（結んだ版は src/wiring/domainRegistry.ts）。
-// 登録表の table は各サービスの getTableName() と一致し、1 つの表は 1 つのキーだけ（registry:check と test:service-registry が守る）。
+// 登録表の table は各サービスの getTableName() と一致し、1 つの表は 1 つのキーだけ（pnpm check registry と pnpm test scripts/structure/registry/serviceRegistry/serviceRegistry.test.mjs が守る）。
 
 import "server-only";
 
 import type { DomainRegistry } from "../../types";
 
-/** ドメインの表（物理名）と主キー列（物理名。論理名は常に lib/crud の CRUD_ID_FIELD = "id"） */
+/** ドメインの表（物理名）と主キー列（物理名。論理名は常に fields/idField.ts の CRUD_ID_FIELD = "id"） */
 export type DomainTable = { table: string; idColumn: string };
 
 const tableIndexes = new WeakMap<DomainRegistry, ReadonlyMap<string, string>>();
@@ -21,7 +21,7 @@ function tableIndexOf(registry: DomainRegistry): ReadonlyMap<string, string> {
     if (entry.table === null) continue;
     const owner = index.get(entry.table);
     if (owner !== undefined) {
-      throw new Error(`表 "${entry.table}" が登録表の 2 つのキー（"${owner}" と "${key}"）にある。1 つの表は 1 つのドメインだけに登録する（pnpm registry:check）`);
+      throw new Error(`表 "${entry.table}" が登録表の 2 つのキー（"${owner}" と "${key}"）にある。1 つの表は 1 つのドメインだけに登録する（pnpm check registry）`);
     }
     index.set(entry.table, key);
   }

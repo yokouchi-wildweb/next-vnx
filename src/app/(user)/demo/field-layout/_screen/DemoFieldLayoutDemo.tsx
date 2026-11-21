@@ -3,21 +3,18 @@
 "use client";
 
 import { FormProvider as Form, useForm } from "react-hook-form";
-import { ControlledField, ControlledFieldGroup } from "@/components/Form";
-import { ManualField } from "@/components/Form/Field/Manual";
-import {
-  TextInput,
-  EmailInput,
-  SelectInput,
-  Textarea,
-  DateInput,
-  NumberInput,
-} from "@/components/Form/Input/Controlled";
-import { Input } from "@/components/Form/Input/Manual";
+import { ControlledField, ControlledFieldGroup } from "@/lib/formSuite";
+import { ManualField } from "@/lib/formSuite";
+import { ControlledTextInput, ControlledEmailInput, ControlledSelectInput, ControlledTextarea, ControlledDateInput, ControlledNumberInput } from "@/lib/formSuite";
+import { Input } from "@/components/Input/Input";
+import { Block } from "@/components/Layout/Block";
 import { Section } from "@/components/Layout/Section";
 import { Stack } from "@/components/Layout/Stack";
-import { Main, PageTitle, SecTitle } from "@/components/TextBlocks";
-import type { Options } from "@/components/Form/types";
+import { Main } from "@/components/Layout/Main";
+import { PageTitle } from "@/components/TextBlocks/PageTitle";
+import { SecTitle } from "@/components/TextBlocks/SecTitle";
+import { Span } from "@/components/TextBlocks/Span";
+import type { Options } from "@/components/Input/options";
 
 const categoryOptions: Options[] = [
   { label: "技術", value: "tech" },
@@ -82,7 +79,7 @@ export function DemoFieldLayoutDemo() {
         <SecTitle>横並びレイアウト</SecTitle>
         <Form {...form}>
           <form className="mt-4 rounded-lg border bg-background p-6">
-            <Stack space={6}>
+            <Stack gap="lg">
               <ControlledField
                 control={form.control}
                 name="title"
@@ -91,7 +88,7 @@ export function DemoFieldLayoutDemo() {
                 labelClass={LABEL_CLASS}
                 required
                 renderInput={(field) => (
-                  <TextInput field={field} placeholder="イベント名を入力" />
+                  <ControlledTextInput field={field} placeholder="イベント名を入力" />
                 )}
               />
 
@@ -104,7 +101,7 @@ export function DemoFieldLayoutDemo() {
                 required
                 description={{ text: "連絡先として使用します", tone: "muted", size: "xs" }}
                 renderInput={(field) => (
-                  <EmailInput field={field} placeholder="example@mail.com" />
+                  <ControlledEmailInput field={field} placeholder="example@mail.com" />
                 )}
               />
 
@@ -115,7 +112,7 @@ export function DemoFieldLayoutDemo() {
                 layout="horizontal"
                 labelClass={LABEL_CLASS}
                 renderInput={(field) => (
-                  <SelectInput field={field} options={categoryOptions} placeholder="選択してください" />
+                  <ControlledSelectInput field={field} options={categoryOptions} placeholder="選択してください" />
                 )}
               />
 
@@ -125,7 +122,7 @@ export function DemoFieldLayoutDemo() {
                 label="開催日"
                 layout="horizontal"
                 labelClass={LABEL_CLASS}
-                renderInput={(field) => <DateInput field={field} />}
+                renderInput={(field) => <ControlledDateInput field={field} />}
               />
 
               <ControlledField
@@ -136,7 +133,7 @@ export function DemoFieldLayoutDemo() {
                 labelClass={LABEL_CLASS}
                 description={{ text: "イベントの詳細を記載してください", tone: "muted", size: "xs" }}
                 renderInput={(field) => (
-                  <Textarea field={field} rows={3} placeholder="自由入力" />
+                  <ControlledTextarea field={field} rows={3} placeholder="自由入力" />
                 )}
               />
             </Stack>
@@ -149,7 +146,7 @@ export function DemoFieldLayoutDemo() {
         <SecTitle>レスポンシブレイアウト</SecTitle>
         <Form {...form}>
           <form className="mt-4 rounded-lg border bg-background p-6">
-            <Stack space={6}>
+            <Stack gap="lg">
               <ControlledField
                 control={form.control}
                 name="title"
@@ -158,7 +155,7 @@ export function DemoFieldLayoutDemo() {
                 labelClass={LABEL_CLASS}
                 required
                 renderInput={(field) => (
-                  <TextInput field={field} placeholder="イベント名を入力" />
+                  <ControlledTextInput field={field} placeholder="イベント名を入力" />
                 )}
               />
 
@@ -171,7 +168,7 @@ export function DemoFieldLayoutDemo() {
                 required
                 description={{ text: "連絡先として使用します", tone: "muted", size: "xs" }}
                 renderInput={(field) => (
-                  <EmailInput field={field} placeholder="example@mail.com" />
+                  <ControlledEmailInput field={field} placeholder="example@mail.com" />
                 )}
               />
 
@@ -182,7 +179,7 @@ export function DemoFieldLayoutDemo() {
                 layout="responsive"
                 labelClass={LABEL_CLASS}
                 renderInput={(field) => (
-                  <SelectInput field={field} options={categoryOptions} placeholder="選択してください" />
+                  <ControlledSelectInput field={field} options={categoryOptions} placeholder="選択してください" />
                 )}
               />
 
@@ -194,7 +191,7 @@ export function DemoFieldLayoutDemo() {
                 labelClass={LABEL_CLASS}
                 description={{ text: "イベントの詳細を記載してください", tone: "muted", size: "xs" }}
                 renderInput={(field) => (
-                  <Textarea field={field} rows={3} placeholder="自由入力" />
+                  <ControlledTextarea field={field} rows={3} placeholder="自由入力" />
                 )}
               />
             </Stack>
@@ -207,7 +204,7 @@ export function DemoFieldLayoutDemo() {
         <SecTitle>ControlledFieldGroup（横並びレイアウト）</SecTitle>
         <Form {...form}>
           <form className="mt-4 rounded-lg border bg-background p-6">
-            <Stack space={6}>
+            <Stack gap="lg">
               {/* 2個パターン（prefix/suffix あり） */}
               <ControlledFieldGroup
                 control={form.control}
@@ -217,13 +214,13 @@ export function DemoFieldLayoutDemo() {
                 labelClass={LABEL_CLASS}
                 inputLayout="horizontal"
                 inputConfigs={[
-                  { prefix: <span className="w-8">開始</span>, suffix: "～" },
-                  { prefix: <span className="w-8">終了</span> },
+                  { prefix: <Span inline className="w-8">開始</Span>, suffix: "～" },
+                  { prefix: <Span inline className="w-8">終了</Span> },
                 ]}
                 required
                 renderInputs={(fields) => [
-                  <TextInput key="start" field={fields[0]} placeholder="00:00" />,
-                  <TextInput key="end" field={fields[1]} placeholder="00:00" />,
+                  <ControlledTextInput key="start" field={fields[0]} placeholder="00:00" />,
+                  <ControlledTextInput key="end" field={fields[1]} placeholder="00:00" />,
                 ]}
               />
 
@@ -236,9 +233,9 @@ export function DemoFieldLayoutDemo() {
                 labelClass={LABEL_CLASS}
                 required
                 renderInputs={(fields) => [
-                  <SelectInput key="year" field={fields[0]} options={yearOptions} placeholder="年" />,
-                  <SelectInput key="month" field={fields[1]} options={monthOptions} placeholder="月" />,
-                  <SelectInput key="day" field={fields[2]} options={dayOptions} placeholder="日" />,
+                  <ControlledSelectInput key="year" field={fields[0]} options={yearOptions} placeholder="年" />,
+                  <ControlledSelectInput key="month" field={fields[1]} options={monthOptions} placeholder="月" />,
+                  <ControlledSelectInput key="day" field={fields[2]} options={dayOptions} placeholder="日" />,
                 ]}
               />
 
@@ -252,9 +249,9 @@ export function DemoFieldLayoutDemo() {
                 inputLayout="horizontal"
                 required
                 renderInputs={(fields) => [
-                  <SelectInput key="year" field={fields[0]} options={yearOptions} placeholder="年" />,
-                  <SelectInput key="month" field={fields[1]} options={monthOptions} placeholder="月" />,
-                  <SelectInput key="day" field={fields[2]} options={dayOptions} placeholder="日" />,
+                  <ControlledSelectInput key="year" field={fields[0]} options={yearOptions} placeholder="年" />,
+                  <ControlledSelectInput key="month" field={fields[1]} options={monthOptions} placeholder="月" />,
+                  <ControlledSelectInput key="day" field={fields[2]} options={dayOptions} placeholder="日" />,
                 ]}
               />
 
@@ -268,9 +265,9 @@ export function DemoFieldLayoutDemo() {
                 inputLayout="responsive"
                 required
                 renderInputs={(fields) => [
-                  <SelectInput key="year" field={fields[0]} options={yearOptions} placeholder="年" />,
-                  <SelectInput key="month" field={fields[1]} options={monthOptions} placeholder="月" />,
-                  <SelectInput key="day" field={fields[2]} options={dayOptions} placeholder="日" />,
+                  <ControlledSelectInput key="year" field={fields[0]} options={yearOptions} placeholder="年" />,
+                  <ControlledSelectInput key="month" field={fields[1]} options={monthOptions} placeholder="月" />,
+                  <ControlledSelectInput key="day" field={fields[2]} options={dayOptions} placeholder="日" />,
                 ]}
               />
             </Stack>
@@ -283,7 +280,7 @@ export function DemoFieldLayoutDemo() {
         <SecTitle>ControlledFieldGroup（レスポンシブレイアウト）</SecTitle>
         <Form {...form}>
           <form className="mt-4 rounded-lg border bg-background p-6">
-            <Stack space={6}>
+            <Stack gap="lg">
               {/* layout="responsive" のみ指定（inputLayout は自動で responsive） */}
               <ControlledFieldGroup
                 control={form.control}
@@ -293,9 +290,9 @@ export function DemoFieldLayoutDemo() {
                 labelClass={LABEL_CLASS}
                 required
                 renderInputs={(fields) => [
-                  <SelectInput key="year" field={fields[0]} options={yearOptions} placeholder="年" />,
-                  <SelectInput key="month" field={fields[1]} options={monthOptions} placeholder="月" />,
-                  <SelectInput key="day" field={fields[2]} options={dayOptions} placeholder="日" />,
+                  <ControlledSelectInput key="year" field={fields[0]} options={yearOptions} placeholder="年" />,
+                  <ControlledSelectInput key="month" field={fields[1]} options={monthOptions} placeholder="月" />,
+                  <ControlledSelectInput key="day" field={fields[2]} options={dayOptions} placeholder="日" />,
                 ]}
               />
             </Stack>
@@ -306,8 +303,8 @@ export function DemoFieldLayoutDemo() {
       {/* ManualField（エラー表示確認用） */}
       <Section>
         <SecTitle>ManualField（エラー表示確認）</SecTitle>
-        <div className="mt-4 rounded-lg border bg-background p-6">
-          <Stack space={6}>
+        <Block className="mt-4 rounded-lg border bg-background p-6">
+          <Stack gap="lg">
             <ManualField
               label="氏名"
               layout="horizontal"
@@ -335,7 +332,7 @@ export function DemoFieldLayoutDemo() {
               <Input placeholder="自由入力" />
             </ManualField>
           </Stack>
-        </div>
+        </Block>
       </Section>
     </Main>
   );

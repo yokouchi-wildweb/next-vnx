@@ -4,7 +4,8 @@
 
 import { Block } from "@/components/Layout/Block";
 import { Stack } from "@/components/Layout/Stack";
-import { Para, Span } from "@/components/TextBlocks";
+import { Para } from "@/components/TextBlocks/Para";
+import { Span } from "@/components/TextBlocks/Span";
 
 type Props = {
   /** 振込金額（円） */
@@ -13,8 +14,8 @@ type Props = {
 
 export function AmountDisplay({ amount }: Props) {
   return (
-    <Block padding="sm" className="rounded-lg border border-border bg-card">
-      <Stack space={1} className="items-center">
+    <Block padding="xs" className="rounded-lg border border-border bg-card">
+      <Stack gap="2xs" className="items-center">
         <Para size="sm" tone="muted">
           お振込み金額
         </Para>

@@ -7,7 +7,7 @@
 
 import { UserPage } from "@/app/(user)/_layout/UserPage";
 import { Flex } from "@/components/Layout/Flex";
-import type { ScreenProps } from "@/lib/screens/types";
+import type { ScreenProps } from "@/lib/screens";
 
 import { loadLogoutScreen, type LogoutScreenSearchParams } from "./loader";
 import { LogoutSection } from "./LogoutSection";
@@ -17,7 +17,7 @@ export async function LogoutScreen(props: ScreenProps<Record<string, never>, Log
 
   return (
     <UserPage containerType="narrowStack">
-      <Flex direction="column" justify="center" align="center" gap="md">
+      <Flex direction="column" justify="center" align="center" gap="lg">
         <LogoutSection redirectTo={redirectTo} />
       </Flex>
     </UserPage>

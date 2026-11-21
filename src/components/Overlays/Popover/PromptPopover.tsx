@@ -4,10 +4,10 @@
 
 import { type ReactNode, useState, useCallback, useRef, useEffect } from "react";
 
-import { Button } from "@/components/Form/Button/Button";
-import { type ButtonStyleProps } from "@/components/Form/Button/button-variants";
-import { Input } from "@/components/Form/Input/Manual/Input";
-import { Textarea } from "@/components/Form/Input/Manual/Textarea";
+import { Button } from "@/components/Button/Button";
+import { type ButtonStyleProps } from "@/components/Button/variants";
+import { Input } from "@/components/Input/Input";
+import { Textarea } from "@/components/Input/Textarea";
 
 import {
   PopoverRoot,
@@ -19,7 +19,7 @@ import {
   PopoverBody,
   PopoverFooter,
   type PopoverContentProps,
-} from "./PopoverPrimitives";
+} from "@/components/Primitives/Popover";
 
 export type PromptPopoverProps = {
   /** ポップオーバーを開くトリガー要素 */
@@ -114,7 +114,6 @@ export function PromptPopover({
   onOpenChange,
   // PopoverContent props
   size = "md",
-  layer,
   showArrow,
   side,
   sideOffset,
@@ -145,16 +144,27 @@ export function PromptPopover({
     [isControlled, onOpenChange]
   );
 
-  // 開いた時の処理
+  // 開いた時の値の初期化。開いている間に defaultValue・clearOnOpen・multiline が変わった時も同じく戻す。
+  // 描画の中で前の組と比べて行う(effect で後から入れると 1 描画だけ前の値が出る)
+  const resetKey = { open, clearOnOpen, defaultValue, multiline };
+  // 初めは「閉じていた」として持つ(開いた状態で描かれ始めたら、その描画で戻す)
+  const [seenResetKey, setSeenResetKey] = useState({ ...resetKey, open: false });
+  if (
+    seenResetKey.open !== open ||
+    seenResetKey.clearOnOpen !== clearOnOpen ||
+    seenResetKey.defaultValue !== defaultValue ||
+    seenResetKey.multiline !== multiline
+  ) {
+    setSeenResetKey(resetKey);
+    if (open) {
+      setValue(clearOnOpen ? "" : defaultValue);
+      setError(null);
+    }
+  }
+
+  // 開いた時(と開いている間に上の組が変わった時)にフォーカスを入力欄に移動
   useEffect(() => {
     if (open) {
-      if (clearOnOpen) {
-        setValue("");
-      } else {
-        setValue(defaultValue);
-      }
-      setError(null);
-      // フォーカスを入力欄に移動
       setTimeout(() => {
         if (multiline) {
           textareaRef.current?.focus();
@@ -231,7 +241,6 @@ export function PromptPopover({
       <PopoverTrigger asChild={asChild}>{trigger}</PopoverTrigger>
       <PopoverContent
         size={size}
-        layer={layer}
         showArrow={showArrow}
         side={side}
         sideOffset={sideOffset}

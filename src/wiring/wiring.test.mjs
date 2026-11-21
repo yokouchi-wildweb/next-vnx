@@ -1,16 +1,19 @@
 // src/wiring の配線テスト。
-// 実行: pnpm test:wiring (node:test。テキストで import を読むだけなので plain node)
+// 実行: pnpm test src/wiring/wiring.test.mjs (node:test。テキストで import を読むだけなので plain node)
 //
 // 守りたい契約(設計: src/wiring/README.md):
-// 1. 目録: src/wiring に置けるファイルは WIRING_FILES に書いたものと、fork のドット名 `<名前>[.client].<fork ID>.ts(x)`
-//    （fork ID = 宣言済みの ID: 自分の project.md の fork_id: + 親の台帳名。src/lib/forkOwnership/forkIds.mjs）だけ
-//    （upstream のファイルは勝手に増やさない。増やすなら README と一緒に）。2〜4 は fork のファイルにも同じに掛かる
+// 1. 目録: Tier1 では src/wiring に置けるファイルは WIRING_FILES に書いたものだけ（upstream のファイルは勝手に増やさない。
+//    増やすなら README と一緒に）。fork は目録を見ない（fork が足したファイルは印なしの名前。所有は git の分岐点で pnpm workflow ownership check が見る）。
+//    名前に fork の印（旧い `<名前>[.client].<fork ID>.ts(x)`）は全 Tier で止める（src/lib/districtMap/dottedNames.mjs）。2〜4 は fork のファイルにも同じに掛かる
 // 2. 向き: wiring を import してよいのは src/app/**・src/proxies/**・src/proxy.ts だけ。cron のフォルダ（src/app/api/cron/<name>/）では
-//    task.ts だけ（fork 所有の override.ts と 1 行の route.ts は不可）。features / lib / components / registry からは import しない
+//    task.ts だけ（fork 所有の task.override.ts と 1 行の route.ts は不可）。features / lib / components / registry からは import しない
 // 3. wiring どうしは import しない（別の wiring は自分で登録表を結ぶ。共有するのは lib の汎用版と登録表だけ）
-//    例外は入力部品の束だけ: AppProviders → formInputs/FormInputsRoot と、formInputs の中どうし（Root → 一覧 → 項目）
+//    例外は入力部品の束: AppProviders → formInputs/FormInputsRoot と、formInputs の中どうし（Root → 一覧 → 項目）と、
+//    受け口: 生成物 wiring/<名前>.ts → wiring/<名前>/extensionPoints.ts が宣言した受け口の中の項目（fork が足した項目を含む）、
+//    受け口の中の項目どうし（同じ受け口の中だけ）
 // 4. 「データに届く wiring」= services/server を値 import する wiring。判定は registry → domainEntry.ts → 遅延 import（動的 import も辺に数える）
 //    の鎖を辿る。domainRegistry.ts はデータに届く wiring である（鎖が切れたら生成物か検査が壊れている）
+//    一覧の完全一致は Tier1 だけ。fork は受け口の項目でデータに届く wiring が増えてよい（上流の分が残っていることを見る。増えた分も 5 が同じ場所に限る）
 // 5. データに届く wiring を import してよい場所（D73 K6）: src/app の loader.ts・route.ts・cron の task.ts・API の補助ファイル
 //    （src/app/api/**）、guard.ts は pageGuard の作り手だけ、root の src/app/layout.tsx は AppProviders だけ。proxies・proxy.ts は既存の契約で可。
 //    それ以外の src/app（Screen・page・layout・_layout・_components の部品）は不可。AppProviders の中の AuthSessionProvider で判定を止める
@@ -20,15 +23,16 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { BUILTIN_FORM_INPUTS } from "../lib/domain/fields/formInputs.mjs";
-import { parseForkDotName, readDeclaredForkIds } from "../lib/forkOwnership/forkIds.mjs";
+import { BUILTIN_FORM_INPUTS } from "../lib/domain/node.mjs";
+import { readDeclaration, classifyDottedName, oldMarkerProblem } from "../lib/districtMap/index.mjs";
+import { readForkIdentity } from "../lib/forkOwnership/node.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const srcDir = join(repoRoot, "src");
 const wiringDir = join(srcDir, "wiring");
 
 /** src/wiring に置けるファイル（目録） */
-const WIRING_FILES = ["AppProviders.tsx", "README.md", "adminScreenParts.test.mts", "adminScreenParts.ts", "apiRoute.ts", "dbAgent", "dbAgent.ts", "domainConfig.ts", "domainRegistry.ts", "formInputs", "pageGuard.ts", "wiring.test.mjs"];
+const WIRING_FILES = ["AppProviders.tsx", "GoogleTag.tsx", "README.md", "adminScreenParts.test.mts", "adminScreenParts.ts", "apiRoute.test.mts", "apiRoute.ts", "business.ts", "cronRoute.ts", "dbAgent", "dbAgent.ts", "domainConfig.ts", "domainRegistry.ts", "formInputs", "pageGuard.ts", "routeFactory.test.mts", "wiring.test.mjs"];
 
 /** wiring を import してよい場所（src 相対の接頭辞） */
 const ALLOWED_IMPORTER_PREFIXES = ["app/", "proxies/"];
@@ -82,6 +86,38 @@ function isFormInputsBundleImport(from, to) {
 }
 
 /**
+ * extensionPoints.ts の中身から受け口のフォルダ名（点の dir）を読む。読み手は宣言の唯一の読み手（src/lib/districtMap/declarations.mjs）
+ * @param {string} text
+ * @returns {string[]}
+ */
+export function receptacleDirsOf(text) {
+  return Object.values(readDeclaration("extensionPoints.ts", text).points)
+    .map((point) => point.dir)
+    .filter((dir) => typeof dir === "string");
+}
+
+/**
+ * 受け口の例外: 生成物 wiring/<名前>.ts → wiring/<名前>/<受け口>/…、同じ受け口の中の項目どうし
+ * @param {string} from src 相対
+ * @param {string} to src 相対
+ * @param {(bundle: string) => string[]} receptacleDirs 束の名前 → 受け口のフォルダ名（wiring/<束>/extensionPoints.ts の dir）
+ */
+export function isReceptacleImport(from, to, receptacleDirs) {
+  const target = /^wiring\/([^/]+)\/([^/]+)\/.+/.exec(to);
+  if (!target) return false;
+  const [, bundle, dir] = target;
+  if (!receptacleDirs(bundle).includes(dir)) return false;
+  if (from === `wiring/${bundle}.ts`) return true;
+  return from.startsWith(`wiring/${bundle}/${dir}/`);
+}
+
+/** src/wiring/<束>/extensionPoints.ts の受け口のフォルダ名（無ければ空） */
+function receptacleDirsOnDisk(bundle) {
+  const file = join(wiringDir, bundle, "extensionPoints.ts");
+  return existsSync(file) ? receptacleDirsOf(readFileSync(file, "utf8")) : [];
+}
+
+/**
  * 入力部品の登録の問題: 組み込みの入力種別と同じ名前は不可
  * @param {Record<string, string>} items ファイル名 → 中身
  * @returns {string[]}
@@ -95,60 +131,70 @@ export function formInputItemProblems(items) {
   return problems;
 }
 
-function isAllowedImporter(relPath) {
+/** cron の route.ts が読んでよい wiring（門番を結んだ cron の作り手） */
+const CRON_ROUTE_WIRING = "wiring/cronRoute.ts";
+
+export function isAllowedImporter(relPath, targetRel) {
   if (ALLOWED_IMPORTER_FILES.includes(relPath)) return true;
   if (!ALLOWED_IMPORTER_PREFIXES.some((prefix) => relPath.startsWith(prefix))) return false;
   if (relPath.startsWith(CRON_DIR)) {
-    // cron のフォルダは task.ts だけ（override.ts は fork 所有で schedule / disabled しか持てない。route.ts は 1 行）
-    return /^app\/api\/cron\/[^/]+\/task\.ts$/.test(relPath);
+    // cron のフォルダは task.ts（どの wiring も可）と、1 行の route.ts（cronRoute.ts だけ）。task.override.ts は fork 所有で schedule / disabled しか持てない
+    if (/^app\/api\/cron\/[^/]+\/task\.ts$/.test(relPath)) return true;
+    return /^app\/api\/cron\/[^/]+\/route\.ts$/.test(relPath) && targetRel === CRON_ROUTE_WIRING;
   }
   return true;
 }
 
-/** fork のドット名 `<名前>[.client].<fork ID>.ts(x)` なら fork ID、違えば null */
-export function forkIdOfWiringFile(name) {
-  return parseForkDotName(name, { infixes: ["client"] })?.forkId ?? null;
-}
+test("向きの判定: cron の route.ts は cronRoute.ts だけ、task.ts はどれでも、task.override.ts は不可", () => {
+  assert.equal(isAllowedImporter("app/api/cron/x/route.ts", "wiring/cronRoute.ts"), true);
+  assert.equal(isAllowedImporter("app/api/cron/x/route.ts", "wiring/domainRegistry.ts"), false);
+  assert.equal(isAllowedImporter("app/api/cron/x/task.ts", "wiring/domainRegistry.ts"), true);
+  assert.equal(isAllowedImporter("app/api/cron/x/task.override.ts", "wiring/cronRoute.ts"), false);
+  assert.equal(isAllowedImporter("features/x/y.ts", "wiring/cronRoute.ts"), false);
+});
 
 /**
  * 目録の判定。置いてはいけないファイルの一覧を返す（空 = 問題なし）
  * @param {string[]} files src/wiring 直下のファイル名
- * @param {string[]} forkIds 宣言済みの fork ID
+ * @param {{ isTier1: boolean }} identity 目録（WIRING_FILES との完全一致）は Tier1 だけ。旧い fork の印は全 Tier で止める
  */
-export function catalogProblems(files, forkIds) {
+export function catalogProblems(files, { isTier1 }) {
   const problems = [];
   for (const name of files) {
-    if (WIRING_FILES.includes(name)) continue;
-    const forkId = forkIdOfWiringFile(name);
-    if (forkId && forkIds.includes(forkId)) continue;
-    problems.push(
-      forkId
-        ? `${name}（fork ID "${forkId}" は宣言されていない。.claude/rules/project.md の fork_id: か .notices/applied/<fork-id>.md の台帳名）`
-        : `${name}（置けるのは WIRING_FILES と fork のドット名 <名前>[.client].<fork ID>.ts(x) だけ）`,
-    );
+    const shape = classifyDottedName(name, { folder: !/\.[A-Za-z]+$/.test(name) });
+    if (shape.kind === "marker") {
+      const kept = shape.marker.startsWith("client.") ? ".client" : "";
+      problems.push(oldMarkerProblem(name, `${shape.base}${kept}.${shape.ext}`));
+      continue;
+    }
+    if (isTier1 && !WIRING_FILES.includes(name)) problems.push(`${name}（Tier1 の src/wiring に置けるのは WIRING_FILES だけ。増やすなら README と一緒に）`);
   }
-  for (const name of WIRING_FILES) if (!files.includes(name)) problems.push(`${name}（WIRING_FILES にあるのに無い）`);
+  if (isTier1) for (const name of WIRING_FILES) if (!files.includes(name)) problems.push(`${name}（WIRING_FILES にあるのに無い）`);
   return problems;
 }
 
-test("目録の判定: upstream のファイルと宣言済み fork ID のドット名だけを受ける", () => {
+test("目録の判定: Tier1 は WIRING_FILES と完全一致、fork は目録を見ない、旧い fork の印は全 Tier で止める", () => {
   const base = [...WIRING_FILES];
-  assert.deepEqual(catalogProblems([...base, "dbAgent.acme.ts", "AppProviders.client.acme.tsx", "apiRoute.parent.ts"], ["acme", "parent"]), []);
-  assert.equal(catalogProblems([...base, "dbAgent.other.ts"], ["acme"]).length, 1, "宣言に無い ID は不可");
-  assert.equal(catalogProblems([...base, "extra.ts"], ["acme"]).length, 1, "ドット名でない新しいファイルは不可");
-  assert.equal(catalogProblems([...base, "dbAgent.a.b.ts"], ["a", "b"]).length, 1, "fork ID にドットは使えない");
-  assert.equal(catalogProblems(base.filter((n) => n !== "apiRoute.ts"), []).length, 1, "upstream のファイルが消えたら不可");
+  assert.deepEqual(catalogProblems(base, { isTier1: true }), []);
+  assert.equal(catalogProblems([...base, "extra.ts"], { isTier1: true }).length, 1, "Tier1 は目録に無いファイルを置かない");
+  assert.equal(catalogProblems(base.filter((n) => n !== "apiRoute.ts"), { isTier1: true }).length, 1, "upstream のファイルが消えたら不可");
+  assert.deepEqual(catalogProblems([...base, "extra.ts", "AppProviders.client.tsx"], { isTier1: false }), [], "fork が足した印なしのファイルは通る");
+  const old = catalogProblems([...base, "dbAgent.acme.ts", "AppProviders.client.acme.tsx", "x.a.b.ts"], { isTier1: false });
+  assert.equal(old.length, 3, old.join("\n"));
+  assert.match(old[0], /印なしの dbAgent\.ts に改名.*shared-shelf marker migration notice/);
+  assert.match(old[1], /印なしの AppProviders\.client\.tsx に改名/);
+  assert.equal(catalogProblems([...base, "dbAgent.acme.ts"], { isTier1: true }).length, 1, "Tier1 でも印の文言 1 つ(移し方を案内)");
 });
 
-test("目録: src/wiring にあるファイルは WIRING_FILES と宣言済み fork ID のドット名だけ", () => {
-  const { all: forkIds, errors } = readDeclaredForkIds(repoRoot);
-  assert.deepEqual(errors, [], errors.join("\n"));
+test("目録: Tier1 は src/wiring のファイルが WIRING_FILES と一致、全 Tier で旧い fork の印が無い", () => {
+  const identity = readForkIdentity(repoRoot);
+  assert.deepEqual(identity.errors, [], identity.errors.join("\n"));
   const files = readdirSync(wiringDir).sort();
-  const problems = catalogProblems(files, forkIds);
+  const problems = catalogProblems(files, { isTier1: identity.isTier1 });
   assert.deepEqual(problems, [], problems.join("\n"));
 });
 
-test("向き: wiring を import するのは src/app・src/proxies・src/proxy.ts だけ（cron は task.ts のみ）、wiring どうしは import しない", () => {
+test("向き: wiring を import するのは src/app・src/proxies・src/proxy.ts だけ（cron は task.ts と route.ts → cronRoute.ts）、wiring どうしは import しない", () => {
   const problems = [];
   for (const file of walk(srcDir)) {
     const rel = toPosix(relative(srcDir, file));
@@ -158,10 +204,11 @@ test("向き: wiring を import するのは src/app・src/proxies・src/proxy.t
       const target = resolveSource(file, source);
       if (!target || !toPosix(relative(srcDir, target)).startsWith("wiring/")) continue;
       if (isFormInputsBundleImport(rel, toPosix(relative(srcDir, target)))) continue;
+      if (isReceptacleImport(rel, toPosix(relative(srcDir, target)), receptacleDirsOnDisk)) continue;
       if (rel.startsWith("wiring/")) {
         problems.push(`${rel} → ${source}（wiring どうしは import しない。登録表と lib の汎用版を自分で結ぶ）`);
-      } else if (!isAllowedImporter(rel)) {
-        problems.push(`${rel} → ${source}（wiring を import してよいのは src/app・src/proxies・src/proxy.ts。cron は task.ts だけ）`);
+      } else if (!isAllowedImporter(rel, toPosix(relative(srcDir, target)))) {
+        problems.push(`${rel} → ${source}（wiring を import してよいのは src/app・src/proxies・src/proxy.ts。cron は task.ts と、route.ts からの cronRoute.ts だけ）`);
       }
     }
   }
@@ -195,9 +242,18 @@ test("データに届く wiring: domainRegistry.ts は registry → domainEntry.
   assert.ok(result.path.some((rel) => rel.endsWith("/domainEntry.ts")), `鎖が domainEntry.ts を通らない: ${result.path.join(" → ")}`);
 });
 
+/** 上流のデータに届く wiring（README の表） */
+const UPSTREAM_DATA_REACHING = ["AppProviders.tsx", "adminScreenParts.ts", "apiRoute.ts", "domainRegistry.ts", "pageGuard.ts"];
+
 test("データに届く wiring を import するのも同じ場所だけ（WIRING_FILES の .ts / .tsx 全部を判定して記録する。fork のファイルは向きの検査で同じ場所に限る）", () => {
   const dataReaching = WIRING_FILES.filter((name) => /\.tsx?$/.test(name) && reachesServicesServer(join(wiringDir, name)).reached);
-  assert.deepEqual(dataReaching, ["AppProviders.tsx", "adminScreenParts.ts", "apiRoute.ts", "domainRegistry.ts", "pageGuard.ts"], "データに届く wiring の一覧が変わった（README の表を直す）");
+  if (readForkIdentity(repoRoot).isTier1) {
+    assert.deepEqual(dataReaching, UPSTREAM_DATA_REACHING, "データに届く wiring の一覧が変わった（README の表を直す）");
+    return;
+  }
+  // fork: 受け口の項目（dbAgent の promptFragments など）でデータに届く wiring が増えてよい。上流の分は鎖が残っていること
+  const missing = UPSTREAM_DATA_REACHING.filter((name) => !dataReaching.includes(name));
+  assert.deepEqual(missing, [], `上流のデータに届く wiring が届かなくなった: ${missing.join(", ")}`);
 });
 
 /**
@@ -205,7 +261,7 @@ test("データに届く wiring を import するのも同じ場所だけ（WIRI
  * 問題があれば理由、無ければ null
  */
 export function dataReachingImportProblem(importerRel, wiringName) {
-  // fork のドット名（pageGuard.acme.ts 等）も同じ作り手として扱う
+  // pageGuard.client.ts のような点つきの名前も同じ作り手として扱う
   const base = wiringName.split(".")[0];
   if (importerRel.startsWith("proxies/") || importerRel === "proxy.ts") return null;
   if (!importerRel.startsWith("app/")) return null; // app の外は向きの検査が止める
@@ -251,6 +307,20 @@ test("データに届く wiring を import する src/app のファイルが許�
     }
   }
   assert.deepEqual(problems, [], problems.join("\n"));
+});
+
+test("受け口の例外: 生成物 wiring/<名前>.ts → 宣言された受け口の中の項目と、同じ受け口の中どうしだけ", () => {
+  const dirs = (bundle) => (bundle === "dbAgent" ? ["extraTools", "promptFragments", "suffixProviders"] : []);
+  const spec = (dir) => `{ dir: "${dir}", export: "x", type: { from: "@/t", name: "T" }, side: "server" }`;
+  assert.deepEqual(receptacleDirsOf(`export const extensionPoints = {\n  a: ${spec("promptFragments")},\n  // b: ${spec("old")},\n  c: ${spec("extraTools")},\n};`), ["promptFragments", "extraTools"]);
+  assert.equal(isReceptacleImport("wiring/dbAgent.ts", "wiring/dbAgent/promptFragments/rules.acme.ts", dirs), true);
+  assert.equal(isReceptacleImport("wiring/dbAgent.ts", "wiring/dbAgent/extraTools/tool/index.ts", dirs), true);
+  assert.equal(isReceptacleImport("wiring/dbAgent/extraTools/tool/index.ts", "wiring/dbAgent/extraTools/tool/schema.ts", dirs), true);
+  assert.equal(isReceptacleImport("wiring/dbAgent.ts", "wiring/dbAgent/extensionPoints.ts", dirs), false, "受け口の外");
+  assert.equal(isReceptacleImport("wiring/dbAgent.ts", "wiring/dbAgent/notDeclared/x.ts", dirs), false, "宣言に無いフォルダ");
+  assert.equal(isReceptacleImport("wiring/apiRoute.ts", "wiring/dbAgent/promptFragments/x.ts", dirs), false, "別の wiring から");
+  assert.equal(isReceptacleImport("wiring/dbAgent/promptFragments/x.ts", "wiring/dbAgent/extraTools/y.ts", dirs), false, "別の受け口へ");
+  assert.equal(isReceptacleImport("wiring/dbAgent/promptFragments/x.ts", "wiring/domainRegistry.ts", dirs), false, "項目から別の wiring へ");
 });
 
 test("入力部品の束: 例外は AppProviders → Root と formInputs の中だけ、組み込みと同名の登録は落ちる", () => {

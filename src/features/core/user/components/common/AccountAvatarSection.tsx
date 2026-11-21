@@ -1,16 +1,25 @@
 // src/features/core/user/components/common/AccountAvatarSection.tsx
-// 自己完結した部品(アバターの変更・削除)。HTTP は useAvatarUpload / useUpdateMyProfile 経由(client service を直接呼ばない)
+// 自己完結した部品(アバターの変更・削除)。流れは useAvatarChange(HTTP は useAvatarUpload / useUpdateMyProfile 経由、client service を直接呼ばない)
 
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { CameraIcon, ImageIcon, LoaderIcon, Trash2Icon, UserIcon } from "lucide-react";
+import { type ReactNode, useCallback, useRef, useState } from "react";
+import { CameraIcon, ImageIcon, Trash2Icon, UserIcon } from "lucide-react";
 
+import { Button } from "@/components/Button/Button";
+import { Input } from "@/components/Input/Input";
+import { Flex } from "@/components/Layout/Flex";
+import { InBlock } from "@/components/Layout/InBlock";
 import { Stack } from "@/components/Layout/Stack";
+import { Para } from "@/components/TextBlocks/Para";
+import { ActionPopover } from "@/components/Overlays/Popover";
+import { Spinner } from "@/components/Overlays/Loading";
 import { AppImage } from "@/components/Media/AppImage";
-import { STRIP_IMAGE_TYPES } from "@/lib/storage";
-import { useAvatarUpload } from "@/features/core/user/hooks/useAvatarUpload";
-import { useUpdateMyProfile } from "@/features/core/user/hooks/useUpdateMyProfile";
+import {
+  DEFAULT_AVATAR_ACCEPT_TYPES,
+  DEFAULT_AVATAR_MAX_FILE_SIZE,
+  useAvatarChange,
+} from "@/features/core/user/hooks/useAvatarChange";
 import type { User } from "@/features/core/user/entities";
 
 // --- 型定義 ---
@@ -25,146 +34,68 @@ type AccountAvatarSectionProps = {
   maxFileSize?: number;
   /** アップロード完了後のコールバック */
   onAvatarUpdated?: (user: User) => void;
-  /** カスタムフォールバック（アバター未設定時の表示） */
-  renderFallback?: (user: User, size: number) => React.ReactNode;
+  /** アバター未設定時に丸の中に出す物（頭文字・別の絵など）。省略時は既定の人の形。
+   * 丸の箱（size × size）は部品が持つ */
+  children?: ReactNode;
 };
 
 // --- デフォルトフォールバック ---
 
-function DefaultFallback({ size }: { size: number }) {
+function DefaultFallback({ size, children }: { size: number; children?: ReactNode }) {
   const iconSize = size * 0.45;
   return (
-    <span
-      className="flex items-center justify-center rounded-full bg-primary/10"
-      style={{ width: size, height: size }}
-    >
-      <UserIcon
-        className="text-primary"
-        style={{ width: iconSize, height: iconSize }}
-        strokeWidth={1.5}
-      />
-    </span>
-  );
-}
-
-// --- アバターメニュー ---
-
-type AvatarMenuProps = {
-  onChangeImage: () => void;
-  onRemoveImage: () => void;
-  onClose: () => void;
-};
-
-function AvatarMenu({ onChangeImage, onRemoveImage, onClose }: AvatarMenuProps) {
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    function handleClickOutside(e: MouseEvent) {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        onClose();
-      }
-    }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [onClose]);
-
-  return (
-    <div
-      ref={menuRef}
-      className="absolute top-full left-1/2 z-50 mt-2 w-40 -translate-x-1/2 overflow-hidden rounded-lg border border-border bg-popover shadow-md"
-    >
-      <button
-        type="button"
-        className="flex w-full items-center gap-2.5 px-3 py-2.5 text-sm text-popover-foreground transition-colors hover:bg-muted"
-        onClick={() => {
-          onChangeImage();
-          onClose();
-        }}
-      >
-        <ImageIcon className="h-4 w-4 text-muted-foreground" />
-        画像を変更
-      </button>
-      <button
-        type="button"
-        className="flex w-full items-center gap-2.5 px-3 py-2.5 text-sm text-destructive-text transition-colors hover:bg-muted"
-        onClick={() => {
-          onRemoveImage();
-          onClose();
-        }}
-      >
-        <Trash2Icon className="h-4 w-4" />
-        画像を削除
-      </button>
-    </div>
+    <InBlock className="flex items-center justify-center rounded-full bg-primary/10" style={{ width: size, height: size }}>
+      {children ?? (
+        <UserIcon className="text-primary" style={{ width: iconSize, height: iconSize }} strokeWidth={1.5} />
+      )}
+    </InBlock>
   );
 }
 
 // --- メインコンポーネント ---
 
 const DEFAULT_SIZE = 80;
-// user.avatar（strip）で受け付ける画像の型（STRIP_IMAGE_TYPES）。具体型の列挙なので iOS は HEIC を JPEG にして渡す
-const DEFAULT_ACCEPT = STRIP_IMAGE_TYPES.join(",");
-const DEFAULT_MAX_FILE_SIZE = 5 * 1024 * 1024; // 5MB
 
 export function AccountAvatarSection({
   user,
   size = DEFAULT_SIZE,
-  acceptTypes = DEFAULT_ACCEPT,
-  maxFileSize = DEFAULT_MAX_FILE_SIZE,
+  acceptTypes = DEFAULT_AVATAR_ACCEPT_TYPES,
+  maxFileSize = DEFAULT_AVATAR_MAX_FILE_SIZE,
   onAvatarUpdated,
-  renderFallback,
+  children,
 }: AccountAvatarSectionProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [isUploading, setIsUploading] = useState(false);
-  const [isRemoving, setIsRemoving] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  // ローカルの error はファイル検証・アップロード失敗用。API 失敗は hook の error を併せて表示する
-  const [error, setError] = useState<string | null>(null);
-  const [currentAvatarUrl, setCurrentAvatarUrl] = useState(user.avatarUrl);
-  const { updateProfile, error: updateError, reset: resetUpdateError } = useUpdateMyProfile();
-  const { upload, discard } = useAvatarUpload();
-
-  const lockRef = useRef(false);
-  const isBusy = isUploading || isRemoving;
+  // 変更・削除の流れ(検査・アップロード・保存・取り消し・鍵・エラー)は hook が持つ
+  const {
+    avatarUrl: currentAvatarUrl,
+    change,
+    remove,
+    isBusy,
+    error,
+  } = useAvatarChange({ user, acceptTypes, maxFileSize, onAvatarUpdated });
 
   const openFileSelector = useCallback(() => {
     fileInputRef.current?.click();
   }, []);
 
-  const handleClick = useCallback(() => {
-    if (isBusy) return;
-
-    if (currentAvatarUrl) {
-      // 画像設定済み → メニュー表示
-      setMenuOpen((prev) => !prev);
-    } else {
-      // 画像未設定 → 直接ファイル選択
-      openFileSelector();
-    }
-  }, [isBusy, currentAvatarUrl, openFileSelector]);
-
-  const handleRemoveImage = useCallback(async () => {
-    if (lockRef.current) return;
-    lockRef.current = true;
-    setError(null);
-    resetUpdateError();
-    setIsRemoving(true);
-
-    try {
-      // 失敗時は null が返り、hook の error にメッセージが入る
-      const updatedUser = await updateProfile({
-        name: user.name ?? "",
-        avatarUrl: null,
-      });
-      if (updatedUser) {
-        setCurrentAvatarUrl(null);
-        onAvatarUpdated?.(updatedUser);
+  // 丸を押した時: 画像設定済み → メニュー(ActionPopover)を開く / 未設定 → メニューを出さずにファイル選択 / 処理中 → 何もしない
+  const handleMenuOpenChange = useCallback(
+    (next: boolean) => {
+      if (!next) {
+        setMenuOpen(false);
+        return;
       }
-    } finally {
-      lockRef.current = false;
-      setIsRemoving(false);
-    }
-  }, [user.name, onAvatarUpdated, updateProfile, resetUpdateError]);
+      if (isBusy) return;
+      if (currentAvatarUrl) setMenuOpen(true);
+      else openFileSelector();
+    },
+    [isBusy, currentAvatarUrl, openFileSelector],
+  );
+
+  const handleRemoveImage = useCallback(() => {
+    void remove();
+  }, [remove]);
 
   const handleFileChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -174,111 +105,70 @@ export function AccountAvatarSection({
       // input をリセット（同じファイルを再選択可能にする）
       e.target.value = "";
 
-      // バリデーション
-      if (!acceptTypes.split(",").some((type) => file.type === type.trim())) {
-        setError("対応していないファイル形式です");
-        return;
-      }
-      if (file.size > maxFileSize) {
-        const maxMB = Math.round(maxFileSize / 1024 / 1024);
-        setError(`ファイルサイズは${maxMB}MB以下にしてください`);
-        return;
-      }
-
-      setError(null);
-      resetUpdateError();
-      setIsUploading(true);
-
-      void (async () => {
-        try {
-          const uploaded = await upload(file);
-          // 失敗時は null が返り、hook の error にメッセージが入る
-          const updatedUser = await updateProfile({
-            name: user.name ?? "",
-            avatarUrl: uploaded.ref,
-          });
-          if (updatedUser) {
-            setCurrentAvatarUrl(uploaded.ref);
-            onAvatarUpdated?.(updatedUser);
-          } else {
-            await discard(uploaded.objectId);
-          }
-        } catch (err) {
-          setError((err instanceof Error && err.message) || "アップロードに失敗しました");
-        } finally {
-          setIsUploading(false);
-        }
-      })();
+      void change(file);
     },
-    [acceptTypes, maxFileSize, user.name, onAvatarUpdated, updateProfile, resetUpdateError, upload, discard],
+    [change],
   );
 
   return (
-    <Stack space={1}>
-      <div className="flex flex-col items-center gap-2 py-2">
+    <Stack gap="2xs">
+      <Flex direction="column" align="center" className="gap-2 py-2">
         {/* アバター */}
-        <div className="relative">
-          <button
-            type="button"
-            className="group relative cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-            onClick={handleClick}
-            disabled={isBusy}
-            aria-label="アバター画像を変更"
-          >
-            {currentAvatarUrl ? (
-              <span className="block overflow-hidden rounded-full" style={{ width: size, height: size }}>
-                <AppImage
-                  src={currentAvatarUrl}
-                  alt={user.name ?? "アバター"}
-                  sizes={`${size}px`}
-                  className="h-full w-full"
-                />
-              </span>
-            ) : renderFallback ? (
-              renderFallback(user, size)
-            ) : (
-              <DefaultFallback size={size} />
-            )}
-
-            {/* オーバーレイ */}
-            <span className="absolute inset-0 flex items-center justify-center rounded-full bg-overlay/0 transition-colors group-hover:bg-overlay/40">
-              {isBusy ? (
-                <LoaderIcon className="h-6 w-6 animate-spin text-overlay-foreground opacity-0 group-hover:opacity-100" />
+        <ActionPopover
+          open={menuOpen}
+          onOpenChange={handleMenuOpenChange}
+          side="bottom"
+          align="center"
+          actions={[
+            { label: "画像を変更", icon: ImageIcon, onClick: openFileSelector },
+            { label: "画像を削除", icon: Trash2Icon, onClick: handleRemoveImage, variant: "destructive" },
+          ]}
+          trigger={
+            <Button
+              type="button"
+              variant="none"
+              size="none"
+              iconSizing="none"
+              propagateClick
+              // Button の土台の transition・disabled の薄さと止めた矢印を生の button と同じに戻す(処理中も乗るとスピナーが出る)
+              className="group relative cursor-pointer rounded-full transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-pointer disabled:opacity-100"
+              disabled={isBusy}
+              aria-label="アバター画像を変更"
+            >
+              {currentAvatarUrl ? (
+                <InBlock className="block overflow-hidden rounded-full" style={{ width: size, height: size }}>
+                  <AppImage
+                    src={currentAvatarUrl}
+                    alt={user.name ?? "アバター"}
+                    sizes={`${size}px`}
+                    className="h-full w-full"
+                  />
+                </InBlock>
               ) : (
-                <CameraIcon className="h-6 w-6 text-overlay-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+                <DefaultFallback size={size}>{children}</DefaultFallback>
               )}
-            </span>
-          </button>
 
-          {/* メニュー */}
-          {menuOpen && (
-            <AvatarMenu
-              onChangeImage={openFileSelector}
-              onRemoveImage={handleRemoveImage}
-              onClose={() => setMenuOpen(false)}
-            />
-          )}
-        </div>
+              {/* オーバーレイ */}
+              <InBlock className="absolute inset-0 flex items-center justify-center rounded-full bg-overlay/0 transition-colors group-hover:bg-overlay/40">
+                {isBusy ? (
+                  <Spinner className="h-6 w-6 text-overlay-foreground opacity-0 group-hover:opacity-100" />
+                ) : (
+                  <CameraIcon className="h-6 w-6 text-overlay-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+                )}
+              </InBlock>
+            </Button>
+          }
+        />
 
         {/* ユーザー名 */}
-        <p className="text-base font-medium text-foreground">
-          {user.name ?? "未設定"}
-        </p>
+        <Para className="my-0 text-base font-medium text-foreground">{user.name ?? "未設定"}</Para>
 
         {/* エラー表示 */}
-        {(error ?? updateError) && (
-          <p className="text-xs text-destructive-text">{error ?? updateError}</p>
-        )}
-      </div>
+        {error && <Para className="my-0 text-xs text-destructive-text">{error}</Para>}
+      </Flex>
 
       {/* 非表示ファイル入力 */}
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept={acceptTypes}
-        className="hidden"
-        onChange={handleFileChange}
-      />
+      <Input ref={fileInputRef} type="file" accept={acceptTypes} hidden onChange={handleFileChange} />
     </Stack>
   );
 }

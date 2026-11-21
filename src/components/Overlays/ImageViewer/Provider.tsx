@@ -4,9 +4,9 @@
 
 import { useState, useCallback, useMemo, type ReactNode, type CSSProperties } from "react";
 import { XIcon } from "lucide-react";
-import { DialogPrimitives, DialogClose, DialogContent, DialogTitle } from "@/components/Overlays/DialogPrimitives";
+import { DialogPrimitives, DialogClose, DialogContent, DialogTitle } from "@/components/Primitives/Dialog";
 import { BaseSkeleton } from "@/components/Skeleton/BaseSkeleton";
-import { toStorageDisplaySrc } from "@/lib/storage/ref";
+import { toStorageDisplaySrc } from "@/lib/storage";
 import { ImageViewerContext, type ImageViewerContextValue, type ImageViewerOptions } from "./context";
 
 type ImageViewerProviderProps = {
@@ -19,6 +19,8 @@ const DEFAULT_MAX_WIDTH = "90vw";
 const DEFAULT_MAX_HEIGHT = "90dvh";
 const DEFAULT_ASPECT_RATIO = 16 / 9;
 const DEFAULT_SKELETON_WIDTH = "min(90vw, 600px)";
+// 説明文がある時の画像の既定の最大の高さ(説明文と隙間の分を空ける)
+const CAPTION_IMAGE_MAX_HEIGHT = "calc(90dvh - 4rem)";
 
 export function ImageViewerProvider({ children }: ImageViewerProviderProps) {
   const [isOpen, setIsOpen] = useState(false);
@@ -44,11 +46,14 @@ export function ImageViewerProvider({ children }: ImageViewerProviderProps) {
     [openImage],
   );
 
+  const hasCaption = options.caption != null;
+  const imageMaxHeight = options.maxHeight ?? (hasCaption ? CAPTION_IMAGE_MAX_HEIGHT : DEFAULT_MAX_HEIGHT);
+
   // width指定時はアスペクト比を維持（height: auto）
   const imageStyle = useMemo<CSSProperties>(() => {
     const style: CSSProperties = {
       maxWidth: options.maxWidth ?? DEFAULT_MAX_WIDTH,
-      maxHeight: options.maxHeight ?? DEFAULT_MAX_HEIGHT,
+      maxHeight: imageMaxHeight,
     };
     if (options.width) {
       style.width = options.width;
@@ -57,7 +62,7 @@ export function ImageViewerProvider({ children }: ImageViewerProviderProps) {
       style.height = options.height;
     }
     return style;
-  }, [options]);
+  }, [options, imageMaxHeight]);
 
   // DialogContentのmax-widthはimageのmax-widthに合わせる
   const dialogMaxWidth = options.maxWidth ?? DEFAULT_MAX_WIDTH;
@@ -69,9 +74,9 @@ export function ImageViewerProvider({ children }: ImageViewerProviderProps) {
       width: options.width ?? DEFAULT_SKELETON_WIDTH,
       aspectRatio,
       maxWidth: options.maxWidth ?? DEFAULT_MAX_WIDTH,
-      maxHeight: options.maxHeight ?? DEFAULT_MAX_HEIGHT,
+      maxHeight: imageMaxHeight,
     };
-  }, [options]);
+  }, [options, imageMaxHeight]);
 
   const showSkeleton = options.showSkeleton && !isImageLoaded;
   // storage:// の ref は表示用 URL に直す（それ以外の値はそのまま）。state には渡された値を持ち、
@@ -87,14 +92,13 @@ export function ImageViewerProvider({ children }: ImageViewerProviderProps) {
           className="bg-transparent border-none shadow-none p-0"
           style={{
             display: "flex",
+            ...(hasCaption ? { flexDirection: "column" } : {}),
             justifyContent: "center",
             alignItems: "center",
             width: "fit-content",
             maxWidth: dialogMaxWidth,
             maxHeight: DEFAULT_MAX_HEIGHT,
           }}
-          overlayLayer="super"
-          layer="super"
           showCloseButton={false}
         >
           <DialogTitle className="sr-only">
@@ -104,7 +108,7 @@ export function ImageViewerProvider({ children }: ImageViewerProviderProps) {
             <div data-slot="image-viewer-content" className="relative inline-block mx-auto">
               {showSkeleton ? (
                 <BaseSkeleton
-                  data-slot="image-viewer-skeleton"
+                  slot="image-viewer-skeleton"
                   className="rounded-lg"
                   style={skeletonStyle}
                 />
@@ -128,6 +132,11 @@ export function ImageViewerProvider({ children }: ImageViewerProviderProps) {
               </DialogClose>
             </div>
           )}
+          {displaySrc && hasCaption ? (
+            <div data-slot="image-viewer-caption" className="flex max-w-full justify-center text-center text-sm text-background">
+              {options.caption}
+            </div>
+          ) : null}
         </DialogContent>
       </DialogPrimitives>
     </ImageViewerContext.Provider>

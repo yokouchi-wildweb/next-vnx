@@ -4,10 +4,11 @@
 
 "use client";
 
-import { Button } from "@/components/Form/Button/Button";
+import { Button } from "@/components/Button/Button";
 import { Block } from "@/components/Layout/Block";
-import { Para, SecTitle } from "@/components/TextBlocks";
-import { useDemoLogin } from "@/features/core/auth/hooks/useDemoLogin";
+import { Para } from "@/components/TextBlocks/Para";
+import { SecTitle } from "@/components/TextBlocks/SecTitle";
+import { useDemoLogin } from "@/features/core/demo/hooks/useDemoLogin";
 import { err } from "@/lib/errors";
 
 type Props = {
@@ -27,7 +28,7 @@ export function DemoLoginSection({ redirectTo }: Props) {
   };
 
   return (
-    <Block appearance="surface" padding="xl" className="max-w-md w-full text-center">
+    <Block appearance="surface" padding={{ base: "lg", sm: "2xl" }} className="max-w-md w-full text-center">
       <SecTitle>デモモード</SecTitle>
       <Para align="center" tone="muted" className="mt-4">
         デモユーザーとしてログインし、アプリケーションの機能をお試しいただけます。

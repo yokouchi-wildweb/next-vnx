@@ -5,8 +5,8 @@
 import { type ReactNode, useMemo } from "react";
 import useSWR from "swr";
 
-import type { Options } from "@/components/Form/types";
-import type { PaginatedResult, SearchParams, WhereExpr } from "@/lib/crud/types";
+import type { Options } from "@/components/Input/options";
+import type { PaginatedResult, SearchParams, WhereExpr } from "@/lib/crud";
 import type { User } from "@/features/core/user/entities";
 import type { UserRoleType } from "@/features/core/user/types";
 import { userClient } from "@/features/core/user/services/client/userClient";
@@ -43,6 +43,8 @@ export function useUserAsyncOptionSource({
   formatLabel,
   initialIds,
 }: UseUserAsyncOptionSourceOptions): UserAsyncOptionSource {
+  // where は呼び手が毎回作り直すことがあるので、中身の文字列で変化を見る
+  const whereKey = JSON.stringify(where);
   const searchFn = useMemo(
     () => {
       const mergedWhere = mergeUserWhere(role, where);
@@ -60,8 +62,8 @@ export function useUserAsyncOptionSource({
         });
       };
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [role, JSON.stringify(where)],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- where は中身(whereKey)で見る。参照で見ると毎描画で作り直す
+    [role, whereKey],
   );
 
   const getOptionFromResult = useMemo(

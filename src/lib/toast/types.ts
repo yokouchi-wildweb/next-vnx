@@ -27,8 +27,6 @@ export type ToastPosition =
 
 export type ToastSize = "sm" | "md" | "lg";
 
-export type ToastLayer = "alert" | "super" | "ultimate" | "apex";
-
 export type Toast = {
   id: string;
   message: string;
@@ -39,7 +37,6 @@ export type Toast = {
   size: ToastSize;
   spinning: boolean;
   icon?: ToastIconPreset | ReactNode;
-  layer: ToastLayer;
   /** トースト本体（背景・ボーダー等）のカスタムクラス */
   className?: string;
   /** アイコン部分のカスタムクラス */
@@ -63,7 +60,6 @@ export type ToastOptions = {
   size?: ToastSize;
   spinning?: boolean;
   icon?: ToastIconPreset | ReactNode;
-  layer?: ToastLayer;
   /** トースト本体（背景・ボーダー等）のカスタムクラス */
   className?: string;
   /** アイコン部分のカスタムクラス */

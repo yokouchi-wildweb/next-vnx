@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// /flux 中継判定の機械部分(relay.md「中継判定」の ① ハンクの重なり と ② 適用作業での上流変更ファイル外の変更)。
+// /flux 中継判定の機械部分(relay.md「RELAY JUDGMENT」の ① ハンクの重なり と ② 適用作業での上流変更ファイル外の変更)。
 // ③ required_actions からの逸脱 は適用したセッションが知っている事実なので、呼び出し側(/flux)が足す。
 //
 // 使い方: node .claude/skills/flux/relay-check.mjs --p <P> --q <Q> --applied-from <A> [--json]
@@ -155,14 +155,16 @@ function main() {
     args = parseArgs(process.argv.slice(2));
   } catch (error) {
     console.error(error.message);
-    process.exit(2);
+    process.exitCode = 2;
+    return;
   }
   let result;
   try {
     result = relayCheck(args);
   } catch (error) {
     console.error(`relay-check: git failed: ${error.stderr || error.message}`);
-    process.exit(2);
+    process.exitCode = 2;
+    return;
   }
   if (args.json) {
     console.log(JSON.stringify(result, null, 2));
@@ -173,7 +175,7 @@ function main() {
     for (const path of result.outside) console.log(`outside: ${path}`);
     console.log(`result: ${result.needed ? "needed" : "none"}`);
   }
-  process.exit(result.needed ? 1 : 0);
+  process.exitCode = result.needed ? 1 : 0;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) main();

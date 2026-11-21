@@ -1,14 +1,20 @@
 // src/features/core/user/components/AccountDetails.tsx
 // セクションコンテナ(アカウント基本情報)。下流が複製したら部品の import は入口へ向ける(CLAUDE.md core_ui)
 
-import Link from "next/link";
+import { Link } from "@/components/Navigation/Link";
 import { UserPenIcon, MailIcon, LockIcon, CheckCircleIcon, PhoneIcon, ChevronRightIcon } from "lucide-react";
 
 import { Section } from "@/components/Layout/Section";
+import { Block } from "@/components/Layout/Block";
+import { Flex } from "@/components/Layout/Flex";
+import { Grid } from "@/components/Layout/Grid";
 import { Stack } from "@/components/Layout/Stack";
-import { APP_FEATURES } from "@/config/app/app-features.config";
+import { Para } from "@/components/TextBlocks/Para";
+import { gate } from "@/featureGate";
+import { userConfig } from "@/features/user/config";
 import type { User } from "@/features/core/user/entities";
 import { formatForDisplay } from "@/features/core/user/utils/phoneNumber";
+import { isAccountItemEditable } from "@/features/core/user/utils/accountItems";
 
 import { AccountAvatarSection } from "@/features/core/user/components/common/AccountAvatarSection";
 import { AccountPageHeader } from "@/features/core/user/components/common/AccountPageHeader";
@@ -30,17 +36,17 @@ function AccountDetailItem({ href, icon: Icon, label, value }: AccountDetailItem
       href={href}
       className="flex w-full items-center justify-between gap-4 rounded-xl border border-border bg-card px-5 py-4 text-left shadow-sm transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <div className="flex items-center gap-3">
-        <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/10">
+      <Flex align="center" className="gap-3">
+        <Flex align="center" justify="center" className="h-10 w-10 rounded-full bg-primary/10">
           <Icon className="h-5 w-5 text-primary" />
-        </div>
-        <div>
-          <p className="text-sm font-medium text-foreground">{label}</p>
-          <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        </Flex>
+        <Block>
+          <Para size="sm" weight="medium" tone="default" align="inherit" className="my-0">{label}</Para>
+          <Para size="xs" tone="muted" weight="inherit" align="inherit" className="my-0 flex items-center gap-1.5">
             {value}
-          </p>
-        </div>
-      </div>
+          </Para>
+        </Block>
+      </Flex>
       <ChevronRightIcon className="h-5 w-5 text-muted-foreground" />
     </Link>
   );
@@ -49,51 +55,59 @@ function AccountDetailItem({ href, icon: Icon, label, value }: AccountDetailItem
 export function AccountDetails({ user }: AccountDetailsProps) {
   return (
     <Section>
-      <Stack space={4}>
+      <Stack gap="md">
         <AccountPageHeader title="アカウント基本情報" backHref="/mypage" />
-        {APP_FEATURES.user.avatarEnabled && (
+        {userConfig.avatarEnabled && (
           <AccountAvatarSection user={user} />
         )}
-        <div className="grid grid-cols-1 gap-3">
-          <AccountDetailItem
-            href="/mypage/account/profile"
-            icon={UserPenIcon}
-            label="プロフィール"
-            value={user.name ?? "未設定"}
-          />
-          <AccountDetailItem
-            href="/mypage/account/email"
-            icon={MailIcon}
-            label="メールアドレス"
-            value={
-              user.email ? (
-                <>
-                  {user.email}
-                  <CheckCircleIcon className="h-3.5 w-3.5 text-success-text" />
-                </>
-              ) : (
-                "未設定"
-              )
-            }
-          />
-          {APP_FEATURES.user.phoneVerificationEnabled && (
+        <Grid columns="one" className="gap-3">
+          {isAccountItemEditable("profile") && (
+            <AccountDetailItem
+              href="/mypage/account/profile"
+              icon={UserPenIcon}
+              label="プロフィール"
+              value={user.name ?? "未設定"}
+            />
+          )}
+          {isAccountItemEditable("email") && (
+            <AccountDetailItem
+              href="/mypage/account/email"
+              icon={MailIcon}
+              label="メールアドレス"
+              value={
+                user.email ? (
+                  <>
+                    {user.email}
+                    <CheckCircleIcon className="h-3.5 w-3.5 text-success-text" />
+                  </>
+                ) : (
+                  "未設定"
+                )
+              }
+            />
+          )}
+          {isAccountItemEditable("phone") && (
             <AccountDetailItem
               href="/mypage/account/phone"
               icon={PhoneIcon}
               label="電話番号"
               value={
-                user.phoneVerifiedAt ? (
+                user.phoneNumber ? (
                   <>
-                    {formatForDisplay(user.phoneNumber ?? "")}
-                    <CheckCircleIcon className="h-3.5 w-3.5 text-success-text" />
+                    {formatForDisplay(user.phoneNumber)}
+                    {user.phoneVerifiedAt ? (
+                      <CheckCircleIcon className="h-3.5 w-3.5 text-success-text" />
+                    ) : (
+                      gate.enabled("phoneVerification") && "(未認証)"
+                    )}
                   </>
                 ) : (
-                  "未認証"
+                  gate.enabled("phoneVerification") ? "未認証" : "未登録"
                 )
               }
             />
           )}
-          {user.providerType === "email" && (
+          {isAccountItemEditable("password") && user.providerType === "email" && (
             <AccountDetailItem
               href="/mypage/account/password"
               icon={LockIcon}
@@ -101,7 +115,7 @@ export function AccountDetails({ user }: AccountDetailsProps) {
               value="パスワードを変更"
             />
           )}
-        </div>
+        </Grid>
       </Stack>
     </Section>
   );

@@ -3,20 +3,11 @@
 "use client";
 
 import * as React from "react";
-import * as HoverCardPrimitive from "@radix-ui/react-hover-card";
+import { HoverCardArrow, HoverCardContent, HoverCardPortal, HoverCardRoot, HoverCardTrigger } from "@/components/Primitives/HoverCard";
 
 import { cn } from "@/lib/cn";
+import { zLayerClass } from "@/lib/zLayer";
 
-// レイヤータイプ
-export type HoverCardLayer = "overlay" | "alert" | "super" | "ultimate" | "apex";
-
-const LAYER_CLASS: Record<HoverCardLayer, string> = {
-  overlay: "overlay-layer",
-  alert: "alert-layer",
-  super: "super-layer",
-  ultimate: "ultimate-layer",
-  apex: "apex-layer",
-};
 
 // サイズプリセット
 export type HoverCardSize = "sm" | "md" | "lg" | "xl" | "auto";
@@ -46,8 +37,6 @@ export type HoverCardProps = {
   closeDelay?: number;
   /** サイズプリセット */
   size?: HoverCardSize;
-  /** z-indexレイヤー */
-  layer?: HoverCardLayer;
   /** 矢印を表示するか */
   showArrow?: boolean;
   /** triggerにasChildを適用するか */
@@ -93,7 +82,6 @@ export function HoverCard({
   openDelay = 300,
   closeDelay = 200,
   size = "md",
-  layer = "overlay",
   showArrow = false,
   asChild = true,
   className,
@@ -102,18 +90,18 @@ export function HoverCard({
   defaultOpen,
 }: HoverCardProps) {
   return (
-    <HoverCardPrimitive.Root
+    <HoverCardRoot
       open={open}
       onOpenChange={onOpenChange}
       defaultOpen={defaultOpen}
       openDelay={openDelay}
       closeDelay={closeDelay}
     >
-      <HoverCardPrimitive.Trigger asChild={asChild}>
+      <HoverCardTrigger asChild={asChild}>
         {trigger}
-      </HoverCardPrimitive.Trigger>
-      <HoverCardPrimitive.Portal>
-        <HoverCardPrimitive.Content
+      </HoverCardTrigger>
+      <HoverCardPortal>
+        <HoverCardContent
           side={side}
           align={align}
           sideOffset={sideOffset}
@@ -133,17 +121,17 @@ export function HoverCard({
             "data-[side=right]:slide-in-from-left-2",
             "data-[side=top]:slide-in-from-bottom-2",
             SIZE_CLASS[size],
-            LAYER_CLASS[layer],
+            zLayerClass("floating"),
             className
           )}
         >
           <div className="min-h-0 overflow-y-auto">{children}</div>
           {showArrow && (
-            <HoverCardPrimitive.Arrow className="fill-popover" />
+            <HoverCardArrow className="fill-popover" />
           )}
-        </HoverCardPrimitive.Content>
-      </HoverCardPrimitive.Portal>
-    </HoverCardPrimitive.Root>
+        </HoverCardContent>
+      </HoverCardPortal>
+    </HoverCardRoot>
   );
 }
 

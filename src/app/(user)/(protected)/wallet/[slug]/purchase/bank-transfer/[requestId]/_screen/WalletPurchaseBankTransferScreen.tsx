@@ -6,7 +6,7 @@
 import { UserPageTitle } from "@/app/(user)/_layout/PageTitle";
 import { UserPage } from "@/app/(user)/_layout/UserPage";
 import { Stack } from "@/components/Layout/Stack";
-import type { ScreenProps } from "@/lib/screens/types";
+import type { ScreenProps } from "@/lib/screens";
 import { BankTransferInstruction } from "@/features/core/purchaseRequest/components/BankTransferInstruction";
 
 import {
@@ -21,7 +21,7 @@ export async function WalletPurchaseBankTransferScreen(
 
   return (
     <UserPage containerType="narrowStack">
-      <Stack space={3}>
+      <Stack gap="sm">
         <UserPageTitle>銀行振込のご案内</UserPageTitle>
         <BankTransferInstruction
           requestId={data.requestId}

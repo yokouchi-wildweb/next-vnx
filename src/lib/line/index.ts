@@ -1,7 +1,7 @@
 // src/lib/line/index.ts
 
 // 設定
-export { getLineLoginConfig, getLineMessagingConfig, getLiffId } from "./config";
+export { getLineLoginConfig, getLineMessagingConfig, getLiffId } from "./env";
 
 // OAuth（LINE Login）
 export {
@@ -12,6 +12,21 @@ export {
   processCallback,
 } from "./oauth";
 
+// OAuth の state と nonce cookie（CSRF 対策。新しい LINE ログインの route も使う）
+export {
+  issueOAuthState,
+  verifyOAuthState,
+  LINE_OAUTH_STATE_MAX_AGE_SECONDS,
+} from "./oauthState";
+export type {
+  IssueOAuthStateInput,
+  IssueOAuthStateResult,
+  LineOAuthNonceCookie,
+  OAuthStateCookieReader,
+  VerifyOAuthStateInput,
+  VerifyOAuthStateResult,
+} from "./oauthState";
+
 // Messaging API
 export {
   textMessage,
@@ -19,7 +34,12 @@ export {
   replyMessage,
   multicast,
   broadcast,
+  type PushMessageOptions,
 } from "./messagingApi";
+
+// Messaging API の失敗の型と再試行の鍵
+export { LineApiError, isRetryableLineStatus, type LineApiErrorInit } from "./errors";
+export { lineRetryKey } from "./retryKey";
 
 // Webhook
 export {

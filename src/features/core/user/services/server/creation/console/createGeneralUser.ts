@@ -5,8 +5,8 @@ import { UserTable } from "@/features/core/user/entities/drizzle";
 import { UserCoreSchema } from "@/features/core/user/entities/schema";
 import { auditLogger } from "@/features/core/auditLog/services/server";
 import { DomainError } from "@/lib/errors";
-import { hasFirebaseErrorCode } from "@/lib/firebase/errors";
-import { getServerAuth } from "@/lib/firebase/server/app";
+import { hasFirebaseErrorCode } from "@/lib/firebase";
+import { getServerAuth } from "@/lib/firebase/server";
 import { db } from "@/lib/drizzle";
 import { findSoftDeletedUser } from "@/features/core/user/services/server/finders/findSoftDeletedUser";
 import {
@@ -17,7 +17,7 @@ import { assertRoleEnabled } from "@/features/core/user/utils/roleHelpers";
 import { recordStatusTransition } from "@/features/core/user/services/server/statusHistory";
 import { base } from "../../drizzleBase";
 import { restoreSoftDeletedUser } from "./restore";
-import { getPublicColumns } from "@/lib/crud/drizzle/hiddenColumns";
+import { getPublicColumns } from "@/lib/crud/server";
 
 export type CreateGeneralUserInput = {
   name: string;

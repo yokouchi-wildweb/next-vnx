@@ -6,6 +6,8 @@ import type { ReactNode } from "react";
 
 import { motion } from "framer-motion";
 
+import { Block } from "@/components/Layout/Block";
+
 import { SLIDE_TRANSITION, slideFromRightVariants } from "../animations";
 import { SpMenuItem } from "./SpMenuItem";
 import type { NavigationMenuItem } from "../types";
@@ -20,17 +22,17 @@ export type SpNavPanelProps = {
 
 export const SpNavPanel = ({ items, showIcons = true, onNavigate, footer }: SpNavPanelProps) => (
   <motion.nav
-    id="header-sp-nav-panel"
-    className="relative modal-layer ml-auto flex h-full w-3/4 max-w-sm flex-col border-l border-border bg-header text-header-foreground shadow-2xl"
+    data-slot="header-sp-nav-panel"
+    className="relative floating-layer ml-auto flex h-full w-3/4 max-w-sm flex-col border-l border-border bg-header text-header-foreground shadow-2xl"
     variants={slideFromRightVariants}
     initial="hidden"
     animate="visible"
     exit="hidden"
     transition={SLIDE_TRANSITION}
   >
-    <ul id="header-sp-nav-list" className="flex flex-1 flex-col gap-2 overflow-y-auto px-4 pb-6 pt-6 text-base font-medium">
+    <ul className="flex flex-1 flex-col gap-2 overflow-y-auto px-4 pb-6 pt-6 text-base font-medium">
       {items.map((item) => (
-        <li key={item.key} id={`header-sp-nav-item-${item.key}`}>
+        <li key={item.key}>
           <SpMenuItem item={item} showIcon={showIcons} onNavigate={onNavigate} />
         </li>
       ))}
@@ -38,9 +40,9 @@ export const SpNavPanel = ({ items, showIcons = true, onNavigate, footer }: SpNa
 
     {/* フッター領域（CTAボタンなど） */}
     {footer && (
-      <div id="header-sp-nav-footer" className="border-t border-border px-4 py-4">
+      <Block className="border-t border-border px-4 py-4">
         {footer}
-      </div>
+      </Block>
     )}
   </motion.nav>
 );

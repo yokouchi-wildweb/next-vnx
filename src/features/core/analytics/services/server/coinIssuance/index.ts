@@ -11,7 +11,7 @@
 //  - aggregator は kind による符号反転と Σ 計算、レスポンス整形のみを行う
 //
 // downstream 拡張:
-//  - sources/<名前>.<fork の名前>.ts に export const source を置き pnpm extensions:generate するだけで
+//  - sources/<名前>.ts に export const source を置き pnpm generate extensions するだけで
 //    レスポンスの sources にそのキーが自動で追加される
 
 import { coinIssuanceSources } from "@/features/core/analytics/extensions/coinIssuanceSources";
@@ -48,6 +48,7 @@ export async function getCoinIssuanceSummary(
   const userFilter: UserFilter = {
     ...(params.roles && { roles: params.roles }),
     ...(params.excludeDemo && { excludeDemo: params.excludeDemo }),
+    ...(params.includeExcluded && { includeExcluded: params.includeExcluded }),
   };
 
   // 全ソースを並列実行
@@ -71,6 +72,10 @@ export async function getCoinIssuanceSummary(
       current: result.current,
       previous: result.previous,
       changeRate: changeRate(result.current, result.previous),
+      // 内訳は表示だけ(合計には足さない)
+      ...(result.breakdown && {
+        breakdown: result.breakdown.map((row) => ({ ...row, changeRate: changeRate(row.current, row.previous) })),
+      }),
     };
 
     if (source.kind === "revenue") {
@@ -112,6 +117,7 @@ export async function getCoinIssuanceSummary(
 
 // 主要 export を 1 箇所に集約
 export type {
+  CoinIssuanceBreakdownRow,
   CoinIssuanceSource,
   CoinIssuanceSourceContext,
   CoinIssuanceSourceResult,

@@ -1,6 +1,6 @@
 // src/components/Overlays/Popover/index.ts
 
-// Primitives
+// Primitives(低レベル部品。本体は @/components/Primitives/Popover)
 export {
   PopoverRoot,
   PopoverTrigger,
@@ -13,10 +13,9 @@ export {
   PopoverDescription,
   PopoverBody,
   PopoverFooter,
-  type PopoverLayer,
   type PopoverSize,
   type PopoverContentProps,
-} from "./PopoverPrimitives";
+} from "@/components/Primitives/Popover";
 
 // High-level components
 export { Popover, type PopoverProps } from "./Popover";

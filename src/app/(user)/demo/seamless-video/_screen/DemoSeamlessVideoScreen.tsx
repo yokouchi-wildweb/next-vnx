@@ -1,8 +1,10 @@
 // src/app/(user)/demo/seamless-video/_screen/DemoSeamlessVideoScreen.tsx
 // /demo/seamless-video(デモ)の既定画面。
 
-import type { ScreenProps } from "@/lib/screens/types";
-import { Main, PageTitle, Para } from "@/components/TextBlocks";
+import type { ScreenProps } from "@/lib/screens";
+import { Main } from "@/components/Layout/Main";
+import { PageTitle } from "@/components/TextBlocks/PageTitle";
+import { Para } from "@/components/TextBlocks/Para";
 import { Section } from "@/components/Layout/Section";
 import { Stack } from "@/components/Layout/Stack";
 
@@ -18,9 +20,9 @@ export async function DemoSeamlessVideoScreen(props: ScreenProps) {
   await loadDemoSeamlessVideoScreen(props);
 
   return (
-    <Main padding="xl">
-      <Stack space={6}>
-        <Stack space={2}>
+    <Main padding={{ base: "lg", sm: "2xl" }}>
+      <Stack gap="lg">
+        <Stack gap="xs">
           <PageTitle>Seamless Video(fmp4 連結再生)</PageTitle>
           <Para tone="muted" size="sm">
             統一プロファイルへ変換済みの fragmented MP4 を複数アップロードし、順番を入れ替えて、MSE で

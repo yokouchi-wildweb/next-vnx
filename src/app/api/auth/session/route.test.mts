@@ -1,12 +1,16 @@
 // src/app/api/auth/session/route.test.mts
 // GET /api/auth/session の再発行が DB 照合 (強制失効・現在の role/status) を通ることの回帰テスト
 // （DB のユーザー取得と next/headers の Cookie だけをモックし、実際の JWT 署名・検証とルートファクトリーを動かす）
-// 実行: pnpm test:auth-session-refresh
+// 実行: pnpm test src/app/api/auth/session/route.test.mts
 
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 
-import { NextRequest } from "next/server";
+import nextServer, { NextRequest } from "next/server";
+
+// 入口の芯は最初に next/server の connection() を待つ。Next のリクエストの外(ここ)では throw するので、
+// next/server は本物のまま connection だけ空にする(入口を読み込む前に置く)
+mock.module("next/server", { namedExports: { ...nextServer, connection: async () => {} } });
 
 process.env.AUTH_JWT_SECRET = "test-secret-for-auth-session-refresh";
 
@@ -47,7 +51,7 @@ mock.module("@/features/core/rateLimit/services/server/wrappers/rateLimitHelper"
 });
 
 const { signUserToken, verifyUserToken, SESSION_DEFAULT_MAX_AGE_SECONDS } = await import("@/lib/jwt");
-const { APP_FEATURES } = await import("@/config/app/app-features.config");
+const { demoConfig } = await import("@/features/core/demo/config");
 const { AUTH_SESSION_COOKIE_NAME } = await import("@/features/core/auth/constants/session");
 const { GET } = await import("./route.ts");
 
@@ -147,9 +151,22 @@ test("再発行トークンとレスポンスは旧トークンのクレーム�
   assert.equal(new Date(body.session.expiresAt).getTime(), verified.expiresAt.getTime());
 });
 
-test("デモユーザーは短いセッション時間のまま再発行される", async () => {
+test("デモユーザーは短いセッション時間のまま再発行される(デモのログインの機能 demoLogin が開のとき。閉なら通常の長さ)", async () => {
+  const { overrideSwitches } = await import("@/featureGate/ruleList");
   dbUser = { ...baseUser(), isDemo: true };
-  const res = await call(await tokenFor({ isDemo: true }));
-  assert.equal(res.status, 200);
-  assert.equal(sessionCookieOf(res).maxAge, APP_FEATURES.auth.session.demoMaxAgeSeconds);
+  // 上流の既定は demoLogin 閉(付け足しの機能は閉じて出荷、D115): 開けた間だけ短い時間
+  const restore = overrideSwitches({ demoLogin: true });
+  try {
+    const res = await call(await tokenFor({ isDemo: true }));
+    assert.equal(res.status, 200);
+    assert.equal(sessionCookieOf(res).maxAge, demoConfig.session.maxAgeSeconds);
+  } finally {
+    restore();
+  }
+  const closed = overrideSwitches({ demoLogin: false });
+  try {
+    assert.equal(sessionCookieOf(await call(await tokenFor({ isDemo: true }))).maxAge, SESSION_DEFAULT_MAX_AGE_SECONDS);
+  } finally {
+    closed();
+  }
 });

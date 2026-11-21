@@ -4,18 +4,18 @@
 
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/lib/unsavedGuard";
 import { useToast } from "@/lib/toast";
-import { AppForm } from "@/components/Form/AppForm";
-import { Button } from "@/components/Form/Button/Button";
-import { ControlledField } from "@/components/Form";
-import { TextInput } from "@/components/Form/Input/Controlled";
-import { CheckGroupInput } from "@/components/Form/Input/Controlled/CheckGroupInput";
+import { AppForm } from "@/lib/formSuite";
+import { Button } from "@/components/Button/Button";
+import { Flex } from "@/components/Layout/Flex";
+import { ControlledField } from "@/lib/formSuite";
+import { ControlledTextInput } from "@/lib/formSuite";
+import { ControlledCheckGroupInput } from "@/lib/formSuite";
 import { err } from "@/lib/errors";
 import { useUpdateUser } from "@/features/user/hooks/useUpdateUser";
 import { useUserTagList } from "@/features/core/userTag/hooks/useUserTagList";
 import { TAG_COLOR_STYLES } from "@/features/core/userTag/constants/colors";
-import { APP_FEATURES } from "@/config/app/app-features.config";
 import type { User } from "@/features/user/entities";
 import {
   RoleProfileFields,
@@ -45,8 +45,8 @@ export default function GeneralUserEditForm({
   const router = useRouter();
   const { showToast } = useToast();
   const { trigger, isMutating } = useUpdateUser();
-  const enableUserTag = APP_FEATURES.user.enableUserTag;
-  const { data: userTags = [] } = useUserTagList({ isPaused: () => !enableUserTag });
+  // ユーザータグは常時開の基盤(門番の規則を持たない、設定 D64・D115)
+  const { data: userTags = [] } = useUserTagList();
   const tagOptions = userTags.map((tag) => ({ value: tag.id, label: tag.name, color: tag.color ?? undefined }));
 
   const submit = async (values: FormValues) => {
@@ -78,15 +78,15 @@ export default function GeneralUserEditForm({
       methods={methods}
       onSubmit={submit}
       pending={isMutating}
-      fieldSpace={6}
+      fieldSpace="lg"
     >
-      {enableUserTag && tagOptions.length > 0 && (
+      {tagOptions.length > 0 && (
         <ControlledField
           control={control}
           name="user_tag_ids"
           label="ユーザータグ"
           renderInput={(field) => (
-            <CheckGroupInput field={field} options={tagOptions} displayType="bookmark" colorMap={TAG_COLOR_STYLES} />
+            <ControlledCheckGroupInput field={field} options={tagOptions} displayType="bookmark" colorMap={TAG_COLOR_STYLES} />
           )}
         />
       )}
@@ -94,17 +94,17 @@ export default function GeneralUserEditForm({
         control={control}
         name="name"
         label="表示名"
-        renderInput={(field) => <TextInput field={field} />}
+        renderInput={(field) => <ControlledTextInput field={field} />}
       />
       <RoleProfileFields methods={methods} role={user.role} profiles={getProfilesByCategory("user")} />
-      <div className="flex justify-center gap-3">
+      <Flex justify="center" className="gap-3">
         <Button type="submit" disabled={loading} variant="default">
           {loading ? "更新中..." : "更新"}
         </Button>
         <Button type="button" variant="outline" onClick={() => router.push(redirectPath)}>
           キャンセル
         </Button>
-      </div>
+      </Flex>
     </AppForm>
   );
 }

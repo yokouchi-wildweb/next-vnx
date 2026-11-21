@@ -8,10 +8,11 @@
 
 import { useMemo } from "react";
 
-import { SolidTabs, type PageTabItem } from "@/components/Navigation";
+import { SolidTabs, type PageTabItem } from "@/components/Navigation/PageTab";
 import type { BankTransferReviewStatus } from "@/features/core/bankTransferReview";
 
-import { STATUS_SLUG_BY_VALUE } from "./statusSlug";
+import { STATUS_SLUG_BY_VALUE } from "@/features/core/bankTransferReview/constants/statusSlug";
+import { useAdminBankTransferReviewStatusCounts } from "@/features/core/bankTransferReview/hooks/useAdminBankTransferReviewStatusCounts";
 
 const BASE_PATH = "/admin/bank-transfer-reviews";
 
@@ -50,4 +51,10 @@ export function StatusTabs({ counts }: Props) {
   );
 
   return <SolidTabs tabs={tabs} ariaLabel="銀行振込レビュー ステータス切替" size="sm" />;
+}
+
+/** ヘッダーの行の中央に置く status タブ(件数は公開 hook useAdminBankTransferReviewStatusCounts)。Screen が `<AdminPage center={<BankTransferStatusTabs />}>` で置く */
+export function BankTransferStatusTabs() {
+  const { data } = useAdminBankTransferReviewStatusCounts();
+  return <StatusTabs counts={data?.counts} />;
 }

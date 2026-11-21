@@ -10,14 +10,15 @@
 
 import type { Control, FieldValues, Path } from "react-hook-form";
 
-import { ControlledField } from "@/components/Form";
-import { Button } from "@/components/Form/Button/Button";
-import { TextInput } from "@/components/Form/Input/Controlled";
-import { Flex, Stack } from "@/components/Layout";
-import { Spinner } from "@/components/Overlays/Loading/Spinner";
-import { Span } from "@/components/TextBlocks";
+import { ControlledField } from "@/lib/formSuite";
+import { Button } from "@/components/Button/Button";
+import { ControlledTextInput } from "@/lib/formSuite";
+import { Flex } from "@/components/Layout/Flex";
+import { Stack } from "@/components/Layout/Stack";
+import { Span } from "@/components/TextBlocks/Span";
 import type { InviteCodeApplyState } from "@/features/core/auth/hooks/useInviteCodeValidation";
 import { INVITE_CODE_APPLIED_MESSAGE } from "@/features/core/referral/constants/inviteCodeValidation";
+import { useGate } from "@/featureGate/client";
 
 type InviteCodeFieldProps<TFieldValues extends FieldValues> = {
   control: Control<TFieldValues>;
@@ -31,11 +32,14 @@ export function InviteCodeField<TFieldValues extends FieldValues>({
   name = "inviteCode" as Path<TFieldValues>,
 }: InviteCodeFieldProps<TFieldValues>) {
   const { appliedCode, isLoading, errorMessage, apply, clear, onDraftChange } = state;
+  // 紹介の機能が閉じていれば描かない(呼び手の登録画面も useGate で確かめる。欄の中でも確かめる、L1.9)
+  const referralOpen = useGate().enabled("referral");
+  if (!referralOpen) return null;
 
   // 適用済み状態
   if (appliedCode) {
     return (
-      <Stack space={2}>
+      <Stack gap="xs">
         <Flex justify="between" align="center">
           <Span size="sm" weight="medium">招待コード</Span>
           <Button type="button" variant="ghost" size="xxs" onClick={clear}>
@@ -62,8 +66,8 @@ export function InviteCodeField<TFieldValues extends FieldValues>({
       label="招待コード"
       description={errorMessage ? { text: errorMessage, tone: "destructive", size: "sm" } : undefined}
       renderInput={(field) => (
-        <Flex gap="sm">
-          <TextInput
+        <Flex gap="md">
+          <ControlledTextInput
             field={field}
             placeholder="お持ちの場合は入力してください"
             autoComplete="off"
@@ -86,9 +90,11 @@ export function InviteCodeField<TFieldValues extends FieldValues>({
             variant="outline"
             size="md"
             onClick={() => void apply(field.value ?? "")}
-            disabled={isLoading || !(field.value ?? "").trim()}
+            disabled={!(field.value ?? "").trim()}
+            loading={isLoading}
+            loadingLabel={null}
           >
-            {isLoading ? <Spinner className="h-4 w-4" /> : "適用"}
+            適用
           </Button>
         </Flex>
       )}

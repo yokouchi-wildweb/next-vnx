@@ -20,11 +20,11 @@ import { useState } from "react";
 
 import { Dialog } from "@/components/Overlays/Dialog";
 import { Flex } from "@/components/Layout/Flex";
-import { Button } from "@/components/Form/Button/Button";
-import { Para } from "@/components/TextBlocks";
+import { Button } from "@/components/Button/Button";
+import { Para } from "@/components/TextBlocks/Para";
 import { Stack } from "@/components/Layout/Stack";
 import { useToast } from "@/lib/toast";
-import { err } from "@/lib/errors/httpError";
+import { err } from "@/lib/errors";
 import { sanitizeRedirectPath } from "@/lib/url";
 
 import { useCancelPurchase } from "@/features/core/purchaseRequest/hooks/useCancelPurchase";
@@ -65,9 +65,8 @@ export function CancelTransferButton({ requestId }: Props) {
       <Flex justify="center">
         <Button
           type="button"
-          variant="outline"
+          variant="destructiveOutline"
           size="sm"
-          className="border-destructive/40 text-destructive-text hover:bg-destructive/5"
           onClick={() => setOpen(true)}
         >
           振込による購入をキャンセル
@@ -83,7 +82,7 @@ export function CancelTransferButton({ requestId }: Props) {
         confirmVariant="destructive"
         onConfirm={handleConfirm}
       >
-        <Stack space={2}>
+        <Stack gap="xs">
           <Para size="sm">
             進行中の振込手続きが無効になり、決済方法を選び直す画面に戻ります。
           </Para>

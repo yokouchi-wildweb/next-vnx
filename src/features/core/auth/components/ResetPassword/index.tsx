@@ -3,14 +3,18 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import Link from "next/link";
-import { CheckCircle, AlertCircle, Loader2 } from "lucide-react";
+import { Link } from "@/components/Navigation/Link";
+import { CheckCircle, AlertCircle } from "lucide-react";
+import { InlineLoader } from "@/components/Overlays/Loading";
 
-import { Button } from "@/components/Form/Button/Button";
-import { Label } from "@/components/Form/Label";
-import { PasswordInput } from "@/components/Form/Input/Manual";
+import { Button } from "@/components/Button/Button";
+import { Label } from "@/components/Input/Label";
+import { PasswordInput } from "@/components/Input/PasswordInput";
+import { Flex } from "@/components/Layout/Flex";
+import { Section } from "@/components/Layout/Section";
 import { Stack } from "@/components/Layout/Stack";
 import { Para } from "@/components/TextBlocks/Para";
+import { SecTitle } from "@/components/TextBlocks/SecTitle";
 
 import { useResetPassword } from "@/features/core/auth/hooks/useResetPassword";
 
@@ -47,29 +51,24 @@ export function ResetPassword({ oobCode }: ResetPasswordProps) {
   // 検証中
   if (phase === "initial" || phase === "validating") {
     return (
-      <section id="reset-password" className="w-full">
-        <Stack space={6} className="text-center">
-          <div className="flex justify-center">
-            <Loader2 className="h-8 w-8 animate-spin text-primary" />
-          </div>
-          <Para align="center">リンクを確認しています...</Para>
-        </Stack>
-      </section>
+      <Section id="reset-password" className="w-full">
+        <InlineLoader size="lg" message="リンクを確認しています..." />
+      </Section>
     );
   }
 
   // エラー（無効なリンク）
   if (phase === "error" && !email) {
     return (
-      <section id="reset-password" className="w-full">
-        <Stack space={6} className="text-center">
-          <div className="flex justify-center">
-            <div className="flex h-16 w-16 items-center justify-center rounded-full bg-destructive/10">
+      <Section id="reset-password" className="w-full">
+        <Stack gap="lg" className="text-center">
+          <Flex justify="center">
+            <Flex align="center" justify="center" className="h-16 w-16 rounded-full bg-destructive/10">
               <AlertCircle className="h-8 w-8 text-destructive-text" />
-            </div>
-          </div>
-          <Stack space={2}>
-            <h2 className="text-xl font-semibold">リンクが無効です</h2>
+            </Flex>
+          </Flex>
+          <Stack gap="xs">
+            <SecTitle size="xl" weight="semiBold" align="inherit">リンクが無効です</SecTitle>
             <Para align="center" size="sm" className="text-muted-foreground">
               {error || "このリンクは無効か、有効期限が切れています。"}
             </Para>
@@ -80,22 +79,22 @@ export function ResetPassword({ oobCode }: ResetPasswordProps) {
             </Link>
           </Button>
         </Stack>
-      </section>
+      </Section>
     );
   }
 
   // 完了
   if (phase === "completed") {
     return (
-      <section id="reset-password" className="w-full">
-        <Stack space={6} className="text-center">
-          <div className="flex justify-center">
-            <div className="flex h-16 w-16 items-center justify-center rounded-full bg-success/15">
+      <Section id="reset-password" className="w-full">
+        <Stack gap="lg" className="text-center">
+          <Flex justify="center">
+            <Flex align="center" justify="center" className="h-16 w-16 rounded-full bg-success/15">
               <CheckCircle className="h-8 w-8 text-success-text" />
-            </div>
-          </div>
-          <Stack space={2}>
-            <h2 className="text-xl font-semibold">パスワードを変更しました</h2>
+            </Flex>
+          </Flex>
+          <Stack gap="xs">
+            <SecTitle size="xl" weight="semiBold" align="inherit">パスワードを変更しました</SecTitle>
             <Para align="center" size="sm" className="text-muted-foreground">
               新しいパスワードでログインできるようになりました。
             </Para>
@@ -106,16 +105,16 @@ export function ResetPassword({ oobCode }: ResetPasswordProps) {
             </Link>
           </Button>
         </Stack>
-      </section>
+      </Section>
     );
   }
 
   // パスワード入力フォーム
   return (
-    <section id="reset-password" className="w-full">
-      <Stack space={6}>
-        <Stack space={2}>
-          <h2 className="text-xl font-semibold">新しいパスワードを設定</h2>
+    <Section id="reset-password" className="w-full">
+      <Stack gap="lg">
+        <Stack gap="xs">
+          <SecTitle size="xl" weight="semiBold" align="inherit">新しいパスワードを設定</SecTitle>
           {email && (
             <Para size="sm" className="text-muted-foreground">
               {email} のパスワードを再設定します。
@@ -124,7 +123,7 @@ export function ResetPassword({ oobCode }: ResetPasswordProps) {
         </Stack>
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-6">
-          <Stack space={2}>
+          <Stack gap="xs">
             <Label htmlFor="new-password" className="block text-foreground">
               新しいパスワード
             </Label>
@@ -139,7 +138,7 @@ export function ResetPassword({ oobCode }: ResetPasswordProps) {
             />
           </Stack>
 
-          <Stack space={2}>
+          <Stack gap="xs">
             <Label htmlFor="confirm-password" className="block text-foreground">
               パスワード（確認）
             </Label>
@@ -173,6 +172,6 @@ export function ResetPassword({ oobCode }: ResetPasswordProps) {
           </Button>
         </form>
       </Stack>
-    </section>
+    </Section>
   );
 }

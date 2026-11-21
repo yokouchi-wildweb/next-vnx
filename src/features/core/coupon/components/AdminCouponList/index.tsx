@@ -1,8 +1,8 @@
 // src/features/coupon/components/AdminCouponList/index.tsx
 
 // セクションタブ（official / affiliate / invite ...）はここでは描画しない。
-// 配置はページの関心事なので Screen が CouponSectionTabs を置く
-// （src/app/admin/(protected)/coupons/_screen/CouponSectionTabs.tsx）。
+// 配置はページの関心事なので Screen が AdminCouponSectionTabs を置く
+// （@/features/core/coupon/components/AdminCouponSectionTabs）。
 
 import type { Coupon } from "@/features/core/coupon/entities";
 import Header from "./Header";
@@ -12,6 +12,7 @@ import { Stack } from "@/components/Layout/Stack";
 
 export { default as AdminCouponListHeader } from "./Header";
 export { default as AdminCouponListTable } from "./Table";
+export { createAdminCouponListColumns } from "./columns";
 
 export type AdminCouponListProps = {
   coupons: Coupon[];
@@ -28,7 +29,7 @@ export default function AdminCouponList({
 }: AdminCouponListProps) {
   return (
     <Section>
-      <Stack space={6}>
+      <Stack gap="lg">
         <Header page={page} perPage={perPage} total={total} />
         <Table coupons={coupons} />
       </Stack>

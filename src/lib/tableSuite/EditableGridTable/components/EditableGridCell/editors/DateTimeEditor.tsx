@@ -2,12 +2,8 @@
 
 import React from "react";
 import dayjs from "dayjs";
-import { Input } from "@/components/Form/Input/Manual";
-import {
-  parseFlexibleDate,
-  parseFlexibleDatetime,
-  parseFlexibleTime,
-} from "@/lib/date/parseFlexible";
+import { Input } from "@/components/Input/Input";
+import { parseFlexibleDate, parseFlexibleDatetime, parseFlexibleTime } from "@/lib/date";
 import type { BaseEditorProps } from "../types";
 
 // グリッドセル内では Popover/Calendar を開くと

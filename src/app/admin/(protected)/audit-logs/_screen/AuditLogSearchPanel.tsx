@@ -8,65 +8,25 @@ import { useMemo, useState } from "react";
 import { Stack } from "@/components/Layout/Stack";
 import { Flex } from "@/components/Layout/Flex";
 import { Para } from "@/components/TextBlocks/Para";
+import { Span } from "@/components/TextBlocks/Span";
+import { Label } from "@/components/Input/Label";
 import { InfiniteScrollList } from "@/components/Widgets/InfiniteScrollList";
-import { Button } from "@/components/Form/Button";
-import { Manual } from "@/components/Form/Input";
+import { Button } from "@/components/Button/Button";
+import { Input } from "@/components/Input/Input";
 import { DataTable, type DataTableColumn } from "@/lib/tableSuite";
-import DetailModal from "@/components/Overlays/DetailModal/DetailModal";
-import type { DetailModalRow } from "@/components/Overlays/DetailModal/types";
+import DetailModal, { type DetailModalRow } from "@/components/Overlays/DetailModal";
 import {
   formatActionLabel,
   formatActorTypeLabel,
   formatAuditDate,
   type AuditLog,
 } from "@/features/core/auditLog";
-import type { WhereExpr } from "@/lib/crud";
 import { useAuditLogSearch } from "@/features/core/auditLog/hooks/useAuditLogSearch";
+import { useAuditLogSearchFilters } from "@/features/core/auditLog/hooks/useAuditLogSearchFilters";
 
 import { DiffView } from "@/features/core/auditLog/components/common/AuditTimeline";
 
-type Filters = {
-  targetType: string;
-  targetId: string;
-  actorId: string;
-  actionPrefix: string;
-  batchId: string;
-};
-
-const EMPTY_FILTERS: Filters = {
-  targetType: "",
-  targetId: "",
-  actorId: "",
-  actionPrefix: "",
-  batchId: "",
-};
-
 const PAGE_SIZE = 100;
-
-function buildWhere(filters: Filters): WhereExpr | undefined {
-  const conds: WhereExpr[] = [];
-  if (filters.targetType.trim()) {
-    conds.push({ field: "targetType", op: "eq", value: filters.targetType.trim() });
-  }
-  if (filters.targetId.trim()) {
-    conds.push({ field: "targetId", op: "eq", value: filters.targetId.trim() });
-  }
-  if (filters.actorId.trim()) {
-    conds.push({ field: "actorId", op: "eq", value: filters.actorId.trim() });
-  }
-  if (filters.actionPrefix.trim()) {
-    // "user.email" → "user.email%" 前方一致
-    conds.push({ field: "action", op: "startsWith", value: filters.actionPrefix.trim() });
-  }
-  if (filters.batchId.trim()) {
-    // recordMany / recordManyDiff で発番された共通 UUID。dead-letter 復旧時の
-    // トレースや、同バッチに含まれる全行の一括取得に使う
-    conds.push({ field: "batchId", op: "eq", value: filters.batchId.trim() });
-  }
-  if (conds.length === 0) return undefined;
-  if (conds.length === 1) return conds[0];
-  return { and: conds };
-}
 
 /**
  * 監査ログの横断検索 UI。
@@ -75,11 +35,9 @@ function buildWhere(filters: Filters): WhereExpr | undefined {
  * 未指定の場合は createdAt DESC 順で全件返る（無限スクロール）。
  */
 export function AuditLogSearchPanel() {
-  const [draft, setDraft] = useState<Filters>(EMPTY_FILTERS);
-  const [applied, setApplied] = useState<Filters>(EMPTY_FILTERS);
+  // 絞り込みの下書き・適用・where の組み立ては公開 hook
+  const { draft, setDraftField, apply, reset, where } = useAuditLogSearchFilters();
   const [detailLog, setDetailLog] = useState<AuditLog | null>(null);
-
-  const where = useMemo(() => buildWhere(applied), [applied]);
 
   // ページ全体がスクロールするレイアウト (DataTable maxHeight="none") のため
   // IntersectionObserver の root はビューポートに任せる。
@@ -90,7 +48,7 @@ export function AuditLogSearchPanel() {
     [],
   );
 
-  const { items: logs, total, isInitialLoading, isFetchingMore, error, hasMore, sentinelRef } =
+  const { items: logs, total, isInitialLoading, isFetchingMore, error, hasMore, sentinelRef, retry } =
     useAuditLogSearch({ where, limit: PAGE_SIZE, observerOptions });
 
   const columns: DataTableColumn<AuditLog>[] = [
@@ -137,49 +95,43 @@ export function AuditLogSearchPanel() {
     return rows;
   }, [detailLog]);
 
-  const apply = () => setApplied(draft);
-  const reset = () => {
-    setDraft(EMPTY_FILTERS);
-    setApplied(EMPTY_FILTERS);
-  };
-
   return (
     <>
-      <Stack space={4}>
-        <Stack space={3} className="rounded-lg border border-border bg-card p-4">
-          <Flex gap="md" wrap="wrap">
+      <Stack gap="md">
+        <Stack gap="sm" className="rounded-lg border border-border bg-card p-4">
+          <Flex gap="lg" wrap="wrap">
             <FilterField
               label="対象ドメイン (target_type)"
               value={draft.targetType}
-              onChange={(v) => setDraft({ ...draft, targetType: v })}
+              onChange={(v) => setDraftField("targetType", v)}
               placeholder="例: user"
             />
             <FilterField
               label="対象ID (target_id)"
               value={draft.targetId}
-              onChange={(v) => setDraft({ ...draft, targetId: v })}
+              onChange={(v) => setDraftField("targetId", v)}
               placeholder="UUID 等"
             />
             <FilterField
               label="実行者ID (actor_id)"
               value={draft.actorId}
-              onChange={(v) => setDraft({ ...draft, actorId: v })}
+              onChange={(v) => setDraftField("actorId", v)}
               placeholder="UUID 等"
             />
             <FilterField
               label="action 前方一致"
               value={draft.actionPrefix}
-              onChange={(v) => setDraft({ ...draft, actionPrefix: v })}
+              onChange={(v) => setDraftField("actionPrefix", v)}
               placeholder="例: user.email"
             />
             <FilterField
               label="バッチID (batch_id)"
               value={draft.batchId}
-              onChange={(v) => setDraft({ ...draft, batchId: v })}
+              onChange={(v) => setDraftField("batchId", v)}
               placeholder="UUID (recordMany 由来)"
             />
           </Flex>
-          <Flex gap="sm">
+          <Flex gap="md">
             <Button onClick={apply} variant="primary">適用</Button>
             <Button onClick={reset} variant="ghost">リセット</Button>
           </Flex>
@@ -194,21 +146,30 @@ export function AuditLogSearchPanel() {
           hasMore={hasMore}
           error={error}
           sentinelRef={sentinelRef}
+          onRetry={retry}
           completedText="すべて読み込み済み"
           initialLoadingNode={
-            <div className="flex min-h-[160px] items-center justify-center">
+            <Flex align="center" justify="center" className="min-h-[160px]">
               <Para tone="muted">読込中...</Para>
-            </div>
+            </Flex>
           }
           errorNode={
-            <div className="flex min-h-[160px] items-center justify-center rounded-lg border border-destructive/40 bg-destructive/5">
+            <Flex
+              align="center"
+              justify="center"
+              className="min-h-[160px] rounded-lg border border-destructive/40 bg-destructive/5"
+            >
               <Para tone="destructive">履歴の取得に失敗しました</Para>
-            </div>
+            </Flex>
           }
           emptyNode={
-            <div className="flex min-h-[160px] items-center justify-center rounded-lg border border-dashed border-border py-6">
+            <Flex
+              align="center"
+              justify="center"
+              className="min-h-[160px] rounded-lg border border-dashed border-border py-6"
+            >
               <Para tone="muted">該当する監査ログはありません</Para>
-            </div>
+            </Flex>
           }
         >
           {(items) => (
@@ -242,15 +203,23 @@ type FilterFieldProps = {
   placeholder?: string;
 };
 
+/**
+ * 欄を包む Label の class。Label の既定(横並びの中央寄せ・text-sm・leading-none・font-medium)を、
+ * 生の label のときと同じ見た目(縦並び・幅いっぱい・入力欄の文字の太さは親のまま)に戻す
+ */
+const FIELD_LABEL_CLASS_NAME = "flex-col items-stretch gap-1 min-w-[180px] font-normal";
+
 function FilterField({ label, value, onChange, placeholder }: FilterFieldProps) {
   return (
-    <label className="flex flex-col gap-1 min-w-[180px]">
-      <span className="text-xs text-muted-foreground">{label}</span>
-      <Manual.Input
+    <Label className={FIELD_LABEL_CLASS_NAME}>
+      <Span size="xs" weight="inherit" tone="muted">
+        {label}
+      </Span>
+      <Input
         value={value}
         onChange={(e: React.ChangeEvent<HTMLInputElement>) => onChange(e.target.value)}
         placeholder={placeholder}
       />
-    </label>
+    </Label>
   );
 }

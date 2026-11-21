@@ -17,14 +17,20 @@ import {
   type SortState,
   sortItems,
 } from "@/lib/tableSuite";
-import { Button } from "@/components/Form/Button/Button";
-import { RadioGroupInput } from "@/components/Form/Input/Manual/RadioGroupInput";
+import { Button } from "@/components/Button/Button";
+import { RadioGroupInput } from "@/components/Input/RadioGroupInput";
 import { Block } from "@/components/Layout/Block";
 import { Flex } from "@/components/Layout/Flex";
 import { Section } from "@/components/Layout/Section";
 import { Stack } from "@/components/Layout/Stack";
-import { Main, PageTitle, Para, SecTitle, Span } from "@/components/TextBlocks";
-import { InfoPopover } from "@/components/Overlays/Popover/InfoPopover";
+import { Main } from "@/components/Layout/Main";
+import { PageTitle } from "@/components/TextBlocks/PageTitle";
+import { Para } from "@/components/TextBlocks/Para";
+import { SecTitle } from "@/components/TextBlocks/SecTitle";
+import { Span } from "@/components/TextBlocks/Span";
+import { InfoPopover } from "@/components/Overlays/Popover";
+import { useConfirm } from "@/components/Overlays/Confirm";
+import { useToast } from "@/lib/toast";
 import { cn } from "@/lib/cn";
 import type { Sample } from "@/features/sample/entities";
 import { useSampleList } from "@/features/sample/hooks/useSampleList";
@@ -161,6 +167,9 @@ export function DemoTablesDemo() {
   const [reorderEditRows, setReorderEditRows] = useState<ReorderEditableRecord[]>(REORDER_DEMO_EDITABLE_ROWS);
   const [reorderLog, setReorderLog] = useState("行をドラッグすると ReorderResult がここに表示されます");
   const { data: sampleList = [], isLoading: isSampleLoading } = useSampleList();
+  // 切り替えの確認(関数の中で答えを待つ)と、セルの押下のお知らせ
+  const { confirm, confirmDialog } = useConfirm();
+  const { showToast } = useToast();
 
   const normalizedSampleList = useMemo(
     () =>
@@ -274,7 +283,11 @@ export function DemoTablesDemo() {
           if (nextValue) {
             return true;
           }
-          return window.confirm(`${row.name} をオフにしますか？`);
+          return confirm({
+            title: `${row.name} をオフにしますか？`,
+            confirmLabel: "オフにする",
+            confirmVariant: "destructive",
+          });
         },
       },
       {
@@ -314,7 +327,7 @@ export function DemoTablesDemo() {
         ),
       },
     ],
-    [],
+    [confirm],
   );
 
   const dataTableColumns = useMemo<DataTableColumn<DataTableRecord>[]>(
@@ -350,7 +363,7 @@ export function DemoTablesDemo() {
               side="bottom"
               align="center"
             >
-              <Stack space={2}>
+              <Stack gap="xs">
                 <Para size="sm">
                   <Span weight="medium">担当者:</Span> {record.owner}
                 </Para>
@@ -393,7 +406,7 @@ export function DemoTablesDemo() {
         // シンプルな cellAction のデモ: カスタムインジケーター（アイコン + テキスト）
         cellAction: {
           onClick: (record) => {
-            window.alert(`${record.project} の進捗率: ${record.progress}%`);
+            showToast(`${record.project} の進捗率: ${record.progress}%`, "info");
           },
           indicator: (
             <Flex align="center" gap="xs" className="text-muted-foreground">
@@ -403,7 +416,7 @@ export function DemoTablesDemo() {
         },
       },
     ],
-    [],
+    [showToast],
   );
 
   const sortedDataTableRows = useMemo(() => sortItems(DATA_TABLE_DEMO_ROWS, dataTableSort), [dataTableSort]);
@@ -678,7 +691,7 @@ export function DemoTablesDemo() {
   return (
     <Main containerType="wideShowcase" className="flex flex-col gap-10 py-12">
       <Section>
-        <Stack space={8}>
+        <Stack gap="xl">
           <PageTitle size="xxl" className="font-semibold">
             RecordSelectionTable デモ
           </PageTitle>
@@ -689,7 +702,7 @@ export function DemoTablesDemo() {
       </Section>
 
       <Section>
-        <Flex direction="columnToRowSm" gap="xl" align="start">
+        <Flex direction="columnToRowSm" gap="3xl" align="start">
           <Block className="w-full flex-1 flex flex-col gap-6 rounded-2xl border bg-card p-6 shadow-sm">
             <Block className="flex flex-col gap-2">
               <SecTitle size="lg" className="font-semibold">
@@ -704,8 +717,8 @@ export function DemoTablesDemo() {
               <Span size="sm" tone="muted" className="font-semibold">
                 選択方法
               </Span>
-              <Flex direction="column" gap="sm">
-                <Flex gap="sm" wrap="wrap">
+              <Flex direction="column" gap="md">
+                <Flex gap="md" wrap="wrap">
                   <RadioGroupInput
                     className="flex-1 gap-3 [&>button]:flex-1 [&>button]:justify-center [&>button]:text-center [&>button]:font-medium [&>button]:py-3"
                     value={selectionBehavior}
@@ -790,7 +803,7 @@ export function DemoTablesDemo() {
       </Section>
 
       <Section>
-        <Flex direction="columnToRowSm" gap="xl" align="start">
+        <Flex direction="columnToRowSm" gap="3xl" align="start">
           <Block className="w-full flex-1 flex flex-col gap-4 rounded-2xl border bg-card p-6 shadow-sm">
             <Block className="flex flex-col gap-2">
               <SecTitle size="lg" className="font-semibold">
@@ -870,7 +883,7 @@ export function DemoTablesDemo() {
         </Block>
       </Section>
       <Section>
-        <Stack space={8}>
+        <Stack gap="xl">
           <Block className="flex flex-col gap-2">
             <SecTitle size="xl" className="font-semibold">
               カラムソートデモ
@@ -948,7 +961,7 @@ export function DemoTablesDemo() {
       </Section>
 
       <Section>
-        <Stack space={8}>
+        <Stack gap="xl">
           <Block className="flex flex-col gap-2">
             <SecTitle size="xl" className="font-semibold">
               行並び替えデモ（reorderable）
@@ -1037,6 +1050,7 @@ export function DemoTablesDemo() {
           </Block>
         </Stack>
       </Section>
+      {confirmDialog}
     </Main>
   );
 }

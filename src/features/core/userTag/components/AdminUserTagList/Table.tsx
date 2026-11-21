@@ -4,10 +4,12 @@
 
 import type { UserTag } from "@/features/core/userTag/entities";
 import { DataTable, TableCellAction, type DataTableColumn } from "@/lib/tableSuite";
-import { EditButton, DeleteButton } from "@/lib/crud/components";
+import { EditButton, DeleteButton } from "@/lib/crud";
 import presenters from "@/features/core/userTag/presenters";
 import { buildDomainColumns } from "@/lib/crud";
-import { UI_BEHAVIOR_CONFIG } from "@/config/ui/ui-behavior-config";
+import { formatDateJa } from "@/utils/date";
+import { truncateJapanese } from "@/utils/string";
+import { adminConfig } from "@/features/admin/config";
 import { domainDisplay as userTagDisplay } from "@/features/core/userTag/entities/display";
 
 export type AdminUserTagListTableProps = {
@@ -18,11 +20,13 @@ export type AdminUserTagListTableProps = {
   userTags?: UserTag[];
 };
 
-const [{ adminDataTable }] = UI_BEHAVIOR_CONFIG;
-const adminDataTableFallback = adminDataTable?.emptyFieldFallback ?? "(未設定)";
+const { dataTable } = adminConfig;
+const adminDataTableFallback = dataTable.emptyFieldFallback ?? "(未設定)";
 
 const columns: DataTableColumn<UserTag>[] = buildDomainColumns<UserTag>({
   config: userTagDisplay,
+  formatDate: formatDateJa,
+  truncate: truncateJapanese,
   presenters,
   actionColumn: {
     header: "操作",

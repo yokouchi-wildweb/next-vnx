@@ -17,7 +17,8 @@
 import { useState } from "react";
 
 import { Stack } from "@/components/Layout/Stack";
-import type { BankTransferConfig } from "@/config/app/payment.config";
+import type { BankTransferConfig } from "@/features/purchaseRequest/config";
+import type { JudgmentResult } from "@/features/core/purchaseRequest/types/bankTransferJudgment";
 
 import { AccountInfoCard } from "@/features/core/purchaseRequest/components/BankTransferInstruction/AccountInfoCard";
 import { AmountDisplay } from "@/features/core/purchaseRequest/components/BankTransferInstruction/AmountDisplay";
@@ -26,7 +27,6 @@ import { ConfirmTransferCTA } from "@/features/core/purchaseRequest/components/B
 import {
   ImageJudgmentSection,
   isJudgmentPassed,
-  type JudgmentResult,
 } from "@/features/core/purchaseRequest/components/BankTransferInstruction/ImageJudgmentSection";
 import { PrepareProofImage } from "@/features/core/purchaseRequest/components/BankTransferInstruction/PrepareProofImage";
 import { SaveBookmarkButton } from "@/features/core/purchaseRequest/components/BankTransferInstruction/SaveBookmarkButton";
@@ -69,12 +69,12 @@ export type BankTransferInstructionProps = {
   expiresAt: Date | null;
   /**
    * AI 画像判定ステップの有効化フラグ。
-   * SSR ページから paymentConfig.bankTransfer.aiImageJudgmentEnabled が渡る。
+   * SSR ページから purchaseRequestConfig.payment.bankTransfer.aiImageJudgmentEnabled が渡る。
    */
   aiImageJudgmentEnabled: boolean;
   /**
    * AI 判定のストリクトモードフラグ（説明文の切替用）。
-   * SSR ページから paymentConfig.bankTransfer.aiImageJudgmentStrictMode が渡る。
+   * SSR ページから purchaseRequestConfig.payment.bankTransfer.aiImageJudgmentStrictMode が渡る。
    * 実際の厳格判定はサーバー側（judge-image API）で行われる。
    */
   aiImageJudgmentStrictMode: boolean;
@@ -146,7 +146,7 @@ export function BankTransferInstruction({
   })();
 
   return (
-    <Stack space={5}>
+    <Stack className="gap-5">
       {/* ストリクトモード時の入場時注意喚起（3点確認できないと即時付与されない旨） */}
       {aiImageJudgmentEnabled && aiImageJudgmentStrictMode && (
         <StrictModeNoticeDialog currencyLabel={currencyLabel} />

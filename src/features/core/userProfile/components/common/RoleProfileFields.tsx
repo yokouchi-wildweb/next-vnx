@@ -5,10 +5,9 @@
 import { useMemo } from "react";
 import type { FieldValues, UseFormReturn } from "react-hook-form";
 
-import type { InsertFieldsMap } from "@/components/Form/FieldRenderer";
-import { FieldRenderer, type FieldRendererProps } from "@/components/Form/FieldRenderer";
-import { useRelationOptions } from "@/lib/domain/hooks/useRelationOptions";
-import { toCamelCase } from "@/utils/stringCase.mjs";
+import { Block } from "@/components/Layout/Block";
+import { FieldRenderer, type FieldRendererProps, type InsertFieldsMap, useRelationOptions } from "@/lib/formSuite";
+import { toCamelCase } from "@/lib/stringCase/index.mjs";
 import type { ProfileConfig } from "../../profiles";
 import { getFieldConfigsForFormAsArray } from "../../utils";
 
@@ -135,7 +134,7 @@ export function RoleProfileFields<TFieldValues extends FieldValues>({
   );
 
   if (wrapperClassName) {
-    return <div className={wrapperClassName}>{renderer}</div>;
+    return <Block className={wrapperClassName}>{renderer}</Block>;
   }
 
   return renderer;

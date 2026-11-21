@@ -3,7 +3,7 @@
 import { useState, useCallback } from "react";
 import { PentagonCard } from "./PentagonCard";
 import { cn } from "@/lib/cn";
-import { useViewportSizeStore } from "@/stores/viewportSize";
+import { useViewportSize } from "@/lib/viewport";
 import { SectionTitle } from "../SectionTitle";
 import {
   BREAKPOINT,
@@ -62,7 +62,7 @@ export function FeatureCarousel() {
   const total = FEATURES.length;
 
   // ビューポート幅に応じてカードサイズを切り替え
-  const { width } = useViewportSizeStore();
+  const { width } = useViewportSize();
   const isMobile = width < BREAKPOINT;
   const cardSize = isMobile ? CARD_SIZE_MOBILE : CARD_SIZE_DESKTOP;
   const containerHeight = isMobile ? CAROUSEL_HEIGHT_MOBILE : CAROUSEL_HEIGHT_DESKTOP;

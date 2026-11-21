@@ -5,10 +5,10 @@
 import { useRef, useCallback, useState } from "react";
 import ReCAPTCHA from "react-google-recaptcha";
 
-import { Button } from "@/components/Form/Button";
+import { Button } from "@/components/Button/Button";
 import { Dialog } from "@/components/Overlays/Dialog";
-import { Flex } from "@/components/Layout";
-import { Para } from "@/components/TextBlocks";
+import { Flex } from "@/components/Layout/Flex";
+import { Para } from "@/components/TextBlocks/Para";
 
 type RecaptchaV2ChallengeProps = {
   /** モーダルを表示するか */
@@ -67,7 +67,7 @@ export function RecaptchaV2Challenge({
       showConfirmButton={false}
       showCloseButton
     >
-      <Flex direction="column" align="center" gap="sm" className="py-4">
+      <Flex direction="column" align="center" gap="md" className="py-4">
         {error && (
           <Para size="sm" tone="destructive">{error}</Para>
         )}

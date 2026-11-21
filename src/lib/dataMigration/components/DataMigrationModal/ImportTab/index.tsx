@@ -4,7 +4,7 @@
 "use client";
 
 import { useCallback } from "react";
-import { Button } from "@/components/Form/Button/Button";
+import { Button } from "@/components/Button/Button";
 import { Flex } from "@/components/Layout/Flex";
 import { Block } from "@/components/Layout/Block";
 import { useFileDropzone, useImportHandler } from "./hooks";
@@ -22,6 +22,7 @@ export function ImportTab({
   fields,
   onOpenChange,
   onImportSuccess,
+  guardUnsaved = true,
 }: ImportTabContentProps) {
   // ファイルドロップゾーンの状態管理
   const dropzone = useFileDropzone();
@@ -32,6 +33,7 @@ export function ImportTab({
     imageFields,
     fields,
     onImportSuccess,
+    guardUnsaved,
   });
 
   // インポート実行
@@ -102,7 +104,7 @@ export function ImportTab({
       )}
 
       {/* フッター */}
-      <Flex justify="end" gap="sm" className="pt-4 border-t border-border">
+      <Flex justify="end" gap="md" className="pt-4 border-t border-border">
         <Button variant="outline" onClick={() => onOpenChange(false)} disabled={importHandler.isImporting}>
           {importHandler.result ? "閉じる" : "キャンセル"}
         </Button>

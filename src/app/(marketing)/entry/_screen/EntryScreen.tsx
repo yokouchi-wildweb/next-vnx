@@ -5,9 +5,9 @@
 //
 // loader は access の評価だけ(public)。CampaignSection は fork がキャンペーン情報に置き換える前提のプレースホルダー。
 
-import type { ScreenProps } from "@/lib/screens/types";
+import type { ScreenProps } from "@/lib/screens";
 import { Main } from "@/components/Layout/Main";
-import { PageTitle } from "@/components/TextBlocks";
+import { PageTitle } from "@/components/TextBlocks/PageTitle";
 
 import { CampaignSection } from "./CampaignSection";
 import { EntrySignupSection } from "./EntrySignupSection";
@@ -18,7 +18,7 @@ export async function EntryScreen(props: ScreenProps) {
   await loadEntryScreen(props);
 
   return (
-    <Main containerType="contentShell" padding="md">
+    <Main containerType="contentShell" padding={{ base: "sm", sm: "md" }}>
       <PageTitle srOnly>事前登録</PageTitle>
       <CampaignSection />
       <EntrySignupSection />

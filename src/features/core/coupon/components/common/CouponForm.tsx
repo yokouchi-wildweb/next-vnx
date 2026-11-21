@@ -4,15 +4,16 @@
 
 import type { ReactNode } from "react";
 import type { FieldValues, UseFormReturn } from "react-hook-form";
-import { AppForm } from "@/components/Form/AppForm";
-import { Button } from "@/components/Form/Button/Button";
-import type { FieldConfig } from "@/components/Form/Field";
+import { AppForm } from "@/lib/formSuite";
+import { Button } from "@/components/Button/Button";
+import { Flex } from "@/components/Layout/Flex";
+import type { FieldConfig } from "@/lib/formSuite";
 import type {
   FieldGroup,
   GroupContentMap,
   InlineFieldGroup,
   InsertFieldsMap,
-} from "@/components/Form/FieldRenderer/types";
+} from "@/lib/formSuite";
 import { CouponFields } from "./CouponFields";
 
 export type CouponFormProps<TFieldValues extends FieldValues> = {
@@ -68,7 +69,7 @@ export function CouponForm<TFieldValues extends FieldValues>({
       methods={methods}
       onSubmit={onSubmitAction}
       pending={isMutating}
-      fieldSpace={6}
+      fieldSpace="lg"
     >
       <CouponFields<TFieldValues>
         methods={methods}
@@ -84,7 +85,7 @@ export function CouponForm<TFieldValues extends FieldValues>({
         beforeGroup={beforeGroup}
         afterGroup={afterGroup}
       />
-      <div className="flex justify-center gap-3">
+      <Flex justify="center" gap="sm">
         <Button type="submit" variant="default">
           {submitLabel}
         </Button>
@@ -93,7 +94,7 @@ export function CouponForm<TFieldValues extends FieldValues>({
             キャンセル
           </Button>
         ) : null}
-      </div>
+      </Flex>
     </AppForm>
   );
 }

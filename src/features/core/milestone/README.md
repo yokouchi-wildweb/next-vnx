@@ -1,59 +1,19 @@
 # milestone（マイルストーンフレームワーク）
 
-ユーザーが特定の条件を達成したことを検知・記録し、達成時に任意の処理を実行する汎用フレームワーク。
+## Overview
 
-ベースリポジトリでは**仕組みのみ**提供する。具体的なマイルストーン定義は下流プロジェクトで実装する。
+- ユーザーが特定の条件を達成したことを検知・記録し、達成時に任意の処理を実行する汎用フレームワーク
+- 上流は仕組みだけを持つ。具体的なマイルストーン定義は下流が受け口に置く
+- 閉じられる機能: 機能の入切(feature gate)の規則 `src/featureGate/rules/milestone.ts`(既定は閉 `defaultEnabled: false`、fork は `src/config/featureGate/switches.config.ts` で開ける)。閉じたときの統合ポイント: 決済の完了は評価せず結果は空・本登録の後(user_registered)は何もしない
 
----
+## Usage
 
-## 仕組み
+### 1. マイルストーン定義を置く
 
-```
-イベント発生（購入完了など）
-  ↓
-evaluateMilestones(trigger, { userId, payload }, tx?)
-  ↓
-登録済みマイルストーンのうち、該当 trigger を持つものをループ
-  ↓ 各マイルストーンについて:
-  ① user_milestones テーブルで達成済みか確認 → 済みならスキップ
-  ② evaluate(context, tx?) で条件を評価 → false ならスキップ
-  ③ onAchieved() を実行（報酬付与など）
-  ④ user_milestones に記録（user_id + milestone_key のユニーク制約で冪等性を保証）
-```
-
----
-
-## ファイル構成
-
-```
-milestone/
-├── types/milestone.ts              # 型定義（MilestoneDefinition, PersistedMilestoneResult 等）
-├── constants/triggers.ts            # ベースが提供するトリガー名定数
-├── services/server/
-│   ├── milestoneRegistry.ts         # getMilestonesByTrigger など（一覧の読み手）
-│   ├── wrappers/
-│   │   └── evaluateMilestones.ts    # 評価エンジン（コア処理）
-│   └── definitions/
-│       └── index.ts                 # 下流が副作用インポートを追加する場所
-├── components/
-│   ├── MilestoneNotifications.tsx   # 達成通知リスト表示コンポーネント
-│   ├── DefaultMilestoneNotification.tsx # 未登録キーの汎用通知
-│   └── renderers/
-│       └── <名前>.<fork の名前>.tsx  # 下流のレンダラーの項目(export const renderer)
-├── entities/                        # 生成ファイル（user_milestones テーブル定義）
-└── hooks/                           # 生成ファイル（クライアント用フック）
-```
-
----
-
-## 使い方（下流プロジェクト）
-
-### 1. マイルストーン定義ファイルを作成
-
-`services/server/definitions/<名前>.<fork の名前>.ts` を作成し、`pnpm extensions:generate` で一覧に入れる。
+`services/server/definitions/<名前>.ts` を置き、`pnpm generate extensions`(`extensions/definitions.ts` に入る)。これだけで `evaluateMilestones()` の呼び出しで評価される。
 
 ```ts
-// services/server/definitions/firstPurchase.<fork の名前>.ts
+// services/server/definitions/firstPurchase.ts
 
 import type { MilestoneDefinition } from "@/features/core/milestone/types/milestone";
 import { purchaseRequestService } from "@/features/core/purchaseRequest/services/server/purchaseRequestService";
@@ -88,72 +48,83 @@ export const milestone: MilestoneDefinition = {
 };
 ```
 
-### 2. 一覧を作る
+### 2. 段階のあるシリーズ(1 項目で段階の並びを持つ)
 
-`pnpm extensions:generate`（`extensions/definitions.ts` に入る）。
+ランクのように「段階ごとに達成がある」物は、段階ごとのファイルを並べず 1 項目のシリーズにする(欄は `API.md`「シリーズの欄」、書き方の全体は下の「レシピ: ランク(段階のあるシリーズ)」)。
 
-これだけで `evaluateMilestones()` 呼び出し時に自動的に評価される。
+- 段階を消すと、その段階はもう評価されない。記録済みの達成は残る(項目のファイルを消したときと同じ)
+- 鍵の重複は読み手が例外にする: 普通の定義・段階の鍵・シリーズの鍵のどれどうしでも、シリーズをまたいでも。`stageKey` が空でも例外
 
----
-
-## evaluate で使えるコンテキスト
-
-`evaluate` と `onAchieved` には `MilestoneEventContext` が渡される。
+### レシピ: ランク(段階のあるシリーズ)
 
 ```ts
-type MilestoneEventContext = {
-  userId: string;                       // 対象ユーザーID
-  trigger: string;                      // トリガー名
-  payload: Record<string, unknown>;     // イベント固有データ
+// services/server/definitions/rankUp.ts
+import { defineMilestoneSeries } from "@/features/core/milestone/types/milestone";
+import { getRankTiers } from "@/features/rankUp/services/server/rank/rankConfig";   // 設定のティア [{ key: "bronze", threshold, bonus }, …]
+
+export const milestone = defineMilestoneSeries({
+  kind: "series",
+  key: "rank_up",
+  triggers: ["purchase_completed"],
+  order: "sequential",
+  stages: () => getRankTiers().filter((tier) => tier.threshold > 0),   // 設定に足したティアは次の評価から入る
+  stageKey: (tier) => `rank_${tier.key}`,                              // 名前から(番号にしない。記録済みの rank_<名前> と同じ)
+  evaluate: async (tier, { userId }, tx) => (await totalPurchased(userId, tx)) >= tier.threshold,
+  onAchieved: async (tier, { userId, tx, series }) => {
+    // 一度に 2 段越えた下の段のボーナスも付ける(省くなら series?.viaHigherStage を見て return)
+    await walletService.adjustBalance({ userId, amount: tier.bonus, reasonKey: "rank_up_bonus" }, tx);
+    return { rank: tier.key, bonus: tier.bonus };
+  },
+});
+
+// 今のランクと次: const p = await getMilestoneSeriesProgress(userId, "rank_up"); p?.achievedKeys.at(-1) / p?.next
+// 通知: components/renderers/rankUp.tsx に key: "rank_up" のレンダラー 1 つ(seriesResults で越えた段を描く)
+```
+
+### レシピ: 登録ボーナス(金額は管理画面で変えられる setting の項目、付与は定義 1 つ)
+
+```ts
+// 1. src/features/core/setting/fields/signupBonusCoinAmount.ts（setting の項目の受け口。書式は setting README）
+// 2. src/features/core/milestone/services/server/definitions/signupBonus.ts → pnpm generate extensions
+import { gate } from "@/featureGate";
+import type { MilestoneDefinition } from "@/features/core/milestone/types/milestone";
+import { settingService } from "@/features/core/setting/services/server/settingService";
+import { walletService } from "@/features/core/wallet/services/server/walletService";
+
+export const milestone: MilestoneDefinition = {
+  key: "signup_bonus",
+  triggers: ["user_registered"],
+  evaluate: async () => {
+    if (!gate.enabled("wallet")) return false; // wallet を閉じている間は表が無い
+    const setting = await settingService.getGlobalSetting();
+    return (setting.signupBonusCoinAmount ?? 0) > 0;
+  },
+  onAchieved: async ({ userId, tx }) => {
+    const setting = await settingService.getGlobalSetting();
+    const amount = setting.signupBonusCoinAmount ?? 0;
+    // tx を渡す: 付与と達成の記録が同時に確定する（二重付与しない）
+    await walletService.adjustBalance(
+      {
+        userId,
+        walletType: "regular_coin",
+        changeMethod: "INCREMENT",
+        amount,
+        sourceType: "system",
+        reason: "新規登録ボーナス",
+        // 付与の種類（walletHistory/reasonKeys/signupBonus.ts に { key: "signup_bonus", label: "登録ボーナス", category: "bonus" }）。
+        // 区分（bonus）は種類から決まる。src/features/core/wallet/Extension.md「付与の種類（reason key）」
+        reasonKey: "signup_bonus",
+      },
+      tx,
+    );
+    return { amount };
+  },
 };
 ```
 
-`payload` の内容はトリガーごとに異なる。各統合ポイントで何が渡されるかは後述の「統合ポイント一覧」を参照。
+### 独自トリガーを足す
 
-`evaluate` には第2引数として `tx?: TransactionClient` も渡される。トランザクション内の最新状態を参照したい場合に使用する。
-
-```ts
-// tx を使ったクエリ例（トランザクション内の未コミットデータも参照可能）
-evaluate: async ({ userId }, tx) => {
-  const executor = tx ?? db;
-  const rows = await executor.select().from(SomeTable).where(...);
-  return rows.length > 0;
-},
-```
-
-`payload` のデータを使うことも、サービスを直接呼び出して追加データを取得することもできる。
-
----
-
-## 統合ポイント一覧
-
-ベースリポジトリが提供する `evaluateMilestones()` の呼び出し箇所。
-
-### `purchase_completed`
-
-- **場所**: `purchaseRequest/services/server/wrappers/purchaseService.ts` の `completePurchase()` 内
-- **タイミング**: 決済完了 → ウォレット残高更新後（同一トランザクション内）
-- **結果の永続化**: 達成されたマイルストーンは `purchase_requests.milestone_results` (jsonb) に自動保存される
-- **クライアントへの伝達**: `/api/wallet/purchase/[id]/status` のレスポンスに `milestoneResults` として含まれる
-- **payload**:
-  - `purchaseRequest`: 完了した購入リクエスト（PurchaseRequest 型）
-  - `walletHistoryId`: 作成されたウォレット履歴ID
-
-```ts
-// payload の使用例
-evaluate: async ({ userId, payload }, tx) => {
-  const pr = payload.purchaseRequest as PurchaseRequest;
-  return pr.payment_amount >= 10000;
-},
-```
-
----
-
-## 独自トリガーの追加（下流プロジェクト）
-
-ベースが提供する統合ポイント以外にも、下流プロジェクトで独自にトリガーを追加できる。
-
-### 手順
+上流の統合ポイント以外にも、下流が独自にトリガーを足せる。
 
 1. トリガー名の定数を定義（任意の場所）
 
@@ -186,45 +157,9 @@ export const milestone: MilestoneDefinition = {
 };
 ```
 
----
+### 達成の通知を描く(レンダラー)
 
-## クライアント側のレンダラーシステム
-
-サーバー側の定義(`definitions/`)と対称的に、クライアント側でマイルストーン達成時のUI通知を登録できる仕組み。
-
-### 仕組み
-
-```
-completePurchase() で milestone_results を jsonb に保存
-  ↓
-/api/wallet/purchase/[id]/status のレスポンスに milestoneResults を含める
-  ↓
-PurchaseComplete コンポーネントが MilestoneNotifications を描画
-  ↓
-各マイルストーンについて:
-  ① レンダラーレジストリから該当キーのレンダラーを検索
-  ② displayMode で分離:
-     - inline（デフォルト）→ リスト内にインライン表示
-     - modal → リストから除外し、別途モーダルとして描画
-  ③ 登録済み → そのコンポーネントで描画
-  ④ 未登録 → DefaultMilestoneNotification（汎用通知）で描画
-```
-
-### 永続化型
-
-`PersistedMilestoneResult` は `evaluateMilestones` の結果を jsonb にシリアライズするための型。
-
-```ts
-type PersistedMilestoneResult = {
-  milestoneKey: string;        // マイルストーンキー
-  achieved: boolean;           // 達成したかどうか（保存されるのは true のみ）
-  metadata?: Record<string, unknown>; // onAchieved の戻り値
-};
-```
-
-### レンダラーの登録（下流プロジェクト）
-
-#### 1. レンダラーコンポーネントを作成
+1. レンダラーの部品を責務のドメインに作る
 
 ```tsx
 // src/features/myDomain/components/FirstPurchaseCelebration.tsx
@@ -244,10 +179,10 @@ export function FirstPurchaseCelebration({ result }: MilestoneRendererProps) {
 }
 ```
 
-#### 2. 受け口に項目を置く
+2. 受け口 `components/renderers/<名前>.ts` に項目を置き、`pnpm generate extensions`
 
 ```ts
-// components/renderers/firstPurchase.<fork の名前>.ts
+// components/renderers/firstPurchase.ts
 
 import type { MilestoneRendererDefinition } from "@/features/core/milestone/types/milestoneRenderer";
 import { FirstPurchaseCelebration } from "@/features/myDomain/components/FirstPurchaseCelebration";
@@ -260,43 +195,90 @@ export const renderer: MilestoneRendererDefinition = {
 };
 ```
 
-→ `pnpm extensions:generate`。受け口に置くのは項目だけ(部品は責務のドメインへ)。
+- モーダル型(`displayMode: "modal"`)の部品は、自身でモーダルの表示 / 非表示を持つ
+- シリーズの段をまとめて描くレンダラーは `key` にシリーズの鍵を書く(props は `API.md`「レンダラー」)
 
-これだけで `PurchaseComplete` ページにマイルストーン達成通知が自動的に表示される。
+### 表示する場所
 
-### 表示モード（displayMode）
+達成をどこで見せるかは業務の判断なので、上流の画面(購入完了の `PurchaseComplete` を含む)は `MilestoneNotifications` を描かない。達成の結果は購入の状態の API・`usePurchaseStatus` の `milestoneResults` にそのまま入る。
 
-レンダラー登録時に `displayMode` を指定して表示方法を切り替えられる。
+- 画面に出す: fork の route の `_components/` の Screen に置く。機能が閉じていれば描かない(札 milestone_display)
+  ```tsx
+  const showMilestones = useGate().enabled("milestone");
+  {showMilestones && purchaseInfo?.milestoneResults?.length ? (
+    <MilestoneNotifications results={purchaseInfo.milestoneResults} />
+  ) : null}
+  ```
+- 画面に出さない: 定義の `onAchieved` で別の経路(アプリ内通知など)へ送る
 
-| モード | 動作 | ユースケース |
-|---|---|---|
-| `inline`（デフォルト） | リスト内にインライン表示 | 一般的な達成通知 |
-| `modal` | リストから除外し、モーダルとして描画 | ランクアップ演出、初回購入の特別演出 |
+## API
 
-モーダル型のレンダラーコンポーネントは、自身でモーダルUIの表示/非表示を管理する。
+- シリーズの欄・進み具合・評価のコンテキスト・統合ポイントの payload・結果の型・レンダラーの props: `API.md`
 
-```ts
-export const renderer: MilestoneRendererDefinition = {
-  key: "rank_up",
-  component: RankUpModal,       // モーダルUI込みのコンポーネント
-  displayMode: "modal",
-  priority: 100,
-};
+## Extension
+
+- マイルストーン定義: 受け口 `services/server/definitions/<名前>.ts` の `export const milestone`(型 `MilestoneItem`、上流の項目は 0)
+- 達成通知のレンダラー: 受け口 `components/renderers/<名前>.ts(x)` の `export const renderer`(型 `MilestoneRendererDefinition`、上流の項目は 0 = 全キーが既定の通知 `DefaultMilestoneNotification`)
+- どちらも置いた・消したら `pnpm generate extensions`(仕組み: `scripts/structure/extensions/README.md`)
+
+## Internals
+
+### 評価の流れ
+
+```
+イベント発生（購入完了など）
+  ↓
+evaluateMilestones(trigger, { userId, payload }, tx?)
+  ↓
+登録済みマイルストーン(シリーズは段階ごとに展開済み)のうち、該当 trigger を持つものをループ
+  ↓ 各マイルストーンについて:
+  ① milestones テーブルで達成済みか確認 → 済みならスキップ
+  ② evaluate(context, tx?) で条件を評価 → false ならスキップ
+  ③ 記録を確定: milestones に insert … on conflict (user_id, milestone_key) do nothing
+     → 行が返らなければ並走が先に記録した = ④ を呼ばない(二重の付与を防ぐ)
+  ④ onAchieved()（報酬付与など。記録と同じ tx）→ 戻り値を metadata に保存
+  ③④ は 1 件ごとに SAVEPOINT(tx あり)か db.transaction(tx なし)の中。④ が投げると記録も戻る
 ```
 
----
+- **シリーズの評価の順**: `order: "sequential"` は段階の並び順に評価し、段階が達成したら、その下に残る未達成の段を**下から順に先に**達成させる(1 回の購入でランクを 2 つ越えたら下の段も記録・付与)。その下の段の `onAchieved` の `params.series` は `{ …印, reachedStageKey: 達成した上の段, viaHigherStage: true }`。下の段の付与を省きたいシリーズは `viaHigherStage` を見て省く(記録はされる)。`"unordered"` と普通の定義は各々独立に評価する
+- **この評価で達成済みの鍵**: `context.achievedInThisEvaluation`(`ReadonlySet<string>`)に、同じ評価で先に達成した鍵が入る(後の定義・段階の evaluate が前の達成を見るとき)
 
-## 設計上の注意点
+### 通知の描き方
 
-- **冪等性**: `user_id + milestone_key` のユニーク制約で、同じマイルストーンが二重に記録されることはない
+```
+completePurchase() で milestone_results を jsonb に保存
+  ↓
+/api/wallet/purchase/[id]/status のレスポンスに milestoneResults を含める
+  ↓
+表示する fork が自分の画面に置いた MilestoneNotifications が描画(上流の画面は描かない。下の「表示する場所」)
+  ↓
+各マイルストーンについて:
+  ① レンダラーレジストリから該当キーのレンダラーを検索
+  ② displayMode で分離:
+     - inline（デフォルト）→ リスト内にインライン表示
+     - modal → リストから除外し、別途モーダルとして描画
+  ③ 登録済み → そのコンポーネントで描画
+  ④ 未登録 → DefaultMilestoneNotification（汎用通知）で描画
+```
+
+### 冪等・分離・トランザクション
+
+- **冪等性**: `user_id + milestone_key` のユニーク制約で、同じマイルストーンが二重に記録されることはない。記録を確定してから `onAchieved` を呼ぶので、同時に 2 回評価されても付与は 1 回(記録を取れた側だけが呼ぶ)
 - **エラー分離**: 個別マイルストーンの evaluate/onAchieved でエラーが発生しても、他のマイルストーンの評価は継続する。tx がある場合は PostgreSQL の SAVEPOINT で分離されるため、DB エラーがトランザクション全体を汚染しない
-- **トランザクション**: `completePurchase` から呼ばれる場合は既存の tx が渡される。マイルストーンの記録と購入処理が同一トランザクションで実行される。evaluate にも tx が渡されるため、トランザクション内の最新状態を参照可能
+- **トランザクション**: `completePurchase` から呼ばれる場合は既存の tx が渡される。マイルストーンの記録と購入処理が同一トランザクションで実行される。evaluate にも tx が渡されるため、トランザクション内の最新状態を参照可能。tx を渡さない呼び出しでも記録と `onAchieved` は 1 件ごとの `db.transaction` の中で、`onAchieved` の `params.tx` にそれが渡る(`params.tx` で書いた付与は記録と一緒に確定する)。メールなど DB の外の副作用は戻らない(札 milestone_grant_tx)
 - **パフォーマンス**: 登録マイルストーンが0件の場合、`evaluateMilestones` は即座に空配列を返す（オーバーヘッドなし）
 - **user_id に FK なし**: ユーザー削除後も達成記録は保持される
 
----
+## Verification
 
-## referralReward との関係
+- 評価: `pnpm test src/features/core/milestone/services/server/wrappers/evaluateMilestones.test.ts`、実 DB(同時実行・巻き戻し・飛ばし): `pnpm test --db src/features/core/milestone/services/server/wrappers/evaluateMilestones.db.test.ts`
+- シリーズの読み手: `pnpm test src/features/core/milestone/services/server/milestoneRegistry.test.ts`
+- 進み具合: `pnpm test src/features/core/milestone/services/server/wrappers/getMilestoneSeriesProgress.test.ts`
+- 通知: `pnpm test src/features/core/milestone/components/MilestoneNotifications.render.test.tsx`
+
+## Related
+
+### referralReward との関係
 
 | | referralReward | milestone |
 |---|---|---|

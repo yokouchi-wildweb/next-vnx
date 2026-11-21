@@ -9,13 +9,13 @@ import {
   rejectCrossSiteRequest,
   unpairPairedDevice,
   withPairedDeviceErrors,
-} from "@/features/core/pairedDevice/services/server";
+} from "@/features/pairedDevice/services/server";
 import {
   authenticateRequestDevice,
   clearPairedDeviceCookie,
   syncPairedDeviceCookie,
-} from "@/features/core/pairedDevice/services/server/session";
-import { getAuditContext, runWithAuditContext } from "@/lib/audit";
+} from "@/features/pairedDevice/services/server/session";
+import { getAuditContext, runWithAuditContext } from "@/lib/audit/server";
 import { createApiRoute } from "@/wiring/apiRoute";
 
 export const GET = createApiRoute(

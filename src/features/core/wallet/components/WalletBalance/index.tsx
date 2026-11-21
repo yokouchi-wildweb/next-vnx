@@ -10,18 +10,20 @@ import { Block } from "@/components/Layout/Block";
 import { Stack } from "@/components/Layout/Stack";
 import { Flex } from "@/components/Layout/Flex";
 import { Para } from "@/components/TextBlocks/Para";
-import { Spinner } from "@/components/Overlays/Loading/Spinner";
-import { LinkButton } from "@/components/Form/Button/LinkButton";
-import { APP_FEATURES } from "@/config/app/app-features.config";
+import { InlineLoader } from "@/components/Overlays/Loading";
+import { LinkButton } from "@/components/Button/LinkButton";
+import { walletConfig } from "@/features/wallet/config";
 import { isPurchaseSuspended, getPurchaseSuspensionMessage } from "@/features/core/wallet/utils/purchaseSuspension";
 import { useAuthSession } from "@/features/core/auth/hooks/useAuthSession";
 import { useMyWalletBalances } from "@/features/core/wallet/hooks/useMyWalletBalances";
+import { usePurchaseBonuses } from "@/features/core/wallet/hooks/usePurchaseBonuses";
 import { getCurrencyConfigBySlug } from "@/features/core/wallet/utils/currency";
 import { setActiveCoupon, clearActiveCoupon } from "@/features/core/wallet/utils/couponParam";
 import type { PurchaseDiscountEffect } from "@/features/core/purchaseRequest/types/couponEffect";
 import type { Wallet } from "@/features/core/wallet/entities";
 import { CouponInput } from "@/features/core/wallet/components/WalletPurchase";
 import { ActiveTransferBanner } from "@/features/core/bankTransferReview/components/ActiveTransferBanner";
+import { useGate } from "@/featureGate/client";
 import { PurchaseSuspended } from "@/features/core/wallet/components/common/PurchaseSuspended";
 import { BalanceCard } from "@/features/core/wallet/components/WalletBalance/BalanceCard";
 import { PurchaseList } from "@/features/core/wallet/components/WalletBalance/PurchaseList";
@@ -53,6 +55,12 @@ export function WalletBalance({
   const { data, isLoading, error } = useMyWalletBalances(user?.userId, {
     fallbackData: initialWallets ? { wallets: initialWallets } : undefined,
   });
+  // 振込の案内は決済の機能(bankTransferReview は payment の規則のフォルダ)が開いているときだけ
+  const showTransferBanner = useGate().enabled("payment");
+  const phoneVerificationOpen = useGate().enabled("phoneVerification");
+
+  // 購入の特典の表示(受け口 purchaseBonuses。提供元が 0 なら空 = 今まで通り)
+  const { forPackage: packageBonuses } = usePurchaseBonuses();
 
   // クーポン状態管理
   const [couponEffect, setCouponEffect] = useState<PurchaseDiscountEffect | null>(null);
@@ -78,7 +86,7 @@ export function WalletBalance({
   // 無効なスラッグ
   if (!config) {
     return (
-      <Block padding="lg">
+      <Block padding={{ base: "md", sm: "lg" }}>
         <Para tone="destructive" align="center">
           無効な通貨タイプです。
         </Para>
@@ -89,16 +97,14 @@ export function WalletBalance({
   // ローディング中
   if (isLoading) {
     return (
-      <Flex justify="center" padding="lg">
-        <Spinner className="h-8 w-8" />
-      </Flex>
+      <InlineLoader size="lg" />
     );
   }
 
   // エラー
   if (error) {
     return (
-      <Block padding="lg">
+      <Block padding={{ base: "md", sm: "lg" }}>
         <Para tone="destructive" align="center">
           残高情報の取得に失敗しました。
         </Para>
@@ -113,9 +119,9 @@ export function WalletBalance({
   // 購入一時停止チェック
   const purchaseSuspended = isPurchaseSuspended();
 
-  // 購入制限チェック: SMS認証が必要かどうか
+  // 購入制限チェック: SMS認証が必要かどうか(SMS 認証の機能 phoneVerification が閉なら求めない)
   const requiresPhoneVerification =
-    APP_FEATURES.wallet.purchaseRestriction === "phoneVerified" && !phoneVerifiedAt;
+    walletConfig.purchaseRestriction === "phoneVerified" && phoneVerificationOpen && !phoneVerifiedAt;
 
   // 購入セクションの表示判定
   const renderPurchaseSection = () => {
@@ -135,15 +141,16 @@ export function WalletBalance({
           slug={slug}
           config={config}
           couponEffect={couponEffect}
+          packageBonuses={packageBonuses}
         />
       </>
     );
   };
 
   return (
-    <Stack space={6}>
+    <Stack gap="lg">
       {/* 進行中の自社銀行振込バナー（active が null なら自動的に非描画） */}
-      <ActiveTransferBanner />
+      {showTransferBanner && <ActiveTransferBanner />}
       <Flex justify="end">
         <LinkButton href={`/wallet/${slug}/history`} variant="outline" size="sm">
           履歴

@@ -1,11 +1,11 @@
-import Link from "next/link";
+import { Link } from "@/components/Navigation/Link";
 
 import { Stack } from "@/components/Layout/Stack";
-import { Para } from "@/components/TextBlocks";
+import { Para } from "@/components/TextBlocks/Para";
 
 export function AlreadyRegisteredState() {
   return (
-    <Stack space={4}>
+    <Stack gap="md">
       <Para>このメールアドレスはすでに登録済みです。</Para>
       <Para>
         ログインする場合は

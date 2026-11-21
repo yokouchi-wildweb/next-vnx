@@ -1,5 +1,5 @@
 // src/features/core/wallet/components/common/SupportedPaymentMethods/index.tsx
-// payment.config.ts の paymentMethods をベースに、対応支払い方法を選択可能なカードリストとして表示する。
+// purchaseRequest の config.ts の payment. paymentMethods をベースに、対応支払い方法を選択可能なカードリストとして表示する。
 // 表示対象は status が "available" / "coming_soon" のもの（disabled は除外）。
 //
 // available: ラジオ的に選択可能（primary カラーで強調）
@@ -10,24 +10,28 @@
 
 "use client";
 
-import Link from "next/link";
+import { Link } from "@/components/Navigation/Link";
 import { useState } from "react";
 import { CalendarClock, Check, ChevronRight, CreditCard, Gauge, Landmark, ShoppingCart, Smartphone, Store, Wallet } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
+import { Button } from "@/components/Button/Button";
 import { Block } from "@/components/Layout/Block";
 import { Flex } from "@/components/Layout/Flex";
+import { InBlock } from "@/components/Layout/InBlock";
 import { Stack } from "@/components/Layout/Stack";
-import { Para, Span } from "@/components/TextBlocks";
-import {
-  getVisiblePaymentMethods,
-  type PaymentMethodConfig,
-} from "@/config/app/payment.config";
+import { Para } from "@/components/TextBlocks/Para";
+import { Span } from "@/components/TextBlocks/Span";
+import { SoftBadge } from "@/components/Badge/SoftBadge";
+import { useGate } from "@/featureGate/client";
+import { getVisiblePaymentMethods } from "@/features/purchaseRequest/utils/paymentMethods";
+import type { PaymentMethodConfig } from "@/features/purchaseRequest/config";
+import type { PurchaseBonus } from "@/features/core/wallet/types/purchaseBonus";
 
 /**
- * payment.config.ts の icon 識別子 → Lucide アイコンへのマッピング
+ * purchaseRequest の config.ts の payment. icon 識別子 → Lucide アイコンへのマッピング
  *
- * [!!] payment.config.ts の paymentMethods に新しい icon を追加した場合はここも更新すること。
+ * [!!] purchaseRequest の config.ts の payment. paymentMethods に新しい icon を追加した場合はここも更新すること。
  * マッピング未登録の場合は汎用の Wallet アイコンにフォールバックする。
  */
 const PAYMENT_ICON_MAP: Record<string, LucideIcon> = {
@@ -73,9 +77,9 @@ function SelectionIndicator({ isSelected }: { isSelected: boolean }) {
   const checkOpacity = isSelected ? "opacity-100" : "opacity-0";
 
   return (
-    <span aria-hidden className={containerClass}>
+    <InBlock aria-hidden className={containerClass}>
       <Check className={`h-3.5 w-3.5 transition-opacity ${checkOpacity}`} strokeWidth={3} />
-    </span>
+    </InBlock>
   );
 }
 
@@ -84,10 +88,12 @@ type CardProps = {
   isSelected: boolean;
   /** undefined なら通常表示。値が入っている時は選択不可（赤系の destructive 表示） */
   blocked?: BlockedPaymentMethod;
+  /** この方法の特典(選べるカードだけに出す。準備中・ブロック中には出さない) */
+  bonuses: PurchaseBonus[];
   onSelect: () => void;
 };
 
-function PaymentMethodCard({ method, isSelected, blocked, onSelect }: CardProps) {
+function PaymentMethodCard({ method, isSelected, blocked, bonuses, onSelect }: CardProps) {
   // モジュール定数の参照で決める(関数の戻り値だと react-hooks/static-components に掛かる)
   const Icon = PAYMENT_ICON_MAP[method.icon] ?? Wallet;
   const isComingSoon = method.status === "coming_soon";
@@ -155,19 +161,32 @@ function PaymentMethodCard({ method, isSelected, blocked, onSelect }: CardProps)
   const descriptionText = isBlocked ? blocked.message : method.description;
 
   const innerContent = (
-    <Flex align="center" gap="sm">
+    <Flex align="center" gap="md">
       <Flex
         align="center"
         justify="center"
-        padding="sm"
+        padding="xs"
         className={iconContainerClass}
       >
         <Icon aria-hidden className={`h-6 w-6 ${iconColorClass}`} strokeWidth={1.75} />
       </Flex>
-      <Stack space={1} className="min-w-0 flex-1">
-        <Span weight={labelWeight} size="sm" className={labelToneClass}>
-          {method.label}
-        </Span>
+      <Stack gap="2xs" className="min-w-0 flex-1">
+        {isInteractive && bonuses.length > 0 ? (
+          <Flex align="center" gap="xs" wrap="wrap">
+            <Span weight={labelWeight} size="sm" className={labelToneClass}>
+              {method.label}
+            </Span>
+            {bonuses.map((bonus, index) => (
+              <SoftBadge key={bonus.key ?? index} variant="success" size="sm">
+                {bonus.label}
+              </SoftBadge>
+            ))}
+          </Flex>
+        ) : (
+          <Span weight={labelWeight} size="sm" className={labelToneClass}>
+            {method.label}
+          </Span>
+        )}
         {descriptionText && (
           <Span size="xs" tone={isBlocked ? "info" : "muted"}>
             {descriptionText}
@@ -194,7 +213,7 @@ function PaymentMethodCard({ method, isSelected, blocked, onSelect }: CardProps)
   if (isBlockedClickable) {
     return (
       <Link href={blockedRedirectUrl} className="block">
-        <Block className={`${cardClasses} cursor-pointer`} padding="md">
+        <Block className={`${cardClasses} cursor-pointer`} padding={{ base: "sm", sm: "md" }}>
           {innerContent}
         </Block>
       </Link>
@@ -204,7 +223,7 @@ function PaymentMethodCard({ method, isSelected, blocked, onSelect }: CardProps)
   // 非インタラクティブ (blocked / coming_soon): 静的 Block で表示
   if (!isInteractive) {
     return (
-      <Block className={`${cardClasses} cursor-not-allowed`} padding="md" aria-disabled>
+      <Block className={`${cardClasses} cursor-not-allowed`} padding={{ base: "sm", sm: "md" }} aria-disabled>
         {innerContent}
       </Block>
     );
@@ -212,15 +231,20 @@ function PaymentMethodCard({ method, isSelected, blocked, onSelect }: CardProps)
 
   // 選択可能: 全面クリック可能なボタン
   return (
-    <button
+    <Button
       type="button"
+      variant="none"
+      size="none"
+      iconSizing="none"
+      propagateClick
       role="radio"
       aria-checked={isSelected}
       onClick={onSelect}
-      className={`block w-full p-3 text-left sm:p-4 ${cardClasses} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2`}
+      // Button の土台の inline-flex・折り返さない・文字の大きさと太さは block / whitespace-normal / 継ぐ値で戻す
+      className={`block w-full whitespace-normal p-3 text-left text-[length:inherit] font-normal sm:p-4 ${cardClasses} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2`}
     >
       {innerContent}
-    </button>
+    </Button>
   );
 }
 
@@ -230,7 +254,7 @@ function PaymentMethodCard({ method, isSelected, blocked, onSelect }: CardProps)
  *     重複申し込みを UI 側で先回りに防ぐ。
  */
 export type BlockedPaymentMethod = {
-  /** 対象の payment method ID（payment.config.ts の paymentMethods[].id と一致） */
+  /** 対象の payment method ID（purchaseRequest の config.ts の payment. paymentMethods[].id と一致） */
   id: string;
   /** 右端に出す info（シアン系）バッジのラベル（省略時 "進行中"） */
   badge?: string;
@@ -254,12 +278,17 @@ type SupportedPaymentMethodsProps = {
    * 選択不可になる。空配列または未指定なら通常通り全て選択可能。
    */
   blockedMethods?: BlockedPaymentMethod[];
+  /**
+   * 支払い方法ごとの特典(container が usePurchaseBonuses().forPaymentMethod を walletType で包んで渡す)。
+   * 選べるカードだけにバッジで出す。省略 = 出さない
+   */
+  methodBonuses?: (methodId: string) => PurchaseBonus[];
 };
 
 /**
  * 対応している支払い方法の選択 UI
  *
- * payment.config.ts の paymentMethods をそのまま選択肢として表示する。
+ * purchaseRequest の config.ts の payment. paymentMethods をそのまま選択肢として表示する。
  * 表示順・ラベル・補足説明（対応ブランド等）・ステータスは全て config 側で制御可能。
  *
  * `value` / `onChange` を渡すと controlled として親が選択状態を管理する。
@@ -271,8 +300,10 @@ export function SupportedPaymentMethods({
   value,
   onChange,
   blockedMethods,
+  methodBonuses,
 }: SupportedPaymentMethodsProps = {}) {
-  const methods = getVisiblePaymentMethods();
+  // 決済(門番の規則 payment)を閉じた fork では支払い方法を出さない(設定 D97 と同じ扱い。決済の持ち主の値を読むので確かめる)
+  const methods = useGate().enabled("payment") ? getVisiblePaymentMethods() : [];
   const [internalSelectedId, setInternalSelectedId] = useState<string | null>(null);
   const isControlled = value !== undefined;
   const selectedId = isControlled ? value : internalSelectedId;
@@ -299,23 +330,24 @@ export function SupportedPaymentMethods({
   }
 
   return (
-    <Stack space={3}>
+    <Stack gap="sm">
       <Para size="sm" tone="muted" align="center">
         決済方法を選択してください
       </Para>
-      <div role="radiogroup" aria-label="支払い方法">
-        <Stack space={2}>
+      <Block role="radiogroup" aria-label="支払い方法">
+        <Stack gap="xs">
           {methods.map((method) => (
             <PaymentMethodCard
               key={method.id}
               method={method}
               isSelected={selectedId === method.id}
               blocked={blockedMap.get(method.id)}
+              bonuses={methodBonuses?.(method.id) ?? []}
               onSelect={() => handleSelect(method.id)}
             />
           ))}
         </Stack>
-      </div>
+      </Block>
     </Stack>
   );
 }

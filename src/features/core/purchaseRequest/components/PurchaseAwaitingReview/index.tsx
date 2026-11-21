@@ -11,13 +11,14 @@
 "use client";
 
 import { useEffect } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
+import { useRouter } from "@/lib/unsavedGuard";
 import { Clock } from "lucide-react";
 import { Stack } from "@/components/Layout/Stack";
 import { Flex } from "@/components/Layout/Flex";
 import { Para } from "@/components/TextBlocks/Para";
-import { LinkButton } from "@/components/Form/Button/LinkButton";
-import { Spinner } from "@/components/Overlays/Loading/Spinner";
+import { LinkButton } from "@/components/Button/LinkButton";
+import { InlineLoader } from "@/components/Overlays/Loading";
 import { usePurchaseStatus } from "@/features/core/purchaseRequest/hooks/usePurchaseStatus";
 import { CurrencyDisplay, getCurrencyConfigBySlug } from "@/features/core/wallet";
 
@@ -51,15 +52,13 @@ export function PurchaseAwaitingReview({ slug }: PurchaseAwaitingReviewProps) {
 
   if (loading) {
     return (
-      <Flex justify="center" padding="lg">
-        <Spinner className="h-8 w-8" />
-      </Flex>
+      <InlineLoader size="lg" />
     );
   }
 
   if (error) {
     return (
-      <Stack space={8}>
+      <Stack gap="xl">
         <Para tone="destructive" align="center">
           {error}
         </Para>
@@ -73,8 +72,8 @@ export function PurchaseAwaitingReview({ slug }: PurchaseAwaitingReviewProps) {
   }
 
   return (
-    <Stack space={8}>
-      <Flex direction="column" align="center" gap="md">
+    <Stack gap="xl">
+      <Flex direction="column" align="center" gap="lg">
         <Clock className="h-16 w-16 text-warning-text" />
 
         <Para align="center" size="lg" weight="bold">
@@ -82,9 +81,9 @@ export function PurchaseAwaitingReview({ slug }: PurchaseAwaitingReviewProps) {
         </Para>
 
         {purchaseInfo && (
-          <Stack appearance="surface" padding="md" space={4} className="rounded-lg">
+          <Stack appearance="surface" padding={{ base: "sm", sm: "md" }} gap="md" className="rounded-lg">
             <Flex direction="column" gap="xs">
-              <Flex justify="between" gap="md" align="center">
+              <Flex justify="between" gap="lg" align="center">
                 <Para tone="muted" size="sm">購入数量</Para>
                 {currencyConfig && (
                   <CurrencyDisplay
@@ -96,7 +95,7 @@ export function PurchaseAwaitingReview({ slug }: PurchaseAwaitingReviewProps) {
                   />
                 )}
               </Flex>
-              <Flex justify="between" gap="md">
+              <Flex justify="between" gap="lg">
                 <Para tone="muted" size="sm">お支払い金額</Para>
                 <Para size="sm" weight="bold">
                   {purchaseInfo.paymentAmount.toLocaleString()} 円

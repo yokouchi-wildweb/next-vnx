@@ -1,0 +1,124 @@
+/*
+ * src/styles/core/theme.css — デザイントークンの「構造」(upstream 所有)
+ *
+ * `@theme inline` で CSS 変数を Tailwind のユーティリティ(bg-primary 等)に対応付けます。
+ * 色トークンの「値」はここには書きません(下の color-scheme は「どのクラスがダークか」という構造の一部):
+ *   - 上流既定値: src/styles/core/palette.css(色) ※ upstream 所有、下流は編集しない
+ *   - 下流の上書き: src/styles/ 直下の palette / typography / overrides.css ※ 下流所有、変えたい値だけ書く
+ *
+ * ダークモードは <html class="dark">(root layout が SSR で付与、bootstrap script と
+ * SiteThemeSync が補正)で切り替わります。エリアは <html data-area="...">。
+ * 設定: src/config/lib/siteTheme.config.ts(@/lib/siteTheme)/ 詳細: src/styles/README.md
+ */
+
+/* 目印(styles:check-build がビルド出力にこのファイルがあるかをこの名前で確かめる) */
+:root {
+  --styles-marker-theme: 1;
+}
+
+@custom-variant dark (&:is(.dark *));
+
+/* フォーム部品・スクロールバー等のブラウザ標準描画をテーマに合わせる */
+:root {
+  color-scheme: light;
+}
+.dark {
+  color-scheme: dark;
+}
+
+/*
+ * 高さ基準ブレークポイント: 横向きスマホ (幅は十分だが高さ 350〜430px 程度) 向け。
+ * `short:p-2` のように使う。向き自体は Tailwind 組み込みの landscape: / portrait: を使う。
+ * ⚠️ 閾値は src/lib/viewport/useViewportOrientation.ts の SHORT_HEIGHT_MAX_PX と手動同期
+ *    (Tailwind のメディアクエリは CSS 変数を参照できない)
+ */
+@custom-variant short (@media (max-height: 500px));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-header: var(--header);
+  --color-header-foreground: var(--header-foreground);
+  --color-footer: var(--footer);
+  --color-footer-foreground: var(--footer-foreground);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  /* 意味色: -x = 塗り / -x-foreground = 塗りの上の文字 / -x-text = 素の背景に置く文字・アイコン */
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-text: var(--destructive-text);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-success-text: var(--success-text);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-info-text: var(--info-text);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-warning-text: var(--warning-text);
+  --color-overlay: var(--overlay);
+  --color-overlay-foreground: var(--overlay-foreground);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-surface: var(--surface);
+  --color-surface-foreground: var(--surface-foreground);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+/*
+ * 流体フォントスケール `text-fluid-xs` 〜 `text-fluid-5xl`。
+ * clamp(下限, N vmin, 上限) なので、ビューポートの短辺に比例して縮み縦横どちらでも破綻しない。
+ * キオスク・サイネージ・タブレット端末画面など「スクロール禁止・1 画面に収める」用途で、
+ * 固定 px (text-5xl 等) の代わりに使う。向き分岐は Tailwind 組み込みの portrait: / landscape:、
+ * 高さ不足は short:（上記）。余白の流体化は `p-[clamp(1rem,3vmin,2rem)]` の任意値で書く
+ * (レシピ: src/components/Layout/README.md「KioskFrame と 1 画面に収める画面」)。
+ */
+@theme {
+  --text-fluid-xs: clamp(0.75rem, 1.6vmin, 0.875rem);
+  --text-fluid-xs--line-height: 1.5;
+  --text-fluid-sm: clamp(0.875rem, 1.9vmin, 1rem);
+  --text-fluid-sm--line-height: 1.5;
+  --text-fluid-base: clamp(1rem, 2.2vmin, 1.25rem);
+  --text-fluid-base--line-height: 1.5;
+  --text-fluid-lg: clamp(1.125rem, 2.6vmin, 1.5rem);
+  --text-fluid-lg--line-height: 1.4;
+  --text-fluid-xl: clamp(1.25rem, 3vmin, 1.875rem);
+  --text-fluid-xl--line-height: 1.4;
+  --text-fluid-2xl: clamp(1.5rem, 3.6vmin, 2.25rem);
+  --text-fluid-2xl--line-height: 1.25;
+  --text-fluid-3xl: clamp(1.875rem, 4.5vmin, 3rem);
+  --text-fluid-3xl--line-height: 1.2;
+  --text-fluid-4xl: clamp(2.25rem, 5.6vmin, 3.75rem);
+  --text-fluid-4xl--line-height: 1.15;
+  --text-fluid-5xl: clamp(3rem, 7vmin, 4.5rem);
+  --text-fluid-5xl--line-height: 1.1;
+}

@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 
 import { Block } from "@/components/Layout/Block";
 import { Flex } from "@/components/Layout/Flex";
-import { Span } from "@/components/TextBlocks";
+import { Span } from "@/components/TextBlocks/Span";
 import { cn } from "@/lib/cn";
 
 /**
@@ -44,25 +44,25 @@ export function MetricCard({ title, value, decoration }: MetricCardProps) {
   return (
     <Block
       className={cn(
-        "relative flex flex-col gap-6 overflow-hidden rounded-xl bg-primary py-6 text-primary-foreground max-sm:gap-1",
+        "relative isolate flex flex-col gap-6 overflow-hidden rounded-xl bg-primary py-6 text-primary-foreground max-sm:gap-1",
         decoration.shadow,
       )}
     >
-      <span
+      <Block
         aria-hidden
         className={cn(
           "pointer-events-none absolute inset-0 bg-gradient-to-br opacity-80",
           decoration.gradient,
         )}
       />
-      <span
+      <Block
         aria-hidden
         className={cn(
           "pointer-events-none absolute -right-16 top-1/2 h-52 w-52 -translate-y-1/2 rounded-full blur-3xl",
           decoration.glow,
         )}
       />
-      <span
+      <Block
         aria-hidden
         className={cn(
           "pointer-events-none absolute -left-20 top-0 h-32 w-40 -translate-y-1/3 rotate-12 blur-2xl",
@@ -75,7 +75,7 @@ export function MetricCard({ title, value, decoration }: MetricCardProps) {
         </Span>
       </Block>
       <Block className="relative z-10 px-6 pt-0 sm:pt-1">
-        <Flex direction="column" gap="sm">
+        <Flex direction="column" gap="md">
           <Span className="text-primary-foreground text-3xl font-semibold tracking-tight drop-shadow-[0_12px_35px_color-mix(in_oklch,_var(--color-overlay)_45%,_transparent)] sm:text-[2.5rem] lg:text-5xl">
             {value}
           </Span>

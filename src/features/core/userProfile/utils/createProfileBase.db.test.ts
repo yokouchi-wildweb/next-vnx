@@ -2,7 +2,7 @@
 // createProfileBase の audit と updateByUserId の実 DB テスト（audit_logs に行が入ること、空の配列が null になること）。
 // 開発 DB に専用の表 test_profile_audit_items を作り、終了時に DROP する。audit_logs には target_type `testProfileAudit` の行を作り、終了時に消す。
 // DATABASE_URL が無ければ全件 skip。先に audit_logs が push 済みであること。
-// 実行: pnpm test:profile-base-db
+// 実行: pnpm test --db src/features/core/userProfile/utils/createProfileBase.db.test.ts
 
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
@@ -14,7 +14,7 @@ import { config as loadEnv } from "dotenv";
 import { sql } from "drizzle-orm";
 import { pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 
-const envFile = resolve(process.cwd(), process.env.APP_ENV ?? ".env.development");
+const envFile = resolve(process.cwd(), process.env.ENV_FILE ?? ".env.development");
 if (existsSync(envFile)) loadEnv({ path: envFile, quiet: true });
 
 const skip = (process.env.DATABASE_URL ?? "").trim().length === 0;
@@ -32,7 +32,7 @@ const TestTable = pgTable("test_profile_audit_items", {
 
 describe("createProfileBase の audit（実 DB）", { skip }, () => {
   let db: typeof import("@/lib/drizzle").db;
-  let runAsSystem: typeof import("@/lib/audit/context").runAsSystem;
+  let runAsSystem: typeof import("@/lib/audit/server").runAsSystem;
   let base: import("../types").ProfileBase;
   let before0 = 0;
 
@@ -42,7 +42,7 @@ describe("createProfileBase の audit（実 DB）", { skip }, () => {
 
   before(async () => {
     ({ db } = await import("@/lib/drizzle"));
-    ({ runAsSystem } = await import("@/lib/audit/context"));
+    ({ runAsSystem } = await import("@/lib/audit/server"));
     const { auditLogger } = await import("@/features/core/auditLog/services/server");
     const { createProfileBase } = await import("./createProfileBase");
     before0 = await countAll();

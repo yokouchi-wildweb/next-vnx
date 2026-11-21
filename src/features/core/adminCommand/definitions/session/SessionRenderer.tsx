@@ -3,8 +3,12 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { useRouter } from "next/navigation";
-import { ArrowLeftIcon, Loader2Icon } from "lucide-react";
+import { useRouter } from "@/lib/unsavedGuard";
+import { ArrowLeftIcon } from "lucide-react";
+import { Button } from "@/components/Button/Button";
+import { Flex } from "@/components/Layout/Flex";
+import { Span } from "@/components/TextBlocks/Span";
+import { InlineLoader } from "@/components/Overlays/Loading";
 
 import {
   Command,
@@ -13,7 +17,7 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
-} from "@/components/Overlays/CommandPrimitives";
+} from "@/components/Primitives/Command";
 import type { CategoryRendererProps } from "@/features/core/adminCommand/base/types";
 import { useLogout } from "@/features/core/auth/hooks/useLogout";
 import { useSessionRefresh } from "@/features/core/auth/hooks/useSessionRefresh";
@@ -92,10 +96,7 @@ export function SessionRenderer({ onClose, onBack }: CategoryRendererProps) {
     return (
       <Command className="[&_[cmdk-group-heading]]:text-muted-foreground [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group]]:px-2 [&_[cmdk-group]:not([hidden])_~[cmdk-group]]:pt-0 [&_[cmdk-input-wrapper]_svg]:h-5 [&_[cmdk-input-wrapper]_svg]:w-5 [&_[cmdk-input]]:h-12 [&_[cmdk-item]]:px-2 [&_[cmdk-item]]:py-3 [&_[cmdk-item]_svg]:h-5 [&_[cmdk-item]_svg]:w-5">
         <CommandList>
-          <div className="flex items-center justify-center gap-3 py-8 text-muted-foreground">
-            <Loader2Icon className="size-5 animate-spin" />
-            <span>{processing.message}</span>
-          </div>
+          <InlineLoader message={processing.message} />
         </CommandList>
       </Command>
     );
@@ -106,14 +107,17 @@ export function SessionRenderer({ onClose, onBack }: CategoryRendererProps) {
       key="session"
       className="[&_[cmdk-group-heading]]:text-muted-foreground [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group]]:px-2 [&_[cmdk-group]:not([hidden])_~[cmdk-group]]:pt-0 [&_[cmdk-input-wrapper]_svg]:h-5 [&_[cmdk-input-wrapper]_svg]:w-5 [&_[cmdk-input]]:h-12 [&_[cmdk-item]]:px-2 [&_[cmdk-item]]:py-3 [&_[cmdk-item]_svg]:h-5 [&_[cmdk-item]_svg]:w-5"
     >
-      <div className="flex items-center gap-2 border-b">
-        <button
+      <Flex align="center" gap="xs" className="border-b">
+        <Button
           type="button"
+          variant="none"
+          size="none"
+          propagateClick
           onClick={onBack}
           className="p-1 ml-2 hover:bg-accent rounded"
         >
           <ArrowLeftIcon className="size-4" />
-        </button>
+        </Button>
         <CommandInput
           placeholder="セッション操作を検索..."
           value={searchValue}
@@ -122,7 +126,7 @@ export function SessionRenderer({ onClose, onBack }: CategoryRendererProps) {
           inputMode="email"
           autoFocus
         />
-      </div>
+      </Flex>
       <CommandList>
         <CommandEmpty>項目が見つかりません</CommandEmpty>
         <CommandGroup heading="セッション管理">
@@ -133,12 +137,17 @@ export function SessionRenderer({ onClose, onBack }: CategoryRendererProps) {
               value={`${item.label} ${item.description ?? ""} ${item.keywords?.join(" ") ?? ""}`}
               onSelect={() => handleSelect(item.id)}
             >
-              {item.icon && <span className="mr-2">{item.icon}</span>}
-              <span>{item.label}</span>
+              {item.icon && <Span inline className="mr-2">{item.icon}</Span>}
+              <Span inline>{item.label}</Span>
               {item.description && (
-                <span className="ml-2 text-muted-foreground text-xs group-data-[selected=true]:text-accent-foreground">
+                <Span
+                size="xs"
+                weight="inherit"
+                tone="muted"
+                className="ml-2 group-data-[selected=true]:text-accent-foreground"
+              >
                   {item.description}
-                </span>
+                </Span>
               )}
             </CommandItem>
           ))}

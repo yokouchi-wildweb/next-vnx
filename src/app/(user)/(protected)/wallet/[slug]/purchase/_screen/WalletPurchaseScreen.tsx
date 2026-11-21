@@ -6,7 +6,7 @@
 import { UserPageTitle } from "@/app/(user)/_layout/PageTitle";
 import { UserPage } from "@/app/(user)/_layout/UserPage";
 import { Stack } from "@/components/Layout/Stack";
-import type { ScreenProps } from "@/lib/screens/types";
+import type { ScreenProps } from "@/lib/screens";
 import { WalletPurchase } from "@/features/core/wallet/components/WalletPurchase";
 
 import { loadWalletPurchaseScreen, type WalletPurchaseScreenParams } from "./loader";
@@ -16,7 +16,7 @@ export async function WalletPurchaseScreen(props: ScreenProps<WalletPurchaseScre
 
   return (
     <UserPage containerType="narrowStack">
-      <Stack space={6}>
+      <Stack gap="lg">
         <UserPageTitle>{data.label}購入</UserPageTitle>
         <WalletPurchase slug={data.slug} />
       </Stack>

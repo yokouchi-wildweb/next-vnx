@@ -2,10 +2,8 @@
 
 import { type ReactNode, useEffect } from "react";
 
+import { Block } from "@/components/Layout/Block";
 import { useElementSize } from "@/hooks/useElementSize";
-
-/** banner slot の帯の要素 id */
-export const APP_BANNER_ELEMENT_ID = "app-banner" as const;
 
 type BannerProps = {
   readonly children: ReactNode;
@@ -26,8 +24,8 @@ export function Banner({ children, onHeightChange }: BannerProps) {
   }, [height, onHeightChange]);
 
   return (
-    <div id={APP_BANNER_ELEMENT_ID} ref={ref} className="fixed inset-x-0 top-0 header-layer">
+    <Block data-slot="app-banner" ref={ref} className="fixed inset-x-0 top-0 header-layer pt-[var(--app-safe-area-top)] pl-[var(--app-safe-area-left)] pr-[var(--app-safe-area-right)]">
       {children}
-    </div>
+    </Block>
   );
 }

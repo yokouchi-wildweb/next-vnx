@@ -69,7 +69,7 @@ breakpoint: 768px
 | text location | outside 3D (below) | inside 3D (translateZ) |
 | text width | size*1.0 | size*0.6 |
 
-hook: useViewportSizeStore
+hook: useViewportSize
 
 ## PentagonCard
 
@@ -131,7 +131,7 @@ vertices at 72° intervals from center (50%,50%), radius 50%
 
 ### state
 - activeIndex: current card (useState)
-- cardSize: responsive (useViewportSizeStore)
+- cardSize: responsive (useViewportSize)
 
 ### data
 ```ts
@@ -181,5 +181,5 @@ all defined in constants.ts for easy adjustment
 ## dependencies
 - @/lib/cn
 - @/utils/assets (imgPath)
-- @/stores/viewportSize (useViewportSizeStore)
+- @/lib/viewport (useViewportSize)
 - next/image

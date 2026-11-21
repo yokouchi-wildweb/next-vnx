@@ -1,45 +1,28 @@
 "use client";
 
-import axios, { AxiosError } from "axios";
 import { useState } from "react";
 import { CircleCheck, CircleX } from "lucide-react";
 
-import { SoftBadge } from "@/components/Badge";
-import { Button } from "@/components/Form/Button/Button";
-import { Input, NumberInput, SwitchInput } from "@/components/Form/Input/Manual";
+import { SoftBadge } from "@/components/Badge/SoftBadge";
+import { Button } from "@/components/Button/Button";
+import { Input } from "@/components/Input/Input";
+import { NumberInput } from "@/components/Input/NumberInput";
+import { SwitchInput } from "@/components/Input/SwitchInput";
 import { Block } from "@/components/Layout/Block";
 import { Flex } from "@/components/Layout/Flex";
 import { Stack } from "@/components/Layout/Stack";
-import { Para, Span } from "@/components/TextBlocks";
+import { Para } from "@/components/TextBlocks/Para";
+import { Span } from "@/components/TextBlocks/Span";
 import { MediaInput } from "@/lib/mediaInputSuite";
-
-/** ストリクトモード時の必須 3 点チェックの個別結果（lib/aiVision の BankTransferStrictChecks と同期） */
-type StrictChecks = {
-  senderNameConfirmed: boolean;
-  identifierConfirmed: boolean;
-  amountConfirmed: boolean;
-  detectedSenderName: string | null;
-};
-
-type JudgmentResult = {
-  isLikelyBankTransfer: boolean;
-  confidence: number;
-  imageType: "photo" | "screenshot" | "other";
-  reason: string;
-  /** ストリクトモード時のみ付与される */
-  strictChecks?: StrictChecks;
-};
-
-type ApiError = { message?: string };
+import { useBankTransferVisionDemo } from "@/features/core/demo/hooks/useBankTransferVisionDemo";
+import type { DemoJudgmentResult, DemoStrictChecks } from "@/features/core/demo/types/bankTransferVision";
 
 const ACCEPTED_MIME_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"];
 
 export const BankTransferVisionDemo = () => {
   const [file, setFile] = useState<File | null>(null);
   const [resetSignal, setResetSignal] = useState(0);
-  const [loading, setLoading] = useState(false);
-  const [result, setResult] = useState<JudgmentResult | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { judge, clear, clearResult, result, loading, error } = useBankTransferVisionDemo();
   // ストリクトモード（振込人名・識別数字・金額の 3 点確認）の切り替えと期待値
   const [strictMode, setStrictMode] = useState(false);
   const [expectedIdentifier, setExpectedIdentifier] = useState("");
@@ -52,45 +35,22 @@ export const BankTransferVisionDemo = () => {
 
   const handleJudge = async () => {
     if (!file || !canJudge) return;
-    setLoading(true);
-    setError(null);
-    setResult(null);
-
-    try {
-      const formData = new FormData();
-      formData.append("file", file);
-      if (strictMode) {
-        formData.append("expectedIdentifier", expectedIdentifier.trim());
-        formData.append("expectedAmount", String(expectedAmount));
-      }
-      const res = await axios.post<JudgmentResult>(
-        "/api/demo/bank-transfer-vision",
-        formData,
-      );
-      setResult(res.data);
-    } catch (e) {
-      if (e instanceof AxiosError) {
-        const data = e.response?.data as ApiError | undefined;
-        setError(data?.message ?? e.message);
-      } else if (e instanceof Error) {
-        setError(e.message);
-      } else {
-        setError("判定に失敗しました");
-      }
-    } finally {
-      setLoading(false);
-    }
+    await judge({
+      file,
+      strict: strictMode
+        ? { expectedIdentifier: expectedIdentifier.trim(), expectedAmount: expectedAmount ?? 0 }
+        : undefined,
+    });
   };
 
   const handleReset = () => {
     setFile(null);
-    setResult(null);
-    setError(null);
+    clear();
     setResetSignal((n) => n + 1);
   };
 
   return (
-    <Stack space={6}>
+    <Stack gap="lg">
       <MediaInput
         accept={ACCEPTED_MIME_TYPES.join(",")}
         validationRule={{
@@ -100,13 +60,12 @@ export const BankTransferVisionDemo = () => {
         helperText="jpeg / png / gif / webp、最大5MB"
         onFileChange={(next) => {
           setFile(next);
-          setResult(null);
-          setError(null);
+          clear();
         }}
         resetSignal={resetSignal}
       />
 
-      <Stack space={3}>
+      <Stack gap="sm">
         <SwitchInput
           value={strictMode}
           label="ストリクトモード"
@@ -114,15 +73,14 @@ export const BankTransferVisionDemo = () => {
           onChange={(next) => {
             setStrictMode(next);
             // モード切替後の結果は前提が異なるためクリアする
-            setResult(null);
-            setError(null);
+            clear();
           }}
         />
 
         {strictMode && (
-          <Block padding="md" className="rounded-lg border border-border bg-card">
-            <Stack space={3}>
-              <Stack space={1}>
+          <Block padding={{ base: "sm", sm: "md" }} className="rounded-lg border border-border bg-card">
+            <Stack gap="sm">
+              <Stack gap="2xs">
                 <Span size="sm" weight="medium">
                   識別数字（振込人名の前後に付与されている想定の数字）
                 </Span>
@@ -132,11 +90,11 @@ export const BankTransferVisionDemo = () => {
                   inputMode="numeric"
                   onChange={(e) => {
                     setExpectedIdentifier(e.target.value);
-                    setResult(null);
+                    clearResult();
                   }}
                 />
               </Stack>
-              <Stack space={1}>
+              <Stack gap="2xs">
                 <Span size="sm" weight="medium">
                   振込金額（円）
                 </Span>
@@ -147,7 +105,7 @@ export const BankTransferVisionDemo = () => {
                   placeholder="例: 10000"
                   onChange={(next) => {
                     setExpectedAmount(next);
-                    setResult(null);
+                    clearResult();
                   }}
                 />
               </Stack>
@@ -181,15 +139,15 @@ export const BankTransferVisionDemo = () => {
   );
 };
 
-const ResultView = ({ result }: { result: JudgmentResult }) => {
+const ResultView = ({ result }: { result: DemoJudgmentResult }) => {
   return (
-    <Stack space={4} className="rounded-lg border bg-card p-4">
-      <div className="flex items-center gap-3">
+    <Stack gap="md" className="rounded-lg border bg-card p-4">
+      <Flex align="center" gap="sm">
         <SoftBadge variant={result.isLikelyBankTransfer ? "success" : "destructive"}>
           {result.isLikelyBankTransfer ? "通過候補" : "却下候補"}
         </SoftBadge>
         <SoftBadge variant="muted">{imageTypeLabel(result.imageType)}</SoftBadge>
-      </div>
+      </Flex>
 
       {/* ストリクトモード時は本番 UI と同様に 3 点チェックリストのみ表示
           （確信度は生レスポンス JSON で確認可能） */}
@@ -199,14 +157,14 @@ const ResultView = ({ result }: { result: JudgmentResult }) => {
         <ConfidenceBar value={result.confidence} />
       )}
 
-      <div>
+      <Block>
         <Para size="sm" weight="medium">
           判定根拠
         </Para>
         <Para tone="muted" size="sm">
           {result.reason}
         </Para>
-      </div>
+      </Block>
 
       <details className="text-sm">
         <summary className="cursor-pointer text-muted-foreground">生レスポンス JSON</summary>
@@ -222,7 +180,7 @@ const ResultView = ({ result }: { result: JudgmentResult }) => {
  * ストリクトモードの必須 3 点チェック結果の一覧表示。
  * 読み取れた振込人名も補足表示してプロンプト調整の手がかりにする。
  */
-const StrictCheckList = ({ checks }: { checks: StrictChecks }) => {
+const StrictCheckList = ({ checks }: { checks: DemoStrictChecks }) => {
   const items: { label: string; confirmed: boolean }[] = [
     { label: "振込人名の確認", confirmed: checks.senderNameConfirmed },
     { label: "識別数字の確認（名前の前後）", confirmed: checks.identifierConfirmed },
@@ -230,13 +188,13 @@ const StrictCheckList = ({ checks }: { checks: StrictChecks }) => {
   ];
 
   return (
-    <Stack space={1}>
+    <Stack gap="2xs">
       {items.map(({ label, confirmed }) => (
         <Flex key={label} gap="xs" align="center">
           {confirmed ? (
-            <CircleCheck aria-hidden className="h-4 w-4 shrink-0 text-success" />
+            <CircleCheck aria-hidden className="h-4 w-4 shrink-0 text-success-text" />
           ) : (
-            <CircleX aria-hidden className="h-4 w-4 shrink-0 text-destructive" />
+            <CircleX aria-hidden className="h-4 w-4 shrink-0 text-destructive-text" />
           )}
           <Span size="sm" tone={confirmed ? "default" : "destructive"}>
             {label}
@@ -255,22 +213,22 @@ const StrictCheckList = ({ checks }: { checks: StrictChecks }) => {
 const ConfidenceBar = ({ value }: { value: number }) => {
   const tone = value >= 70 ? "bg-success" : value >= 40 ? "bg-warning" : "bg-destructive";
   return (
-    <div>
-      <div className="flex justify-between text-sm">
+    <Block>
+      <Flex justify="between" className="text-sm">
         <Span tone="muted">確信度</Span>
         <Span weight="medium">{value} / 100</Span>
-      </div>
-      <div className="mt-1 h-2 w-full overflow-hidden rounded bg-muted">
-        <div
+      </Flex>
+      <Block className="mt-1 h-2 w-full overflow-hidden rounded bg-muted">
+        <Block
           className={`h-full transition-all ${tone}`}
           style={{ width: `${value}%` }}
         />
-      </div>
-    </div>
+      </Block>
+    </Block>
   );
 };
 
-const imageTypeLabel = (type: JudgmentResult["imageType"]): string => {
+const imageTypeLabel = (type: DemoJudgmentResult["imageType"]): string => {
   switch (type) {
     case "photo":
       return "写真";

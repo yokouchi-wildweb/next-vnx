@@ -2,6 +2,7 @@
 # 書式: <kind> <glob>  # 理由 | `!<glob>` = その前までに当たった規則を外す | 最後に当たった規則が効く
 # kind: edit(書き換え可)/ add(足すのは可、基準にあるファイルの書き換えは違反)/ region(fork entries の対の中だけ)/ marker(`fork entries below` の行より下だけ)
 #       append(基準の中身を先頭に残したままの追記だけ)/ generated(生成物、書き換えを問わない)/ debt(upstream の負債)
+#       self(型 5: 各リポが自分の版を持つ。1 ファイル 1 行・ぴったりのパス、行を足すのは Tier1 だけ)
 # どの kind でも、基準にあるファイルの削除・rename は違反。仕様: README.md「受け口の一覧」
 
 # リポジトリ直下(依存・ビルド・接続の設定は fork が足すのを避けられない)
@@ -13,138 +14,348 @@ edit next.config.ts  # fork のビルド設定
 edit .mcp.json  # エージェントの接続設定
 edit README.md  # fork のプロジェクトの説明
 edit eslint.config.fork.mjs  # fork の ESLint の設定(eslint.config.mjs が読み足す。eslint.config.mjs 自体は upstream)
+edit firebase.json  # fork の Firebase の配備設定(firestore のルール・インデックスを足す。storage は upstream の全拒否のまま)
 # tsconfig.json は受け口の外(paths の不足は upstream で直す、L1.8)。AGENTS.md も外(Next が書き足す区画は生成器の区画として除く)
 
-# 値(config の再設計までは全体。値とキーを区別しない)
-edit src/config/**  # CLAUDE.md CORE_FILES config
-
-# スタイルと素材(直下の CSS = fork の入口。_base/ は upstream)
-edit src/styles/*.css  # CLAUDE.md CORE_FILES downstream_owned
+# 素材(src の外)
 edit public/assets/imgs/logos/**  # ブランドのロゴ(logoPath で差し替える前提の素材)
-edit src/app/favicon.ico  # ブランドの favicon
 
-# 画面(1 行スイッチと fork の部品)
-edit src/app/**/page.tsx  # 1 行スイッチ
+# 開発の道具(scripts の中、上流のフォルダに fork が足す所)
+add scripts/workflow/devcheck/items/*.json  # 確かめの fork の項目(1 項目 1 ファイル。scripts/workflow/devcheck/items/README.md)
+
+# src の下の行は全部この生成区画(4 つの型: 画面の差し替え = ルート・1 行スイッチ / 受け口と上書き = 拡張点の宣言 / 置き場 = placement の宣言 / 生成物と区画 = 生成器の gate.json)。fork の項目は印なしの名前(D137)
+# === AUTO-GENERATED intake START ===
+# pnpm generate extensions が拡張点の宣言(extensionPoints.ts)・ルート・1 行スイッチ・生成器の gate.json から書く。手で編集しない(ずれは pnpm check extensions が止める)
+edit src/app/favicon.ico  # 置き場 appIcon(src/app/_layout/extensionPoints.ts)
+edit src/business/**  # 置き場 businessValues(src/lib/business/extensionPoints.ts)
+edit src/config/**  # 置き場 configValues(src/lib/districtMap/extensionPoints.ts)
+append src/lib/CATALOG.md  # 置き場 catalogSections(src/lib/folderCatalog/extensionPoints.ts)
+append src/components/CATALOG.md  # 置き場 componentsCatalogSections(src/lib/folderCatalog/extensionPoints.ts)
+append src/hooks/CATALOG.md  # 置き場 hooksCatalogSections(src/lib/folderCatalog/extensionPoints.ts)
+append src/utils/CATALOG.md  # 置き場 utilsCatalogSections(src/lib/folderCatalog/extensionPoints.ts)
+edit src/app/**/_components/**  # 置き場 forkScreenParts(src/lib/screens/extensionPoints.ts)
+edit src/styles/*.css  # 置き場 rootStyles(src/styles/core/extensionPoints.ts)
+edit src/app/(marketing)/entry/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/(auth)/demo-login/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/(auth)/email/verify/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/(auth)/forgot-password/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/(auth)/login/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/(auth)/logout/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/(auth)/password/reset/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/(auth)/reactivate/complete/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/(auth)/reactivate/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/(auth)/restricted/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/(auth)/signup-closed/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/(auth)/signup/complete/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/(auth)/signup/email-sent/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/(auth)/signup/oauth/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/(auth)/signup/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/(auth)/signup/register/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/(auth)/signup/verify/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/(legal)/privacy-policy/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/(legal)/terms/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/(legal)/tradelaw/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/(protected)/messages/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/(protected)/mypage/account/email/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/(protected)/mypage/account/notifications/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/(protected)/mypage/account/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/(protected)/mypage/account/password/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/(protected)/mypage/account/phone/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/(protected)/mypage/account/profile/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/(protected)/mypage/invite/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/(protected)/mypage/other/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/(protected)/mypage/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/(protected)/mypage/pause/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/(protected)/mypage/withdraw/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/(protected)/wallet/[[]slug[]]/history/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/(protected)/wallet/[[]slug[]]/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/(protected)/wallet/[[]slug[]]/purchase/awaiting-review/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/(protected)/wallet/[[]slug[]]/purchase/bank-transfer/[[]requestId[]]/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/(protected)/wallet/[[]slug[]]/purchase/callback/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/(protected)/wallet/[[]slug[]]/purchase/complete/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/(protected)/wallet/[[]slug[]]/purchase/failed/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/(protected)/wallet/[[]slug[]]/purchase/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/(protected)/wallet/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/(public)/services/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/(public)/unsubscribe/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/demo/async-picker-modal/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/demo/bank-transfer-vision/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/demo/block-appearance/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/demo/dummy-payment/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/demo/fade-slider/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/demo/field-layout/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/demo/fingerprint/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/demo/form-components/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/demo/google-popup/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/demo/google-redirect/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/demo/media-input/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/demo/overlay/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/demo/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/demo/popover/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/demo/scroll-slider/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/demo/seamless-av/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/demo/seamless-av/play/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/demo/seamless-video/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/demo/sortable-list/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/demo/status-badge/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/demo/tables/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/draft/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/maintenance/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/(protected)/audit-logs/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/(protected)/bank-transfer-reviews/[[]status[]]/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/(protected)/chat-rooms/[[]id[]]/edit/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/(protected)/chat-rooms/new/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/(protected)/chat-rooms/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/(protected)/coupons/[[]id[]]/edit/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/(protected)/coupons/affiliate/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/(protected)/coupons/invite/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/(protected)/coupons/new/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/(protected)/coupons/official/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/(protected)/messaging/overrides/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/(protected)/messaging/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/(protected)/messaging/templates/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/(protected)/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/(protected)/sample-categories/[[]id[]]/edit/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/(protected)/sample-categories/new/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/(protected)/sample-categories/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/(protected)/sample-tags/[[]id[]]/edit/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/(protected)/sample-tags/new/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/(protected)/sample-tags/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/(protected)/samples/[[]id[]]/edit/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/(protected)/samples/new/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/(protected)/samples/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/(protected)/samples/sort/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/(protected)/saves/[[]id[]]/edit/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/(protected)/saves/new/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/(protected)/saves/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/(protected)/settings/[[]section[]]/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/(protected)/settings/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/(protected)/user-groups/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/(protected)/user-tags/[[]id[]]/edit/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/(protected)/user-tags/new/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/(protected)/user-tags/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/(protected)/users/demo/new/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/(protected)/users/demo/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/(protected)/users/general/[[]id[]]/edit/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/(protected)/users/general/new/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/(protected)/users/general/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/(protected)/users/system/[[]id[]]/edit/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/(protected)/users/system/new/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/(protected)/users/system/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/login/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/setup/page.tsx  # 画面の 1 行スイッチ
+edit src/app/debug/page.tsx  # 画面の 1 行スイッチ
+edit src/app/lab/001-basic-scene/page.tsx  # 画面の 1 行スイッチ
+edit src/app/lab/002-ai-dialogue/page.tsx  # 画面の 1 行スイッチ
+edit src/app/lab/003-save-load/page.tsx  # 画面の 1 行スイッチ
+edit src/app/lab/004-tunnel-background/page.tsx  # 画面の 1 行スイッチ
+edit src/app/lab/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(marketing)/layout.tsx  # 枠の 1 行スイッチ
+edit src/app/(user)/(protected)/mypage/layout.tsx  # 枠の 1 行スイッチ
 edit src/app/(user)/layout.tsx  # 枠の 1 行スイッチ
 edit src/app/admin/layout.tsx  # 枠の 1 行スイッチ
-edit src/app/(user)/(protected)/mypage/layout.tsx  # 枠の 1 行スイッチ
-edit src/app/**/_components/**  # upstream のルートの fork の部品
-edit src/app/_layout/adminCommand/categories/*.*.tsx  # 管理者コマンドのカテゴリ
-edit src/app/**/_layout/**/*.*.tsx  # 枠のドット区切り名のカスタム(D41)
-edit src/app/**/_screen/**/*.*.tsx  # Screen の隣のドット区切り名
-edit src/app/_providers/ForkProviders.tsx  # AppProviders の fork の口(D30 K8。上流は空、多段は同じファイルを書き換える)
-!src/app/**/*.test.tsx  # テストはドット区切り名のカスタムではない
-
-# 結線(fork のドット名の wiring。上流の wiring の置き換えは無い。検査: pnpm test:wiring が fork_id: と台帳名で ID を確かめる)
-edit src/wiring/*.*.ts  # src/wiring/README.md「fork の wiring」(D5 K5)
-edit src/wiring/*.*.tsx  # 同上(client 用 <名前>.client.<fork ID>.tsx)
-!src/wiring/*.test.*  # テストはドット区切り名のカスタムではない
-
-# proxy の枠と機能を閉じる規則(fork のドット名。上流の index.ts・規則は編集しない。検査: pnpm extensions:check・test:feature-gate)
-edit src/proxies/*.*.ts  # src/proxies/README.md「骨組みと枠」(D11 K2)
-edit src/proxies/featureGateRules/*.*.ts  # src/proxies/README.md「規則の書き方」(D15)
-edit src/proxies/*.*/**  # 枠の項目のフォルダ形 <名前>.<fork の名前>/index.ts(scripts/extensions/README.md)
-edit src/proxies/featureGateRules/*.*/**  # 規則のフォルダ形
-edit scripts/tasks/*.*.ts  # ワンショット・任意タスクの fork の項目(scripts/tasks/README.md)
-edit scripts/proxies/alwaysOnExceptions.*.mjs  # src/proxies/README.md「常時実行の入口」の fork の口(L1.24)
-edit src/features/core/analytics/rollupMetrics/*.*.ts  # 日次ロールアップのメトリクス
-edit src/features/core/analytics/rollupMetrics/*.*/**  # フォルダ形
-edit src/features/core/analytics/services/server/coinIssuance/sources/*.*.ts  # コイン創出のソース
-edit src/features/core/analytics/services/server/coinIssuance/sources/*.*/**  # フォルダ形
-edit src/features/core/user/reservedNames/*.*.ts  # 表示名の予約名プロバイダ
-edit src/features/core/user/reservedNames/*.*/**  # フォルダ形
-edit src/features/core/user/cleanupHandlers/*.*.ts  # 退会の後片付け
-edit src/features/core/user/cleanupHandlers/*.*/**  # フォルダ形
-edit src/features/core/interactionTracking/targetRules/*.*.ts  # 計測対象の規則
-edit src/features/core/interactionTracking/targetRules/*.*/**  # フォルダ形
-edit src/features/core/pairedDevice/kinds/*.*.ts  # 登録端末の種類
-edit src/features/core/pairedDevice/kinds/*.*/**  # フォルダ形
-edit src/features/core/purchaseRequest/services/server/completion/strategies/*.*.ts  # 購入完了戦略
-edit src/features/core/purchaseRequest/services/server/completion/strategies/*.*/**  # フォルダ形
-edit src/features/core/purchaseRequest/services/server/hooks/definitions/*.*.ts  # 購入完了ポストフック
-edit src/features/core/purchaseRequest/services/server/hooks/definitions/*.*/**  # フォルダ形
-edit src/features/core/milestone/services/server/definitions/*.*.ts  # マイルストーン定義
-edit src/features/core/milestone/services/server/definitions/*.*/**  # フォルダ形
-edit src/features/core/referralReward/rewardGroups/*.*.ts  # 報酬グループ
-edit src/features/core/referralReward/rewardGroups/*.*/**  # フォルダ形
-edit src/features/core/referralReward/services/server/handlers/*.*.ts  # 報酬ハンドラー
-edit src/features/core/referralReward/services/server/handlers/*.*/**  # フォルダ形
-edit src/features/core/batchJob/jobHandlers/*.*.ts  # バッチジョブハンドラ
-edit src/features/core/batchJob/jobHandlers/*.*/**  # フォルダ形
-edit src/features/core/purchaseRequest/services/server/payment/sessionEnricher.ts  # 1 行スイッチ(決済セッションのエンリッチャー)
-edit src/features/core/couponIssuerGrant/services/server/programConfig.ts  # 1 行スイッチ(クーポン発行者プログラム)
-edit src/features/core/auth/services/server/onDemoUserCreated.ts  # 1 行スイッチ(デモユーザー作成後のフック)
-edit src/features/core/milestone/components/renderers/*.*.ts  # マイルストーンのレンダラー
-edit src/features/core/milestone/components/renderers/*.*.tsx  # マイルストーンのレンダラー
-edit src/features/core/milestone/components/renderers/*.*/**  # フォルダ形
-edit src/features/core/adminCommand/navigationItems/*.*.ts  # 管理者コマンドのナビゲーション先
-edit src/features/core/adminCommand/navigationItems/*.*/**  # フォルダ形
-edit src/app/_layout/adminCommand/categories/*.*.ts  # 管理者コマンドのカテゴリ
-edit src/app/_layout/adminCommand/categories/*.*/**  # フォルダ形
-edit src/app/_layout/adminCommand/plugins/*.*.ts  # 管理者コマンドのプラグイン
-edit src/app/_layout/adminCommand/plugins/*.*.tsx  # 管理者コマンドのプラグイン
-edit src/app/_layout/adminCommand/plugins/*.*/**  # フォルダ形
-edit src/features/core/wallet/services/server/notification/adjustmentNotificationTemplate.ts  # 1 行スイッチ(残高調整の通知の組み立て)
-edit src/features/core/auth/components/Registration/RateLimitWarningContent.tsx  # 1 行スイッチ(重複登録の警告の本文)
-edit src/features/core/setting/fields/*.*.ts  # 設定のキー(fork のキー・上流のキーの *.override.ts)
-edit src/features/core/setting/sections/*.*.ts  # 設定のセクション(fork のセクション・上流のセクションの *.override.ts)
-edit src/features/core/coupon/adminSectionTabs/*.*.ts  # クーポン管理画面のセクションタブ
-edit src/features/core/coupon/adminSectionTabs/*.*/**  # フォルダ形
-edit src/features/core/storageObject/purposes/*.*.ts  # ファイル用途
-edit src/features/core/storageObject/purposes/*.*/**  # フォルダ形
-edit src/wiring/dbAgent/extraTools/*.*.ts  # DB エージェントの追加ツール
-edit src/wiring/dbAgent/extraTools/*.*/**  # フォルダ形
-edit src/wiring/dbAgent/promptFragments/*.*.ts  # DB エージェントのプロンプト断片
-edit src/wiring/dbAgent/promptFragments/*.*/**  # フォルダ形
-edit src/wiring/dbAgent/suffixProviders/*.*.ts  # DB エージェントのサフィックスのプロバイダ
-edit src/wiring/dbAgent/suffixProviders/*.*/**  # フォルダ形
-edit src/wiring/formInputs/inputs/*.*.ts  # 独自の入力部品の登録
-edit src/wiring/formInputs/inputs/*.*.tsx  # 同上
-edit src/wiring/formInputs/inputs/*.*/**  # フォルダ形
-edit src/**/extensionPoints.*.ts  # fork の拡張点の宣言(上流の持ち主のフォルダに足す点、scripts/extensions/README.md)
-!src/proxies/**/*.test.*  # テストはドット区切り名のカスタムではない
-
-# ドメインと定期タスクの上書き
-edit src/app/api/cron/*/override.ts  # cron の時刻変更・停止
-edit src/features/**/services/server/domainEntry.override.ts  # core の access の上書き
-edit src/features/core/user/roles/*.role.override.ts  # ロールの上書き(label・hasProfile・enabled)
-edit src/features/core/user/coreRoles/*.role.override.ts  # core ロールの上書き(label・hasProfile)
-edit src/features/core/userProfile/profiles/*.profile.override.ts  # プロフィールの上書き(tags・searchFields・audit)
-add src/features/core/user/roles/*.role.json  # fork が足すロール(上流の JSON の変更は *.role.override.ts)
-add src/features/core/userProfile/profiles/*.profile.json  # fork が足すプロフィール(上流の JSON の変更は *.profile.override.ts)
+add src/app/(user)/demo/*/_demo.ts  # 受け口 demoPages
+add src/app/_layout/adminCommand/categories/*.{ts,tsx}  # 受け口 categories
+add src/app/_layout/adminCommand/categories/*/**  # 受け口 categories(フォルダ形)
+add src/app/_layout/adminCommand/plugins/*.{ts,tsx}  # 受け口 plugins
+add src/app/_layout/adminCommand/plugins/*/**  # 受け口 plugins(フォルダ形)
+add src/featureGate/alwaysOnExceptions/*.{ts,tsx}  # 受け口 alwaysOnExceptions・alwaysOnRegistries
+add src/featureGate/alwaysOnExceptions/*/**  # 受け口 alwaysOnExceptions・alwaysOnRegistries(フォルダ形)
+add src/featureGate/dependencyExceptions/*.{ts,tsx}  # 受け口 dependencyExceptions
+add src/featureGate/dependencyExceptions/*/**  # 受け口 dependencyExceptions(フォルダ形)
+add src/featureGate/required/*.{ts,tsx}  # 受け口 required
+add src/featureGate/required/*/**  # 受け口 required(フォルダ形)
+add src/featureGate/rules/*.{ts,tsx}  # 受け口 rules
+add src/featureGate/rules/*/**  # 受け口 rules(フォルダ形)
+add src/features/core/admin/dashboard/sections/*.{ts,tsx}  # 受け口 dashboardSections
+add src/features/core/admin/dashboard/sections/*/**  # 受け口 dashboardSections(フォルダ形)
+add src/features/core/admin/menu/categories/*.{ts,tsx}  # 受け口 menuCategories
+add src/features/core/admin/menu/categories/*/**  # 受け口 menuCategories(フォルダ形)
+add src/features/core/admin/menu/items/*.{ts,tsx}  # 受け口 menuItems
+add src/features/core/admin/menu/items/*/**  # 受け口 menuItems(フォルダ形)
+add src/features/core/adminCommand/navigationItems/*.{ts,tsx}  # 受け口 navigationItems
+add src/features/core/adminCommand/navigationItems/*/**  # 受け口 navigationItems(フォルダ形)
+add src/features/core/analytics/exclusionProviders/*.{ts,tsx}  # 受け口 exclusionProviders
+add src/features/core/analytics/exclusionProviders/*/**  # 受け口 exclusionProviders(フォルダ形)
+add src/features/core/analytics/rollupMetrics/*.{ts,tsx}  # 受け口 rollupMetrics
+add src/features/core/analytics/rollupMetrics/*/**  # 受け口 rollupMetrics(フォルダ形)
+add src/features/core/analytics/services/server/coinIssuance/sources/*.{ts,tsx}  # 受け口 coinIssuanceSources
+add src/features/core/analytics/services/server/coinIssuance/sources/*/**  # 受け口 coinIssuanceSources(フォルダ形)
+add src/features/core/bankTransferReview/adminBulkActions/*.{ts,tsx}  # 受け口 adminBulkActions
+add src/features/core/bankTransferReview/adminBulkActions/*/**  # 受け口 adminBulkActions(フォルダ形)
+add src/features/core/batchJob/jobHandlers/*.{ts,tsx}  # 受け口 jobHandlers
+add src/features/core/batchJob/jobHandlers/*/**  # 受け口 jobHandlers(フォルダ形)
+add src/features/core/coupon/adminSectionTabs/*.{ts,tsx}  # 受け口 sectionTabs
+add src/features/core/coupon/adminSectionTabs/*/**  # 受け口 sectionTabs(フォルダ形)
+add src/features/core/interactionTracking/targetRules/*.{ts,tsx}  # 受け口 targetRules
+add src/features/core/interactionTracking/targetRules/*/**  # 受け口 targetRules(フォルダ形)
+add src/features/core/messaging/adminBulkActions/*.{ts,tsx}  # 受け口 adminBulkActions
+add src/features/core/messaging/adminBulkActions/*/**  # 受け口 adminBulkActions(フォルダ形)
+add src/features/core/messaging/bulkSendTargets/*.{ts,tsx}  # 受け口 bulkSendTargets
+add src/features/core/messaging/bulkSendTargets/*/**  # 受け口 bulkSendTargets(フォルダ形)
+add src/features/core/messaging/categories/*.{ts,tsx}  # 受け口 categories
+add src/features/core/messaging/categories/*/**  # 受け口 categories(フォルダ形)
+add src/features/core/messaging/categoryGroups/*.{ts,tsx}  # 受け口 categoryGroups
+add src/features/core/messaging/categoryGroups/*/**  # 受け口 categoryGroups(フォルダ形)
+add src/features/core/messaging/channels/*.{ts,tsx}  # 受け口 channels
+add src/features/core/messaging/channels/*/**  # 受け口 channels(フォルダ形)
+add src/features/core/messaging/enrichers/*.{ts,tsx}  # 受け口 enrichers
+add src/features/core/messaging/enrichers/*/**  # 受け口 enrichers(フォルダ形)
+add src/features/core/messaging/layouts/*/email.tsx  # 受け口 layoutEmails・layoutInApps・layouts
+add src/features/core/messaging/layouts/*/inApp.tsx  # 受け口 layoutEmails・layoutInApps・layouts
+add src/features/core/messaging/layouts/*/layout.ts  # 受け口 layoutEmails・layoutInApps・layouts
+add src/features/core/messaging/sources/*.{ts,tsx}  # 受け口 sources
+add src/features/core/messaging/sources/*/**  # 受け口 sources(フォルダ形)
+add src/features/core/messaging/subscribers/*.{ts,tsx}  # 受け口 subscribers
+add src/features/core/messaging/subscribers/*/**  # 受け口 subscribers(フォルダ形)
+add src/features/core/messaging/templates/*.{ts,tsx}  # 受け口 systemTemplates
+add src/features/core/messaging/templates/*/**  # 受け口 systemTemplates(フォルダ形)
+add src/features/core/milestone/components/renderers/*.{ts,tsx}  # 受け口 renderers
+add src/features/core/milestone/components/renderers/*/**  # 受け口 renderers(フォルダ形)
+add src/features/core/milestone/services/server/definitions/*.{ts,tsx}  # 受け口 definitions
+add src/features/core/milestone/services/server/definitions/*/**  # 受け口 definitions(フォルダ形)
+add src/features/core/pairedDevice/kinds/*.{ts,tsx}  # 受け口 kinds
+add src/features/core/pairedDevice/kinds/*/**  # 受け口 kinds(フォルダ形)
+add src/features/core/purchaseRequest/services/server/completion/strategies/*.{ts,tsx}  # 受け口 completionStrategies
+add src/features/core/purchaseRequest/services/server/completion/strategies/*/**  # 受け口 completionStrategies(フォルダ形)
+add src/features/core/purchaseRequest/services/server/hooks/definitions/*.{ts,tsx}  # 受け口 completeHooks
+add src/features/core/purchaseRequest/services/server/hooks/definitions/*/**  # 受け口 completeHooks(フォルダ形)
+add src/features/core/referralReward/rewardGroups/*.{ts,tsx}  # 受け口 rewardGroups
+add src/features/core/referralReward/rewardGroups/*/**  # 受け口 rewardGroups(フォルダ形)
+add src/features/core/referralReward/services/server/handlers/*.{ts,tsx}  # 受け口 rewardHandlers
+add src/features/core/referralReward/services/server/handlers/*/**  # 受け口 rewardHandlers(フォルダ形)
+add src/features/core/setting/fields/*.{ts,tsx}  # 受け口 fields
+add src/features/core/setting/fields/*/**  # 受け口 fields(フォルダ形)
+add src/features/core/setting/sections/*.{ts,tsx}  # 受け口 sections
+add src/features/core/setting/sections/*/**  # 受け口 sections(フォルダ形)
+add src/features/core/storageObject/purposes/*.{ts,tsx}  # 受け口 purposes
+add src/features/core/storageObject/purposes/*/**  # 受け口 purposes(フォルダ形)
+add src/features/core/user/adminBulkActions/*.{ts,tsx}  # 受け口 adminBulkActions
+add src/features/core/user/adminBulkActions/*/**  # 受け口 adminBulkActions(フォルダ形)
+add src/features/core/user/adminManageTabs/*.{ts,tsx}  # 受け口 adminManageTabs
+add src/features/core/user/adminManageTabs/*/**  # 受け口 adminManageTabs(フォルダ形)
+add src/features/core/user/cleanupHandlers/*.{ts,tsx}  # 受け口 cleanupHandlers
+add src/features/core/user/cleanupHandlers/*/**  # 受け口 cleanupHandlers(フォルダ形)
+add src/features/core/user/mypageMenu/items/*.{ts,tsx}  # 受け口 mypageMenu
+add src/features/core/user/mypageMenu/items/*/**  # 受け口 mypageMenu(フォルダ形)
+add src/features/core/user/reservedNames/*.{ts,tsx}  # 受け口 reservedNames
+add src/features/core/user/reservedNames/*/**  # 受け口 reservedNames(フォルダ形)
+add src/features/core/userAcquisition/channels/*.{ts,tsx}  # 受け口 channels
+add src/features/core/userAcquisition/channels/*/**  # 受け口 channels(フォルダ形)
+add src/features/core/userGroup/criteria/*.{ts,tsx}  # 受け口 criteria
+add src/features/core/userGroup/criteria/*/**  # 受け口 criteria(フォルダ形)
+add src/features/core/userLineProfile/webhookHandlers/*.{ts,tsx}  # 受け口 webhookHandlers
+add src/features/core/userLineProfile/webhookHandlers/*/**  # 受け口 webhookHandlers(フォルダ形)
+add src/features/core/wallet/purchaseBonuses/*.{ts,tsx}  # 受け口 purchaseBonuses
+add src/features/core/wallet/purchaseBonuses/*/**  # 受け口 purchaseBonuses(フォルダ形)
+add src/features/core/walletHistory/reasonKeys/*.{ts,tsx}  # 受け口 reasonKeys
+add src/features/core/walletHistory/reasonKeys/*/**  # 受け口 reasonKeys(フォルダ形)
+add src/features/sample/adminBulkActions/*.{ts,tsx}  # 受け口 adminBulkActions
+add src/features/sample/adminBulkActions/*/**  # 受け口 adminBulkActions(フォルダ形)
+add src/features/sampleCategory/adminBulkActions/*.{ts,tsx}  # 受け口 adminBulkActions
+add src/features/sampleCategory/adminBulkActions/*/**  # 受け口 adminBulkActions(フォルダ形)
+add src/features/sampleTag/adminBulkActions/*.{ts,tsx}  # 受け口 adminBulkActions
+add src/features/sampleTag/adminBulkActions/*/**  # 受け口 adminBulkActions(フォルダ形)
+add src/features/save/adminBulkActions/*.{ts,tsx}  # 受け口 adminBulkActions
+add src/features/save/adminBulkActions/*/**  # 受け口 adminBulkActions(フォルダ形)
+add src/proxies/*.{ts,tsx}  # 受け口 decorators・handlers
+add src/proxies/*/**  # 受け口 decorators・handlers(フォルダ形)
+add src/proxies/redirects/*.{ts,tsx}  # 受け口 redirects
+add src/proxies/redirects/*/**  # 受け口 redirects(フォルダ形)
+add src/wiring/dbAgent/extraTools/*.{ts,tsx}  # 受け口 extraTools
+add src/wiring/dbAgent/extraTools/*/**  # 受け口 extraTools(フォルダ形)
+add src/wiring/dbAgent/promptFragments/*.{ts,tsx}  # 受け口 promptFragments
+add src/wiring/dbAgent/promptFragments/*/**  # 受け口 promptFragments(フォルダ形)
+add src/wiring/dbAgent/suffixProviders/*.{ts,tsx}  # 受け口 suffixProviders
+add src/wiring/dbAgent/suffixProviders/*/**  # 受け口 suffixProviders(フォルダ形)
+add src/wiring/formInputs/inputs/*.{ts,tsx}  # 受け口 inputs
+add src/wiring/formInputs/inputs/*/**  # 受け口 inputs(フォルダ形)
+edit src/app/_providers/ForkProviders.tsx  # 1 行スイッチ(呼び手が import する素の名前。向け先を ./<名前>.replace に替える)
+edit src/app/admin/_layout/AdminHeader.tsx  # 1 行スイッチ(呼び手が import する素の名前。向け先を ./<名前>.replace に替える)
+edit src/features/core/auth/components/Registration/RateLimitWarningContent.tsx  # 1 行スイッチ(呼び手が import する素の名前。向け先を ./<名前>.replace に替える)
+edit src/features/core/couponIssuerGrant/services/server/programConfig.ts  # 1 行スイッチ(呼び手が import する素の名前。向け先を ./<名前>.replace に替える)
+edit src/features/core/demo/services/server/onDemoUserCreated.ts  # 1 行スイッチ(呼び手が import する素の名前。向け先を ./<名前>.replace に替える)
+edit src/features/core/messaging/layouts/alert/AlertEmail.tsx  # 1 行スイッチ(呼び手が import する素の名前。向け先を ./<名前>.replace に替える)
+edit src/features/core/messaging/layouts/alert/AlertInApp.tsx  # 1 行スイッチ(呼び手が import する素の名前。向け先を ./<名前>.replace に替える)
+edit src/features/core/messaging/layouts/link/LinkEmail.tsx  # 1 行スイッチ(呼び手が import する素の名前。向け先を ./<名前>.replace に替える)
+edit src/features/core/messaging/layouts/link/LinkInApp.tsx  # 1 行スイッチ(呼び手が import する素の名前。向け先を ./<名前>.replace に替える)
+edit src/features/core/messaging/layouts/notice/NoticeEmail.tsx  # 1 行スイッチ(呼び手が import する素の名前。向け先を ./<名前>.replace に替える)
+edit src/features/core/messaging/layouts/notice/NoticeInApp.tsx  # 1 行スイッチ(呼び手が import する素の名前。向け先を ./<名前>.replace に替える)
+edit src/features/core/messaging/layouts/simple/SimpleEmail.tsx  # 1 行スイッチ(呼び手が import する素の名前。向け先を ./<名前>.replace に替える)
+edit src/features/core/messaging/layouts/simple/SimpleInApp.tsx  # 1 行スイッチ(呼び手が import する素の名前。向け先を ./<名前>.replace に替える)
+edit src/features/core/messaging/layouts/statement/StatementEmail.tsx  # 1 行スイッチ(呼び手が import する素の名前。向け先を ./<名前>.replace に替える)
+edit src/features/core/messaging/layouts/statement/StatementInApp.tsx  # 1 行スイッチ(呼び手が import する素の名前。向け先を ./<名前>.replace に替える)
+edit src/features/core/messaging/layouts/welcome/WelcomeEmail.tsx  # 1 行スイッチ(呼び手が import する素の名前。向け先を ./<名前>.replace に替える)
+edit src/features/core/messaging/layouts/welcome/WelcomeInApp.tsx  # 1 行スイッチ(呼び手が import する素の名前。向け先を ./<名前>.replace に替える)
+edit src/features/core/purchaseRequest/services/server/payment/sessionEnricher.ts  # 1 行スイッチ(呼び手が import する素の名前。向け先を ./<名前>.replace に替える)
+edit src/lib/mail/frame/MailFrame.tsx  # 1 行スイッチ(呼び手が import する素の名前。向け先を ./<名前>.replace に替える)
+add src/app/_providers/ForkProviders.replace.{ts,tsx}  # 1 行スイッチ src/app/_providers/ForkProviders.tsx の丸ごと置き換え
+add src/app/admin/_layout/AdminHeader.replace.{ts,tsx}  # 1 行スイッチ src/app/admin/_layout/AdminHeader.tsx の丸ごと置き換え
+add src/features/core/auth/components/Registration/RateLimitWarningContent.replace.{ts,tsx}  # 1 行スイッチ src/features/core/auth/components/Registration/RateLimitWarningContent.tsx の丸ごと置き換え
+add src/features/core/couponIssuerGrant/services/server/programConfig.replace.{ts,tsx}  # 1 行スイッチ src/features/core/couponIssuerGrant/services/server/programConfig.ts の丸ごと置き換え
+add src/features/core/demo/services/server/onDemoUserCreated.replace.{ts,tsx}  # 1 行スイッチ src/features/core/demo/services/server/onDemoUserCreated.ts の丸ごと置き換え
+add src/features/core/messaging/layouts/alert/AlertEmail.replace.{ts,tsx}  # 1 行スイッチ src/features/core/messaging/layouts/alert/AlertEmail.tsx の丸ごと置き換え
+add src/features/core/messaging/layouts/alert/AlertInApp.replace.{ts,tsx}  # 1 行スイッチ src/features/core/messaging/layouts/alert/AlertInApp.tsx の丸ごと置き換え
+add src/features/core/messaging/layouts/link/LinkEmail.replace.{ts,tsx}  # 1 行スイッチ src/features/core/messaging/layouts/link/LinkEmail.tsx の丸ごと置き換え
+add src/features/core/messaging/layouts/link/LinkInApp.replace.{ts,tsx}  # 1 行スイッチ src/features/core/messaging/layouts/link/LinkInApp.tsx の丸ごと置き換え
+add src/features/core/messaging/layouts/notice/NoticeEmail.replace.{ts,tsx}  # 1 行スイッチ src/features/core/messaging/layouts/notice/NoticeEmail.tsx の丸ごと置き換え
+add src/features/core/messaging/layouts/notice/NoticeInApp.replace.{ts,tsx}  # 1 行スイッチ src/features/core/messaging/layouts/notice/NoticeInApp.tsx の丸ごと置き換え
+add src/features/core/messaging/layouts/simple/SimpleEmail.replace.{ts,tsx}  # 1 行スイッチ src/features/core/messaging/layouts/simple/SimpleEmail.tsx の丸ごと置き換え
+add src/features/core/messaging/layouts/simple/SimpleInApp.replace.{ts,tsx}  # 1 行スイッチ src/features/core/messaging/layouts/simple/SimpleInApp.tsx の丸ごと置き換え
+add src/features/core/messaging/layouts/statement/StatementEmail.replace.{ts,tsx}  # 1 行スイッチ src/features/core/messaging/layouts/statement/StatementEmail.tsx の丸ごと置き換え
+add src/features/core/messaging/layouts/statement/StatementInApp.replace.{ts,tsx}  # 1 行スイッチ src/features/core/messaging/layouts/statement/StatementInApp.tsx の丸ごと置き換え
+add src/features/core/messaging/layouts/welcome/WelcomeEmail.replace.{ts,tsx}  # 1 行スイッチ src/features/core/messaging/layouts/welcome/WelcomeEmail.tsx の丸ごと置き換え
+add src/features/core/messaging/layouts/welcome/WelcomeInApp.replace.{ts,tsx}  # 1 行スイッチ src/features/core/messaging/layouts/welcome/WelcomeInApp.tsx の丸ごと置き換え
+add src/features/core/purchaseRequest/services/server/payment/sessionEnricher.replace.{ts,tsx}  # 1 行スイッチ src/features/core/purchaseRequest/services/server/payment/sessionEnricher.ts の丸ごと置き換え
+add src/lib/mail/frame/MailFrame.replace.{ts,tsx}  # 1 行スイッチ src/lib/mail/frame/MailFrame.tsx の丸ごと置き換え
+edit src/app/api/cron/*/task.override.ts  # 上書き cronTasks(schedule・disabled)
+edit src/features/**/messages/*.override.ts  # 上書き messages(label・values・extras・enabled・adminEditableOnly・record・throttle)
+edit src/features/**/services/server/domainEntry.override.ts  # 上書き domainEntries(access)
+edit src/features/core/user/coreRoles/*.role.override.ts  # 上書き coreRoleDefinitions(label・hasProfile)
+edit src/features/core/user/roles/*.role.override.ts  # 上書き roleDefinitions(label・hasProfile・enabled)
+add src/features/core/user/roles/*.role.json  # fork が足す roleDefinitions(上流の物の変更は隣の .override.ts)
+edit src/features/core/userProfile/profiles/*.profile.override.ts  # 上書き profileDefinitions(tags・searchFields・audit)
+add src/features/core/userProfile/profiles/*.profile.json  # fork が足す profileDefinitions(上流の物の変更は隣の .override.ts)
+add src/app/**/_layout/**/*.replace.{ts,tsx}  # 枠の部品の丸ごと置き換え(_layout の隣の <名前>.replace)
+add src/app/**/_screen/**/*.replace.{ts,tsx}  # Screen の丸ごと置き換え(_screen の隣の <名前>.replace)
+add src/app/**/frame.override.ts  # 枠の宣言(下のリポ。相手 = 上流のルート。ルートを作ったリポの宣言は frame.ts、src/app/_layout/frame/README.md)
+region src/registry/**/*.ts  # 生成器 registry の fork の区画
+generated vercel.json  # 生成器 cron の出力
+generated src/features/core/userProfile/entities/profiles/**  # 生成器 role の出力
+generated src/registry/serviceRegistry.ts  # 生成器 registry の出力
+generated src/registry/storagePurposeRegistry.ts  # 生成器 registry の出力
+generated src/registry/schemaRegistry.ts  # 生成器 registry の出力
+generated src/registry/domainConfigRegistry.ts  # 生成器 registry の出力
+generated src/registry/adminDomains.ts  # 生成器 registry の出力
+generated src/registry/messageRegistry.ts  # 生成器 registry の出力
+generated src/features/core/*/entities/display.ts  # 生成器 registry の出力
+generated src/features/*/entities/display.ts  # 生成器 registry の出力
+generated src/registry/district-map.jsonl  # 生成器 district-map の出力
+generated src/wiring/dbAgent.ts  # 生成器 extensions の出力
+generated src/**/extensions/**  # 生成器 extensions の出力
+generated src/app/route-map.jsonl  # 生成器 routes の出力
+generated src/lib/mail/generated/themeColors.ts  # 生成器 styles の出力
+generated src/lib/spacing/spacingClasses.generated.ts  # 生成器 styles の出力
+generated src/styles/core/gradient.css  # 生成器 styles の出力
+generated src/styles/gradient.css  # 生成器 styles の出力
+generated src/styles/z-layer.css  # 生成器 styles の出力
+generated src/lib/zLayer/generated/ownLayers.ts  # 生成器 styles の出力
+# === AUTO-GENERATED intake END ===
 
 # 登録(fork entries の対の中だけ)
-region src/registry/**/*.ts  # .claude/rules/core/code-generation.md fork_region
 region servers/room/src/registry.ts  # ルーム定義の登録点(【下流編集点】)
-region scripts/db/seed/data/registry.ts  # seed の登録点
-region scripts/db/seed/data/index.ts  # seed の export
-edit scripts/db/seed/data/demoUser.ts  # デモの利用者の値
-edit servers/room/wrangler.toml  # room:init が作る fork の Worker の設定(upstream には無い。.example だけ)
+edit servers/room/wrangler.toml  # pnpm ops room init が作る fork の Worker の設定(upstream には無い。.example だけ)
 
-# 規則(PER_PROJECT)
-edit .claude/rules/project.md  # CLAUDE.md PER_PROJECT
-edit .claude/rules/behavior.md  # CLAUDE.md PER_PROJECT
+# 規則(自分の版 = 型 5 self、札、業務の全体像)
+self .claude/rules/project.md  # このリポの概要と段だけの情報(型 5)
+self .claude/rules/behavior.md  # 作業の決まり(型 5)
+self repo.json  # リポの名前と段・方針(forkIds.mjs、型 5)
+add .claude/rules/items/**  # 自分の品目の札(.claude/rules/core/design.md cards。上の段の札は直さない)
+add .claude/rules/service/**  # 業務を定める段の業務の全体像(上の段の物は中間層の物も直さない。Tier1 は書かないので upstream には無い)
 marker .claude/rules/shortcuts.md  # 印より下が fork
 marker .claude/rules/term-aliases.md  # 印より下が fork
-
-# 目録(自分の節の追記)
-append src/lib/CATALOG.md  # src/lib/README.md「ライブラリを足すとき」
-
-# 生成物(fork の設定・ドメインから生成し直される)
-generated src/registry/serviceRegistry.ts  # pnpm registry:generate
-generated src/registry/storagePurposeRegistry.ts  # pnpm registry:generate(走査で丸ごと)
-generated src/wiring/dbAgent.ts  # pnpm extensions:generate
-generated src/registry/schemaRegistry.ts  # pnpm registry:generate(走査で丸ごと)
-generated src/registry/domainConfigRegistry.ts  # pnpm registry:generate(走査で丸ごと)
-generated src/registry/adminDataMenu.ts  # pnpm registry:generate(走査で丸ごと)
-generated src/features/feature-map.txt  # pnpm dc:feature-map(forge・dc:generate が書き直す)
-generated src/features/core/*/entities/display.ts  # pnpm registry:generate(表示用の写し)
-generated src/app/route-map.jsonl  # pnpm routes:map
-generated vercel.json  # pnpm cron:generate(upstream には無い)
-generated src/styles/_base/gradient.css  # scripts/styles/generate-gradient-css.ts
-generated src/features/core/mail/constants/colors.ts  # scripts/mail/generate-colors.ts
-generated src/features/core/userProfile/entities/profiles/**  # pnpm role:generate
-generated src/**/extensions/**  # pnpm extensions:generate(拡張点の一覧。proxy の枠の項目と機能を閉じる規則も)
+append .claude/rules/lineage.md  # 中間層の節を末尾に足すだけ(lineage.md の前置き)
 
 # 負債(upstream が core の中のファイルの編集を下流に案内している箇所。fork の書き換えは一時許可で通す。
 # 理由 = 案内の所在 → 受け口づくりの依頼(一時許可の upreq に書く番号)。受け口ができた notice で行を外す)

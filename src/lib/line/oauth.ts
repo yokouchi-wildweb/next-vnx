@@ -1,6 +1,7 @@
 // src/lib/line/oauth.ts
 
-import { getLineLoginConfig, LINE_API_BASE, LINE_LOGIN_BASE } from "./config";
+import { LINE_API_BASE, LINE_LOGIN_BASE } from "./endpoints";
+import { getLineLoginConfig } from "./env";
 import type { LineFriendshipStatusResponse, LineIdTokenPayload, LineLinkResult, LineTokenResponse } from "./types";
 
 /**
@@ -95,7 +96,6 @@ export async function verifyIdToken(idToken: string): Promise<LineIdTokenPayload
   return {
     sub: payload.sub,
     name: payload.name,
-    picture: payload.picture,
     email: payload.email,
   };
 }
@@ -134,7 +134,6 @@ export async function processCallback(
   return {
     lineUserId: idTokenPayload.sub,
     displayName: idTokenPayload.name,
-    pictureUrl: idTokenPayload.picture,
     friendshipStatusChanged,
     isFriend,
   };

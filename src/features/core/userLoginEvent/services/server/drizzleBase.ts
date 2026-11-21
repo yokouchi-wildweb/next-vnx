@@ -1,14 +1,14 @@
 // src/features/core/userLoginEvent/services/server/drizzleBase.ts
 
-import { UserLoginEventTable } from "@/features/core/userLoginEvent/entities/drizzle";
+import { UserLoginEventTable } from "@/features/userLoginEvent/entities/drizzle";
 import {
   UserLoginEventCreateSchema,
   type UserLoginEventCreateInput,
-} from "@/features/core/userLoginEvent/entities/schema";
-import { createCrudService } from "@/lib/crud/drizzle";
-import type { DrizzleCrudServiceOptions } from "@/lib/crud/drizzle/types";
+} from "@/features/userLoginEvent/entities/schema";
+import { createCrudService } from "@/lib/crud/server";
+import type { CrudServiceOptions } from "@/lib/crud/server";
 
-const userLoginEventOptions: DrizzleCrudServiceOptions<UserLoginEventCreateInput> = {
+const userLoginEventOptions: CrudServiceOptions<UserLoginEventCreateInput> = {
   idType: "uuid",
   defaultOrderBy: [["occurredAt", "DESC"]],
   parseCreate: (data) => UserLoginEventCreateSchema.parse(data),

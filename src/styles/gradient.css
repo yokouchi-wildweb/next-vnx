@@ -1,0 +1,44 @@
+/*
+ * src/styles/gradient.css
+ * 【自動生成ファイル】直接編集しないでください。このリポのグラデーション(fork 所有。global.css が読む)。
+ * 生成元: src/config/lib/gradient.config.ts の customGradients(空なら中身なし)
+ * 再生成: pnpm generate styles。上流の既定(core/gradient.css)の後に読まれ、同じ key は上書きする
+ */
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   Variables
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+:root {
+  /* ─── テキスト演出 ─── */
+  --gradient-neon-colors: oklch(0.70 0.25 330), oklch(0.65 0.20 280), oklch(0.75 0.18 195);
+  --gradient-mono-colors: oklch(0.45 0 0), oklch(0.55 0 0), oklch(0.65 0 0);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   Background Utilities
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ─── テキスト演出 ─── */
+@utility bg-gradient-neon {
+  background: linear-gradient(var(--gradient-angle), var(--gradient-neon-colors));
+}
+@utility bg-gradient-mono {
+  background: linear-gradient(var(--gradient-angle), var(--gradient-mono-colors));
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   Text Gradient Utilities
+   ═══════════════════════════════════════════════════════════════════════════ */
+@utility text-gradient-neon {
+  background: linear-gradient(var(--gradient-angle), var(--gradient-neon-colors));
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+@utility text-gradient-mono {
+  background: linear-gradient(var(--gradient-angle), var(--gradient-mono-colors));
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}

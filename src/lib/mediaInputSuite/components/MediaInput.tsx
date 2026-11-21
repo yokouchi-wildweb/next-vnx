@@ -8,11 +8,18 @@ import {
   useState,
   type ChangeEvent,
   type KeyboardEvent,
+  type MouseEvent,
   type ReactNode,
 } from "react";
 import { XIcon } from "lucide-react";
 
-import { Button } from "@/components/Form/Button/Button";
+import { Button } from "@/components/Button/Button";
+import { Input } from "@/components/Input/Input";
+import { Block } from "@/components/Layout/Block";
+import { Flex } from "@/components/Layout/Flex";
+import { Stack } from "@/components/Layout/Stack";
+import { Para } from "@/components/TextBlocks/Para";
+import { Span } from "@/components/TextBlocks/Span";
 import { MediaPreview, type MediaPreviewProps } from "./MediaPreview";
 import { useDragAndDrop, useImageMetadata, useVideoMetadata } from "../hooks";
 import type { FileValidationError, FileValidationRule, SelectedMediaMetadata } from "../types";
@@ -35,6 +42,12 @@ export type MediaInputProps = {
   containerOverlay?: ReactNode;
   resetSignal?: number;
   clearButtonDisabled?: boolean;
+  /**
+   * 選んだファイルを、サイズの検査（validationRule）の前に整える（例: MediaUploader が用途の宣言で画像を縮める）。
+   * 整えている間は欄に「画像を準備中…」を出す。投げたら元のファイルのまま検査へ進む（失敗に数えない）。
+   * 整えている間に選び直したら後の選択だけを採る。省略 = 整えない（今までどおり）
+   */
+  prepareFile?: (file: File) => Promise<File>;
 };
 
 export const MediaInput = ({
@@ -53,10 +66,14 @@ export const MediaInput = ({
   containerOverlay,
   resetSignal = 0,
   clearButtonDisabled = false,
+  prepareFile,
 }: MediaInputProps) => {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [validationError, setValidationError] = useState<FileValidationError | null>(null);
+  const [preparing, setPreparing] = useState(false);
+  // 整える処理の番号。選び直し・クリア・リセットの後に終わった古い処理の結果は使わない
+  const prepareSeqRef = useRef(0);
   const inputId = useId();
 
   const { metadata: imageMetadata, handleImageLoad } = useImageMetadata({
@@ -80,20 +97,15 @@ export const MediaInput = ({
     [onFileChange],
   );
 
-  const handleFileChange = useCallback(
-    (event: ChangeEvent<HTMLInputElement>) => {
-      const file = event.target.files?.[0] ?? null;
-      if (!file) {
-        return;
-      }
+  /** 検査を通ったら選択にする（通らなければ onRejected で入力を戻す） */
+  const acceptChecked = useCallback(
+    (file: File, onRejected?: () => void) => {
       if (validationRule) {
         const error = validateFile(file, validationRule);
         if (error) {
           setValidationError(error);
           onValidationError?.(error);
-          if (inputRef.current) {
-            inputRef.current.value = "";
-          }
+          onRejected?.();
           return;
         }
       }
@@ -103,27 +115,60 @@ export const MediaInput = ({
     [handleSelect, onValidationError, validationRule],
   );
 
+  /** 整えて（prepareFile）から検査する。prepareFile が無ければ今までどおり同期で検査する */
+  const acceptFile = useCallback(
+    (file: File, onRejected?: () => void) => {
+      if (!prepareFile) {
+        acceptChecked(file, onRejected);
+        return;
+      }
+      const seq = ++prepareSeqRef.current;
+      setPreparing(true);
+      void prepareFile(file)
+        .catch((error: unknown) => {
+          console.warn("[mediaInput] ファイルを整えられなかったため、元のファイルのまま扱います", error);
+          return file;
+        })
+        .then((prepared) => {
+          if (seq !== prepareSeqRef.current) return;
+          setPreparing(false);
+          acceptChecked(prepared, onRejected);
+        });
+    },
+    [acceptChecked, prepareFile],
+  );
+
+  const handleFileChange = useCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      const file = event.target.files?.[0] ?? null;
+      if (!file) {
+        return;
+      }
+      const target = event.target;
+      acceptFile(file, () => {
+        target.value = "";
+      });
+    },
+    [acceptFile],
+  );
+
+  /** 整えている途中の処理を捨てる（クリア・リセット） */
+  const abandonPreparing = useCallback(() => {
+    prepareSeqRef.current += 1;
+    setPreparing(false);
+  }, []);
+
   const handleClear = useCallback(() => {
+    abandonPreparing();
     if (inputRef.current) {
       inputRef.current.value = "";
     }
     handleSelect(null);
-  }, [handleSelect]);
+  }, [abandonPreparing, handleSelect]);
 
   const { isDragging, eventHandlers } = useDragAndDrop({
     disabled,
-    onDropFile: (file) => {
-      if (validationRule) {
-        const error = validateFile(file, validationRule);
-        if (error) {
-          setValidationError(error);
-          onValidationError?.(error);
-          return;
-        }
-      }
-      setValidationError(null);
-      handleSelect(file);
-    },
+    onDropFile: (file) => acceptFile(file),
   });
 
   const handleKeyDown = useCallback(
@@ -136,31 +181,52 @@ export const MediaInput = ({
     [],
   );
 
-  useEffect(() => {
+  // 外からの取り消しの合図(resetSignal)で選んだファイルを外す。描画の中で前の合図と比べる(effect で外すと 1 描画ずれる)
+  const [seenResetSignal, setSeenResetSignal] = useState(resetSignal);
+  if (seenResetSignal !== resetSignal) {
+    setSeenResetSignal(resetSignal);
     setSelectedFile(null);
+    setPreparing(false);
+  }
+
+  // 合図で整えている途中の処理を捨て(届いた結果を無視する番号を進める)、DOM の file 入力を空にする
+  useEffect(() => {
+    prepareSeqRef.current += 1;
     if (inputRef.current) {
       inputRef.current.value = "";
     }
   }, [resetSignal]);
 
-  const hasContainerOverlay = Boolean(containerOverlay);
+  // 整えている間の表示（呼び出し側の containerOverlay があればそちらを出す）
+  const overlay =
+    containerOverlay ??
+    (preparing ? (
+      <Para role="status" size="sm" weight="inherit" tone="muted" align="inherit" className="my-0">
+        画像を準備中…
+      </Para>
+    ) : null);
+  const hasContainerOverlay = Boolean(overlay);
 
   return (
-    <div className="relative">
+    <Block className="relative isolate">
       {hasContainerOverlay ? (
-        <div className="absolute inset-0 z-40 flex items-center justify-center rounded border-2 border-dashed border-border bg-background/80">
-          {containerOverlay}
-        </div>
+        <Flex align="center" justify="center" className="absolute inset-0 z-40 rounded border-2 border-dashed border-border bg-background/80">
+          {overlay}
+        </Flex>
       ) : null}
-      <div className={cn("flex flex-col gap-2", hasContainerOverlay && "pointer-events-none opacity-70")} aria-busy={hasContainerOverlay}>
-        <div
+      <Stack gap="xs" className={cn(hasContainerOverlay && "pointer-events-none opacity-70")} aria-busy={hasContainerOverlay}>
+        <Flex
+          direction="column"
+          align="center"
+          justify="center"
+          gap="xs"
           role="button"
           tabIndex={0}
           aria-disabled={disabled}
           onKeyDown={handleKeyDown}
           onClick={() => inputRef.current?.click()}
           className={cn(
-            "relative flex min-h-24 w-full cursor-pointer flex-col items-center justify-center gap-2 rounded border-2 border-dashed px-3 py-3 text-sm transition-colors",
+            "relative min-h-24 w-full cursor-pointer rounded border-2 border-dashed px-3 py-3 text-sm transition-colors",
             "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2 focus-visible:ring-offset-background",
             disabled ? "cursor-not-allowed opacity-60" : "hover:border-primary/70 hover:bg-muted/40",
             isDragging ? "border-primary bg-primary/5" : "border-border bg-background",
@@ -169,8 +235,8 @@ export const MediaInput = ({
           {...eventHandlers}
         >
           {selectedFile || previewUrl ? (
-            <div className="flex w-full flex-col items-center gap-2">
-              <div className="relative flex h-40 w-full max-w-[320px] items-center justify-center overflow-hidden rounded p-2">
+            <Flex direction="column" align="center" gap="xs" className="w-full">
+              <Flex align="center" justify="center" className="relative h-40 w-full max-w-[320px] overflow-hidden rounded p-2">
                 <MediaPreview
                   file={selectedFile ?? undefined}
                   src={!selectedFile ? previewUrl ?? undefined : undefined}
@@ -192,40 +258,42 @@ export const MediaInput = ({
                   size="icon"
                   className="absolute right-2 top-2 z-10"
                   disabled={clearButtonDisabled}
-                  onClick={(event) => {
+                  onClick={(event: MouseEvent<HTMLButtonElement>) => {
                     event.preventDefault();
                     event.stopPropagation();
                     handleClear();
                   }}
                 >
                   <XIcon className="size-5" />
-                  <span className="sr-only">{clearButtonLabel}</span>
+                  <Span srOnly>{clearButtonLabel}</Span>
                 </Button>
-              </div>
-              <span className="break-all text-center font-medium text-foreground">
+              </Flex>
+              <Span size="inherit" weight="medium" tone="default" align="center" className="break-all">
                 {selectedFile ? `選択中: ${selectedFile.name}` : previewUrl ? "アップロード済み" : ""}
-              </span>
-            </div>
+              </Span>
+            </Flex>
           ) : (
-            <div className="flex flex-col items-center gap-1">
-              <span className="text-center font-medium text-muted-foreground">{dropLabel}</span>
-              {helperText ? <p className="text-center text-xs text-muted-foreground">{helperText}</p> : null}
-            </div>
+            <Flex direction="column" align="center" gap="2xs">
+              <Span size="inherit" weight="medium" tone="muted" align="center">{dropLabel}</Span>
+              {helperText ? (
+                <Para size="xs" weight="inherit" tone="muted" align="center" className="my-0">{helperText}</Para>
+              ) : null}
+            </Flex>
           )}
-        </div>
+        </Flex>
         {validationError ? (
-          <p className="text-xs text-destructive-text">{formatValidationError(validationError)}</p>
+          <Para size="xs" weight="inherit" tone="destructive" align="inherit" className="my-0">{formatValidationError(validationError)}</Para>
         ) : null}
-        <input
+        <Input
           ref={inputRef}
           id={inputId}
           type="file"
-          className="sr-only"
+          hidden
           disabled={disabled}
           accept={accept}
           onChange={handleFileChange}
         />
-      </div>
-    </div>
+      </Stack>
+    </Block>
   );
 };

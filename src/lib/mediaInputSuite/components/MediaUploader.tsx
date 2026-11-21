@@ -1,18 +1,24 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 
 import { MediaInput, type MediaInputProps } from "./MediaInput";
 import type { FileValidationError, FileValidationRule } from "../types";
+import { uploadUnsavedGuard } from "../hooks/uploadGuard";
 import {
   isStorageUploadCanceled,
   pickerAcceptFor,
+  shrinkImageForPurpose,
   uploadToStorage,
   usePurposeMetadata,
   type UploadProgress,
-} from "@/lib/storage/client";
-import { Para } from "@/components/TextBlocks";
-import { PseudoButton } from "@/components/Form/Button/PseudoButton";
+} from "@/lib/storage";
+import { useUnsavedGuard } from "@/lib/unsavedGuard";
+import { Block } from "@/components/Layout/Block";
+import { Flex } from "@/components/Layout/Flex";
+import { Stack } from "@/components/Layout/Stack";
+import { Para } from "@/components/TextBlocks/Para";
+import { PseudoButton } from "@/components/Button/PseudoButton";
 
 export type MediaUploaderProps = Omit<MediaInputProps, "onFileChange" | "previewUrl" | "statusOverlay" | "clearButtonDisabled"> & {
   /** ファイルの用途 ID（`<domain>.<field>`。src/registry/storagePurposeRegistry.ts の登録名） */
@@ -25,8 +31,20 @@ export type MediaUploaderProps = Omit<MediaInputProps, "onFileChange" | "preview
   validationRule?: FileValidationRule;
   onValidationError?: (error: FileValidationError) => void;
   onUploadingChange?: (isUploading: boolean) => void;
+  /**
+   * アップロードの失敗の有無が変わったら呼ぶ（失敗 = true。やり直しの開始・成功・取り消しで false）。
+   * 利用者が自分で中止したものは失敗に数えない。フォームはこれで送信を止める（AppForm）
+   */
+  onUploadFailedChange?: (failed: boolean) => void;
+  /**
+   * 選んだファイルをサイズの検査の前に整える呼び出し側の処理（切り抜きなど。任意）。
+   * その後に用途の宣言の画像の縮小（shrinkImageForPurpose、用途に image があるときだけ）を必ずかける
+   */
+  prepareFile?: (file: File) => Promise<File>;
   onRegisterPendingUpload?: (url: string | null) => void;
   onRegisterPendingDelete?: (url: string | null) => void;
+  /** 送信中(アップロード中)のページの移動・再読み込みを未保存の守り(lib/unsavedGuard、理由 = 処理の途中)で止めるか(既定 true) */
+  guardUnsaved?: boolean;
 };
 
 export const MediaUploader = ({
@@ -40,8 +58,11 @@ export const MediaUploader = ({
   onValidationError,
   helperText,
   onUploadingChange,
+  onUploadFailedChange,
+  prepareFile,
   onRegisterPendingUpload,
   onRegisterPendingDelete,
+  guardUnsaved = true,
   ...inputProps
 }: MediaUploaderProps) => {
   // 用途の方針（サーバーから。分かるまでは accept を狭めない）。strip なら accept の image/* を受け付ける画像の型に狭める
@@ -49,6 +70,14 @@ export const MediaUploader = ({
   const [currentUrl, setCurrentUrl] = useState<string | null>(initialUrl);
   const [progress, setProgress] = useState<UploadProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // アップロードが失敗したまま(中止は含めない)。変わったときだけ onUploadFailedChange へ
+  const [failed, setFailed] = useState(false);
+  const lastFailedRef = useRef(false);
+  useEffect(() => {
+    if (lastFailedRef.current === failed) return;
+    lastFailedRef.current = failed;
+    onUploadFailedChange?.(failed);
+  }, [failed, onUploadFailedChange]);
   const [inputResetSignal, setInputResetSignal] = useState(0);
   const uploadHandleRef = useRef<{ cancel: () => void } | null>(null);
   // 現在の値(コールバックから最新値を読むため ref でも持つ)
@@ -57,9 +86,15 @@ export const MediaUploader = ({
   const previousUrlRef = useRef<string | null>(null);
   // 進行中のアップロードの番号。中止・やり直しの後に届いた古い onError / onComplete を無視する
   const uploadIdRef = useRef(0);
-  useEffect(() => {
+  // 送信中は移動・戻る進む・再読み込みに確認を出す(フォームの中でも元が 1 つ増えるだけ。確認は 1 回)
+  const guard = uploadUnsavedGuard({ uploading: progress !== null, guardUnsaved });
+  useUnsavedGuard(guard.when, { reason: guard.reason });
+  // 外から渡す値(initialUrl)が変わったら表示の値を合わせる。描画の中で前の値と比べる(effect で合わせると 1 描画ずれる)
+  const [seenInitialUrl, setSeenInitialUrl] = useState(initialUrl);
+  if (seenInitialUrl !== initialUrl) {
+    setSeenInitialUrl(initialUrl);
     setCurrentUrl(initialUrl);
-  }, [initialUrl]);
+  }
   useEffect(() => {
     currentUrlRef.current = currentUrl;
   }, [currentUrl]);
@@ -90,6 +125,7 @@ export const MediaUploader = ({
       const uploadId = ++uploadIdRef.current;
       setProgress(null);
       setError(null);
+      setFailed(false);
       onUploadingChange?.(true);
       void removeUploadedFile();
       setProgress({ loaded: 0, total: file.size, percent: 0 });
@@ -118,6 +154,7 @@ export const MediaUploader = ({
             setError("アップロードをキャンセルしました。");
           } else {
             setError(err.message);
+            setFailed(true);
           }
           // 失敗したら選ぶ前の値に戻す。入力の選択中ファイルも外し、プレビューを元の値に戻す
           const previousUrl = previousUrlRef.current;
@@ -143,6 +180,7 @@ export const MediaUploader = ({
     uploadHandleRef.current?.cancel();
     uploadHandleRef.current = null;
     setProgress(null);
+    setFailed(false);
     if (options?.notify ?? true) {
       setError("アップロードをキャンセルしました。");
     } else {
@@ -175,40 +213,57 @@ export const MediaUploader = ({
     [beginUpload, cancelUpload, progress, currentUrl, initialUrl, onRegisterPendingDelete, onUploadingChange],
   );
 
+  // サイズの検査の前: 呼び出し側の整え（任意）→ 用途の宣言の画像の縮小（失敗は元のまま。失敗に数えない）
+  const prepareForPurpose = useCallback(
+    async (file: File) => {
+      let target = file;
+      if (prepareFile) {
+        try {
+          target = await prepareFile(file);
+        } catch (prepareError) {
+          console.warn("[mediaUploader] prepareFile が失敗したため、元のファイルのまま扱います", prepareError);
+        }
+      }
+      return shrinkImageForPurpose(target, purpose);
+    },
+    [prepareFile, purpose],
+  );
+
   const overlay = useMemo(() => {
     if (!progress) return null;
     return (
-      <div className="flex w-full max-w-xs flex-col items-center justify-center gap-2 rounded border border-border bg-background px-4 py-3 text-center shadow-sm">
+      <Flex direction="column" align="center" justify="center" gap="xs" className="w-full max-w-xs rounded border border-border bg-background px-4 py-3 text-center shadow-sm">
         <Para tone="muted" size="sm">
           アップロード中... {progress.percent}%
         </Para>
-        <div className="h-1.5 w-full overflow-hidden rounded bg-muted">
-          <div className="h-full bg-primary" style={{ width: `${progress.percent}%`, transition: "width 120ms linear" }} />
-        </div>
+        <Block className="h-1.5 w-full overflow-hidden rounded bg-muted">
+          <Block className="h-full bg-primary" style={{ width: `${progress.percent}%`, transition: "width 120ms linear" }} />
+        </Block>
         <PseudoButton
           type="button"
           variant="ghost"
           size="sm"
           className="text-xs text-muted-foreground"
-          onClick={(event) => {
+          onClick={(event: MouseEvent<HTMLButtonElement>) => {
             event.preventDefault();
             cancelUpload({ restore: true });
           }}
         >
           キャンセル
         </PseudoButton>
-      </div>
+      </Flex>
     );
   }, [progress, cancelUpload]);
 
   return (
-    <div className="flex flex-col gap-2">
+    <Stack gap="xs">
       <MediaInput
         {...inputProps}
         accept={pickerAcceptFor(accept, metadata ?? "keep")}
         helperText={helperText}
         validationRule={validationRule}
         onValidationError={onValidationError}
+        prepareFile={prepareForPurpose}
         onMetadataChange={onMetadataChange}
         onFileChange={handleFileChange}
         previewUrl={currentUrl}
@@ -216,7 +271,11 @@ export const MediaUploader = ({
         containerOverlay={overlay}
         clearButtonDisabled={Boolean(progress)}
       />
-      {error ? <p className="text-xs text-destructive-text">{error}</p> : null}
-    </div>
+      {error ? (
+        <Para size="xs" weight="inherit" tone="destructive" align="inherit" className="my-0">
+          {error}
+        </Para>
+      ) : null}
+    </Stack>
   );
 };

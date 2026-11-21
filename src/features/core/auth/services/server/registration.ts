@@ -9,27 +9,29 @@ import {
   type UserRoleType,
 } from "@/features/core/user/constants";
 import { RegistrationSchema } from "@/features/core/auth/entities";
-import {
-  SessionUserSchema,
-  type SessionUser,
-} from "@/features/core/auth/entities/session";
+import type { SessionUser } from "@/features/core/auth/entities/session";
 import type { User } from "@/features/core/user/entities";
 import { userService } from "@/features/core/user/services/server/userService";
 import { registerFromAuth } from "@/features/core/user/services/server/registration";
 import { userProfileService } from "@/features/core/userProfile/services/server/userProfileService";
 import { assertRoleEnabled } from "@/features/core/user/utils/roleHelpers";
 import { DomainError } from "@/lib/errors";
-import { getServerAuth } from "@/lib/firebase/server/app";
-import { signUserToken, SESSION_DEFAULT_MAX_AGE_SECONDS } from "@/lib/jwt";
-import { APP_FEATURES } from "@/config/app/app-features.config";
+import { getServerAuth } from "@/lib/firebase/server";
+import { SESSION_DEFAULT_MAX_AGE_SECONDS } from "@/lib/jwt";
+import { gate } from "@/featureGate";
 import { couponService } from "@/features/core/coupon/services/server/couponService";
 import type { RegistrationInviteCodeResult } from "@/features/core/auth/entities/registration";
 import { INVITE_CODE_REDEEM_SCOPE } from "@/features/core/referral/constants/inviteCodeScope";
 import { recordSignupAcquisition } from "@/features/core/userAcquisition/services/server";
+import { messagingService } from "@/features/core/messaging/services/server";
+import { recordSignupMarketingConsent } from "./marketingConsent";
+import { runPostRegistrationMilestones } from "./postRegistrationMilestones";
 import type {
   AcquisitionExtras,
   AcquisitionTouch,
 } from "@/features/core/userAcquisition/entities/model";
+import { assertAuthenticatedAfterInvalidation } from "./session/invalidationBoundary";
+import { issueSessionToken } from "./session/sessionToken";
 
 export type RegistrationInput = z.infer<typeof RegistrationSchema>;
 
@@ -78,6 +80,7 @@ export async function register(
     role: requestedRole,
     profileData,
     inviteCode,
+    marketingConsent,
   } = parsedResult.data;
 
   // ロールの決定（指定がない場合はデフォルトを使用）
@@ -90,7 +93,8 @@ export async function register(
 
   let decodedToken;
   try {
-    decodedToken = await auth.verifyIdToken(idToken);
+    // checkRevoked=true: 失効済み（revokeRefreshTokens 後）・無効化されたユーザーのトークンも拒否する。
+    decodedToken = await auth.verifyIdToken(idToken, true);
   } catch (error) {
     console.error("Failed to verify ID token in register", error);
     throw new DomainError("認証情報の検証に失敗しました", { status: 401 });
@@ -125,6 +129,10 @@ export async function register(
     throw new DomainError("仮登録が完了していません。先に仮登録を行ってください", { status: 400 });
   }
 
+  // 全セッション失効の境目より前に認証した Firebase のセッションからは登録もセッションも進めない
+  // (パスワードの書き換えより前。Firebase の取り消しが失敗していても止める。./session/invalidationBoundary.ts)
+  assertAuthenticatedAfterInvalidation(decodedToken, existingUser);
+
   if (USER_REGISTERED_STATUSES.includes(existingUser.status)) {
     throw new DomainError("このアカウントはすでに本登録が完了しています", { status: 409 });
   }
@@ -142,6 +150,12 @@ export async function register(
     }
   }
 
+  // 宣伝の同意（./marketingConsent.ts）: 有効化の前に仮登録の id で書く（activate は id を変えない）。
+  // 書けなければ投げる = 有効化していないので登録はやり直せる（同意しない人が宣伝を受け取る形を残さない）
+  await recordSignupMarketingConsent(existingUser.id, marketingConsent, {
+    setPreference: messagingService.setMessagePreference,
+  });
+
   // ユーザー登録処理を user ドメインに委譲
   const { user } = await registerFromAuth({
     email,
@@ -156,8 +170,9 @@ export async function register(
     await userProfileService.upsertProfile(user.id, role as UserRoleType, profileData);
   }
 
-  // 流入経路の確定保存（recordSignupAcquisition は bestEffort 仕様のため登録をブロックしない）
-  if (acquisition && acquisition.touches.length > 0) {
+  // 流入経路の確定保存（recordSignupAcquisition は bestEffort 仕様のため登録をブロックしない）。
+  // 流入経路の機能が閉じているときは保存しない（閉じる値。記録の opt-in とは別、L1.8）
+  if (acquisition && acquisition.touches.length > 0 && gate.enabled("userAcquisition")) {
     await recordSignupAcquisition({
       userId: user.id,
       touches: acquisition.touches,
@@ -180,8 +195,8 @@ export async function register(
   let inviteCodeResult: RegistrationInviteCodeResult | null = null;
   // 招待コードの実体はクーポン。クーポン無効時はテーブルが無い場合があるため触らない
   if (
-    APP_FEATURES.marketing.referral.enabled &&
-    APP_FEATURES.marketing.coupon.enabled &&
+    gate.enabled("referral") &&
+    gate.enabled("coupon") &&
     effectiveInviteCode
   ) {
     try {
@@ -206,28 +221,18 @@ export async function register(
     }
   }
 
-  const sessionUser = SessionUserSchema.parse({
-    userId: user.id,
-    role: user.role,
-    status: user.status,
-    isDemo: user.isDemo,
-    providerType: user.providerType,
-    providerUid: user.providerUid,
-    name: user.name,
+  // 登録後の処理（登録ボーナスなど）: milestone のトリガー user_registered を 1 回発火する。
+  // 登録の守りをすべて通った後だけ。失敗しても登録はブロックしない（throw しない）
+  await runPostRegistrationMilestones({
+    user,
+    role,
+    providerType,
+    inviteCode: inviteCodeResult,
   });
 
-  const maxAge = SESSION_DEFAULT_MAX_AGE_SECONDS;
-  const { token, expiresAt } = await signUserToken({
-    subject: sessionUser.userId,
-    claims: {
-      role: sessionUser.role,
-      status: sessionUser.status,
-      isDemo: sessionUser.isDemo,
-      providerType: sessionUser.providerType,
-      providerUid: sessionUser.providerUid,
-      name: sessionUser.name,
-    },
-    options: { maxAge },
+  // セッションに格納する情報を組み立ててトークンを署名する(通常の maxAge)。establishSession と同じ部品
+  const { sessionUser, token, expiresAt, maxAge } = await issueSessionToken(user, {
+    maxAge: SESSION_DEFAULT_MAX_AGE_SECONDS,
   });
 
   return {

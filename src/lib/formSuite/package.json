@@ -1,0 +1,20 @@
+{
+  "exports": {
+    ".": "./index.ts"
+  },
+  "libs": [
+    "cn",
+    "crud",
+    "domain",
+    "errors",
+    "gradient",
+    "mediaInputSuite",
+    "spacing",
+    "stringCase",
+    "toast",
+    "variantOverrides"
+  ],
+  "peers": [
+    "components"
+  ]
+}

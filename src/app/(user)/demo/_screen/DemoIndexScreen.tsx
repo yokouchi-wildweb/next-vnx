@@ -1,8 +1,8 @@
 // src/app/(user)/demo/_screen/DemoIndexScreen.tsx
 // /demo(デモ)の既定画面。
 
-import type { ScreenProps } from "@/lib/screens/types";
-import Link from "next/link";
+import type { ScreenProps } from "@/lib/screens";
+import { Link } from "@/components/Navigation/Link";
 import { ArrowUpRight } from "lucide-react";
 
 import { Block } from "@/components/Layout/Block";
@@ -10,7 +10,11 @@ import { Flex } from "@/components/Layout/Flex";
 import { Grid } from "@/components/Layout/Grid";
 import { Section } from "@/components/Layout/Section";
 import { Stack } from "@/components/Layout/Stack";
-import { Main, PageTitle, Para, SecTitle, Span } from "@/components/TextBlocks";
+import { Main } from "@/components/Layout/Main";
+import { PageTitle } from "@/components/TextBlocks/PageTitle";
+import { Para } from "@/components/TextBlocks/Para";
+import { SecTitle } from "@/components/TextBlocks/SecTitle";
+import { Span } from "@/components/TextBlocks/Span";
 
 import { demoHref, groupDemoPagesByCategory } from "../_data/demoPages";
 
@@ -23,9 +27,9 @@ export async function DemoIndexScreen(props: ScreenProps) {
 
   return (
     <Main containerType="contentShell">
-      <Stack space={12} className="py-6 sm:py-10">
+      <Stack gap="3xl" className="py-6 sm:py-10">
         <Section>
-          <Stack space={3}>
+          <Stack gap="sm">
             <Span size="xs" weight="medium" tone="muted" className="uppercase tracking-[0.2em]">
               Demo · {pages.length} pages
             </Span>
@@ -41,7 +45,7 @@ export async function DemoIndexScreen(props: ScreenProps) {
 
         {groups.map((group) => (
           <Section key={group.key} aria-labelledby={`demo-category-${group.key}`}>
-            <Stack space={4}>
+            <Stack gap="md">
               <Flex align="center" gap="xs">
                 <SecTitle id={`demo-category-${group.key}`} size="lg" weight="semiBold">
                   {group.label}

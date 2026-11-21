@@ -8,13 +8,7 @@
 
 ## TIER (multi-tier hierarchy)
 this_repo: Tier2 (direct fork of next-starter = Tier1). no Tier3 downstream planned for now
-fork_id: next-vnx
 rule: generic/foundational capabilities (domain-independent infra, UI primitives, CRUD base, auth) live in Tier1. do NOT hardcode them here — file /order next-starter instead. VN engine / studio features live HERE
-request_protocol (shared mailbox: ~/.team/orders/, one inbox per receiving repo):
-- file a one-off order into any repo's inbox, or into this repo as a next task, with /order <self|repo>. generic → Tier1, VN engine / studio-specific → the tier that owns it
-- check the orders filed in the current session with /wen
-- handle orders addressed to this repo with /inbox (judge against this repo's role; relay what another repo owns)
-- receive upstream notices with /flux (ledger: .notices/applied/next-vnx.md)
 
 ## stack
 rendering: PixiJS, pixi-live2d-display
@@ -51,7 +45,7 @@ rule: no pre-designed schema, evolve through prototyping
 - engine: no DB access, no API calls
 - public/game/: input data for engine (dev mock, prod from DB)
 - scenario format: undefined, evolve via prototyping
-- storage: unused (no GCS bucket exists) | to start using it: grant the SA (MY_SERVICE_ACCOUNT_KEY) Storage Admin → pnpm storage:setup → STORAGE_* env (local + Vercel) | firebase deploy --only storage not needed (no default Firebase bucket)
+- storage: unused (no GCS bucket exists) | to start using it: grant the SA (MY_SERVICE_ACCOUNT_KEY) Storage Admin → pnpm ops storage setup → STORAGE_* env (local + Vercel) | firebase deploy --only storage not needed (no default Firebase bucket)
 
 ## data_boundary
 ```

@@ -3,10 +3,11 @@
 import { type VariantProps } from "class-variance-authority";
 import type { ComponentProps, CSSProperties, ReactNode } from "react";
 
-import FullScreen, { type FullScreenLayer } from "@/components/Layout/FullScreen";
 import { cn } from "@/lib/cn";
+import { boxSpacingClassName, type BoxSpacingProps, type SpacingValue } from "@/lib/spacing";
 
-import { createLayoutVariants } from "./commonVariants";
+import { createLayoutVariants } from "./appearance";
+import { FullScreen, type FullScreenLayer } from "./FullScreen";
 
 const mainLayoutVariants = createLayoutVariants("mx-auto w-full");
 
@@ -26,15 +27,19 @@ const layoutMaxWidths: Partial<Record<ContainerType, CSSProperties["maxWidth"]>>
   wideShowcase: "var(--layout-width-wide-showcase)",
 };
 
+/** padding を書かない Main の内側の余白(12px → sm 以上で 16px) */
+export const MAIN_DEFAULT_PADDING: SpacingValue = { base: "sm", sm: "md" };
+
 export type MainProps = ComponentProps<"main"> &
-  VariantProps<typeof mainLayoutVariants> & {
+  VariantProps<typeof mainLayoutVariants> &
+  BoxSpacingProps & {
     children: ReactNode;
     containerType?: ContainerType;
     fullscreenLayer?: FullScreenLayer;
     /** 二重コンテナ構造時の内側コンテナのクラス名 */
     innerClassName?: string;
     /**
-     * コンテンツの縦位置(Main:layout を持つ型 = plain・fullscreen 以外で効く)。
+     * コンテンツの縦位置(main-layout の段を持つ型 = plain・fullscreen 以外で効く)。
      * - "center"(既定): 余白があれば縦中央寄せ(ログイン・エラー等の短いページ向け、従来の挙動)
      * - "start": 上揃え(縦に長いコンテンツのページ向け。中央寄せ由来の上の余白を出さない)
      */
@@ -44,7 +49,7 @@ export type MainProps = ComponentProps<"main"> &
 export function Main({
   containerType,
   appearance,
-  padding = "md",
+  padding = MAIN_DEFAULT_PADDING,
   paddingBlock,
   paddingInline,
   margin,
@@ -55,7 +60,6 @@ export function Main({
   fullscreenLayer,
   innerClassName,
   verticalAlign = "center",
-  id = "main",
   ...props
 }: MainProps) {
 
@@ -67,19 +71,11 @@ export function Main({
   if (effectiveContainerType === "plain") {
     return (
       <main
-        data-component="Main"
-        id={id}
+        data-slot="main"
         className={cn(
           "max-w-screen overflow-hidden",
-          mainLayoutVariants({
-            appearance,
-            padding,
-            paddingBlock,
-            paddingInline,
-            margin,
-            marginBlock,
-            marginInline,
-          }),
+          mainLayoutVariants({ appearance }),
+          boxSpacingClassName({ padding, paddingBlock, paddingInline, margin, marginBlock, marginInline }),
           className,
         )}
         {...props}
@@ -93,18 +89,10 @@ export function Main({
     return (
       <FullScreen layer={fullscreenLayer}>
         <main
-          data-component="Main"
-          id={id}
+          data-slot="main"
           className={cn(
-            mainLayoutVariants({
-              appearance,
-              padding,
-              paddingBlock,
-              paddingInline,
-              margin,
-              marginBlock,
-              marginInline,
-            }),
+            mainLayoutVariants({ appearance }),
+            boxSpacingClassName({ padding, paddingBlock, paddingInline, margin, marginBlock, marginInline }),
             className,
           )}
           {...props}
@@ -117,29 +105,20 @@ export function Main({
 
   if (effectiveContainerType === "surfaceDisplay") {
     return (
-      <div data-component="Main:container" id={`${id}-container`} className="flex flex-1 flex-col">
+      <div data-slot="main-container" className="flex flex-1 flex-col">
         <div
-          data-component="Main:layout"
-          id={`${id}-layout`}
+          data-slot="main-layout"
           className={cn(
             verticalAlignClass,
             "mx-auto w-full max-w-screen overflow-clip bg-surface",
-            mainLayoutVariants({
-              appearance,
-              padding,
-              paddingBlock,
-              paddingInline,
-              margin,
-              marginBlock,
-              marginInline,
-            }),
+            mainLayoutVariants({ appearance }),
+            boxSpacingClassName({ padding, paddingBlock, paddingInline, margin, marginBlock, marginInline }),
             className,
           )}
           style={{ maxWidth: layoutMaxWidths.contentShell }}
         >
           <main
-            data-component="Main"
-            id={id}
+            data-slot="main"
             className={cn("mx-auto w-full", innerClassName)}
             style={{ maxWidth: layoutMaxWidths.narrowStack }}
             {...props}
@@ -152,10 +131,9 @@ export function Main({
   }
 
   return (
-    <div data-component="Main:container" id={`${id}-container`} className="flex flex-1 flex-col">
+    <div data-slot="main-container" className="flex flex-1 flex-col">
       <div
-        data-component="Main:layout"
-        id={`${id}-layout`}
+        data-slot="main-layout"
         className={cn(verticalAlignClass, "mx-auto w-full max-w-screen overflow-clip")}
         style={
           layoutMaxWidths[effectiveContainerType]
@@ -164,18 +142,10 @@ export function Main({
         }
       >
         <main
-          data-component="Main"
-          id={id}
+          data-slot="main"
           className={cn(
-            mainLayoutVariants({
-              appearance,
-              padding,
-              paddingBlock,
-              paddingInline,
-              margin,
-              marginBlock,
-              marginInline,
-            }),
+            mainLayoutVariants({ appearance }),
+            boxSpacingClassName({ padding, paddingBlock, paddingInline, margin, marginBlock, marginInline }),
             className,
           )}
           {...props}

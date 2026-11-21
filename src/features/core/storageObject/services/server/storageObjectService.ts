@@ -11,7 +11,8 @@ import "server-only";
 
 import { uuidv7 } from "uuidv7";
 
-import { STORAGE_CONFIG } from "@/config/app/storage.config";
+import { storageConfig } from "@/lib/storage";
+import { storageObjectConfig } from "@/features/storageObject/config";
 import type { SessionUser } from "@/features/core/auth/entities/session";
 import { DomainError } from "@/lib/errors";
 import {
@@ -25,6 +26,7 @@ import {
   requiresStrip,
   resolvePurposeMetadata,
   resolveStorageSrc,
+  type StorageImageSpec,
   type StorageMetadataPolicy,
   type StoragePurpose,
   type StoragePurposeMap,
@@ -41,7 +43,7 @@ import {
   type ObjectLocation,
   type StoragePort,
 } from "@/lib/storage/server";
-import type { TransactionClient } from "@/lib/drizzle/transaction";
+import type { TransactionClient } from "@/lib/drizzle";
 
 import type { StorageObject, StorageObjectDeleteReason, StorageObjectStore } from "../../entities/model";
 import { drizzleLedger } from "./ledger/drizzleLedger";
@@ -79,9 +81,13 @@ export type CommitResult = {
   contentType: string;
 };
 
-/** GET /api/storage/purposes/[purpose] の応答（用途の方針。端末が変換の要否と写真選択の accept を決める） */
+/**
+ * GET /api/storage/purposes/[purpose] の応答（用途の方針。端末が変換の要否・写真選択の accept・送る前の縮小を決める）。
+ * image = 用途の縮小の指定（無ければ null = 縮めない）
+ */
 export type PurposePolicyResult = {
   metadata: StorageMetadataPolicy;
+  image: StorageImageSpec | null;
 };
 
 export type ReadResolution =
@@ -96,8 +102,8 @@ export type StorageObjectServiceDeps = {
   locate: (store: StorageObjectStore, objectKey: string) => ObjectLocation;
   now: () => Date;
   newId: () => string;
-  /** 画像の描き直し（省略 = stripImageMetadata。テストで差し替える） */
-  stripImage?: (body: Uint8Array, contentType: string) => Promise<ImageStripResult>;
+  /** 画像の描き直し（省略 = stripImageMetadata。テストで差し替える）。image = 用途の縮小の指定（無ければ null） */
+  stripImage?: (body: Uint8Array, contentType: string, image: StorageImageSpec | null) => Promise<ImageStripResult>;
 };
 
 /** 受け取り領域のキーの接頭辞（priv の中。用途 ID は必ず「.」を含むので、通常のキーとは衝突しない） */
@@ -121,7 +127,7 @@ function cacheControlFor(purpose: StoragePurpose): string {
 
 /** 読み取り署名の有効期間（用途ではなくファイルの種類で決める） */
 function readTtlSecFor(contentType: string, use: "view" | "probe"): number {
-  const ttl = STORAGE_CONFIG.readTtlSec;
+  const ttl = storageConfig.readTtlSec;
   if (use === "probe") return ttl.probe;
   if (contentType.startsWith("image/")) return ttl.image;
   if (contentType.startsWith("video/")) return ttl.video;
@@ -175,7 +181,10 @@ const DISCARD_PAGE_SIZE = 100;
 
 export function createStorageObjectService(deps: StorageObjectServiceDeps) {
   const { ledger, port, purposes, locate, now, newId } = deps;
-  const stripImage = deps.stripImage ?? ((body: Uint8Array, contentType: string) => stripImageMetadata(body, contentType));
+  const stripImage =
+    deps.stripImage ??
+    ((body: Uint8Array, contentType: string, image: StorageImageSpec | null) =>
+      stripImageMetadata(body, contentType, undefined, image));
 
   const locationOfRow = (row: Pick<StorageObject, "store" | "key">) => locate(row.store, row.key);
 
@@ -226,9 +235,13 @@ export function createStorageObjectService(deps: StorageObjectServiceDeps) {
   }
 
   /** サーバー内の書き込み・複製の描き直し。描き直せない画像は DomainError 422 */
-  async function stripForServer(body: Uint8Array, contentType: string): Promise<ImageStripResult> {
+  async function stripForServer(
+    body: Uint8Array,
+    contentType: string,
+    image: StorageImageSpec | null,
+  ): Promise<ImageStripResult> {
     try {
-      return await stripImage(body, contentType);
+      return await stripImage(body, contentType, image);
     } catch (error) {
       if (error instanceof ImageStripError) throw stripFailureError(error);
       throw error;
@@ -286,7 +299,7 @@ export function createStorageObjectService(deps: StorageObjectServiceDeps) {
       let processed: ImageStripResult;
       try {
         const body = await port().read(incoming, { generation: head.generation, maxBytes: purpose.maxBytes });
-        processed = await stripImage(body, row.contentType);
+        processed = await stripImage(body, row.contentType, purpose.image ?? null);
       } catch (error) {
         if (!(error instanceof ImageStripError)) throw error;
         throw await fail(stripFailureReason(error), head.generation, stripFailureError(error));
@@ -327,7 +340,7 @@ export function createStorageObjectService(deps: StorageObjectServiceDeps) {
     describePurpose(purposeId: string): PurposePolicyResult {
       const purpose = findStoragePurpose(purposes(), purposeId);
       if (!purpose) throw new DomainError("登録されていないアップロード用途です", { status: 404 });
-      return { metadata: resolvePurposeMetadata(purpose) };
+      return { metadata: resolvePurposeMetadata(purpose), image: purpose.image ?? null };
     },
 
     /** アップロード権を発行する（POST /api/me/storage/uploads） */
@@ -359,9 +372,9 @@ export function createStorageObjectService(deps: StorageObjectServiceDeps) {
       const store: StorageObjectStore = strip ? "priv" : finalStore;
       const key = strip ? incomingKeyOf(finalStore, objectKeyOf(refParts)) : objectKeyOf(refParts);
       const location = locate(store, key);
-      const transferKind = input.size > STORAGE_CONFIG.sessionThresholdBytes ? "session" : "put";
+      const transferKind = input.size > storageObjectConfig.sessionThresholdBytes ? "session" : "put";
       const issuedAt = now();
-      const expiresAt = new Date(issuedAt.getTime() + STORAGE_CONFIG.issueTtlSec[transferKind] * 1000);
+      const expiresAt = new Date(issuedAt.getTime() + storageObjectConfig.issueTtlSec[transferKind] * 1000);
 
       const inserted = await ledger.insertPendingWithinLimit(
         {
@@ -377,7 +390,7 @@ export function createStorageObjectService(deps: StorageObjectServiceDeps) {
           expiresAt,
           createdAt: issuedAt,
         },
-        purpose.maxPending ?? STORAGE_CONFIG.defaultMaxPending,
+        purpose.maxPending ?? storageObjectConfig.defaultMaxPending,
         issuedAt,
       );
       if (!inserted) {
@@ -400,7 +413,7 @@ export function createStorageObjectService(deps: StorageObjectServiceDeps) {
             contentType,
             size: input.size,
             maxBytes: purpose.maxBytes,
-            ttlSec: STORAGE_CONFIG.issueTtlSec.put,
+            ttlSec: storageObjectConfig.issueTtlSec.put,
           });
         } catch (error) {
           await releaseUnissued();
@@ -624,7 +637,7 @@ export function createStorageObjectService(deps: StorageObjectServiceDeps) {
     }): Promise<{ objectId: string; ref: string }> {
       const purpose = resolveStoragePurpose(purposes(), input.purpose);
       const contentType = assertAcceptable(purpose, input.contentType, input.body.byteLength);
-      const body = requiresStrip(purpose, contentType) ? (await stripForServer(input.body, contentType)).body : input.body;
+      const body = requiresStrip(purpose, contentType) ? (await stripForServer(input.body, contentType, purpose.image ?? null)).body : input.body;
       const id = newId();
       const store = storeOf(purpose);
       const key = objectKeyOf({ store, purposeId: input.purpose, ledgerId: id, ext: extensionForContentType(contentType) });
@@ -698,7 +711,7 @@ export function createStorageObjectService(deps: StorageObjectServiceDeps) {
       let head;
       if (requiresStrip(purpose, contentType)) {
         const original = await port().read(source, { generation: sourceGeneration, maxBytes: purpose.maxBytes });
-        const processed = await stripForServer(original, contentType);
+        const processed = await stripForServer(original, contentType, purpose.image ?? null);
         head = await port().put(destination, processed.body, { contentType, cacheControl });
       } else {
         head = await port().copy(source, destination, { cacheControl, sourceGeneration });

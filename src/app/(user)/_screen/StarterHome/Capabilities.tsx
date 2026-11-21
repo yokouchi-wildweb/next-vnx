@@ -6,14 +6,16 @@ import { Flex } from "@/components/Layout/Flex";
 import { Grid } from "@/components/Layout/Grid";
 import { Section } from "@/components/Layout/Section";
 import { Stack } from "@/components/Layout/Stack";
-import { Para, SecTitle, Span } from "@/components/TextBlocks";
+import { Para } from "@/components/TextBlocks/Para";
+import { SecTitle } from "@/components/TextBlocks/SecTitle";
+import { Span } from "@/components/TextBlocks/Span";
 
 import { CAPABILITIES } from "./capabilities";
 
 export function Capabilities() {
   return (
     <Section aria-labelledby="starter-capabilities">
-      <Stack space={3}>
+      <Stack gap="sm">
         <SecTitle
           id="starter-capabilities"
           size="xs"
@@ -25,13 +27,13 @@ export function Capabilities() {
           最初から入っているもの
         </SecTitle>
 
-        <Grid gap="sm" className="grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
+        <Grid gap="xs" className="grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
           {CAPABILITIES.map(({ key, icon: Icon, title, description }) => (
             <Block
               key={key}
               className="rounded-xl border bg-card/70 p-4 backdrop-blur transition-colors duration-200 hover:border-foreground/20"
             >
-              <Stack space={1.5}>
+              <Stack className="gap-1.5">
                 <Flex align="center" gap="xs">
                   <Flex
                     align="center"

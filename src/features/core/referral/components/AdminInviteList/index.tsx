@@ -1,8 +1,8 @@
 // 招待コード発行者一覧（管理画面用メインコンポーネント）
 
 // セクションタブ（official / affiliate / invite ...）はここでは描画しない。
-// 配置はページの関心事なので Screen が CouponSectionTabs を置く
-// （src/app/admin/(protected)/coupons/_screen/CouponSectionTabs.tsx）。
+// 配置はページの関心事なので Screen が AdminCouponSectionTabs を置く
+// （@/features/core/coupon/components/AdminCouponSectionTabs）。
 
 import { Section } from "@/components/Layout/Section";
 import { Stack } from "@/components/Layout/Stack";
@@ -13,6 +13,7 @@ import type { InviteCodeWithCount } from "../../services/server/wrappers/getInvi
 export { default as AdminInviteListHeader } from "./Header";
 export { default as ReferralListModal } from "./ReferralListModal";
 export { default as AdminInviteListTable } from "./Table";
+export { createAdminInviteListColumns } from "./columns";
 
 export type AdminInviteListProps = {
   items: InviteCodeWithCount[];
@@ -29,7 +30,7 @@ export default function AdminInviteList({
 }: AdminInviteListProps) {
   return (
     <Section>
-      <Stack space={6}>
+      <Stack gap="lg">
         <Header page={page} perPage={perPage} total={total} />
         <Table items={items} />
       </Stack>

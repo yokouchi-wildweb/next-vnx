@@ -1,18 +1,19 @@
 // src/features/core/storageObject/crudBinding.test.ts
 // storageBindingFor（createCrudService の storage オプション）の規則の単体テスト（memoryLedger + fake ポート）。
-// 実際の TX（巻き戻し・同一 TX の差し替え）は test:storage-binding-db で確かめる。
-// 実行: pnpm test:storage-object
+// 実際の TX（巻き戻し・同一 TX の差し替え）は pnpm test --db src/features/core/storageObject/crudBinding.db.test.ts で確かめる。
+// 実行: pnpm test src/features/core/storageObject/crudBinding.test.ts
 
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
 import type { SessionUser } from "@/features/core/auth/entities/session";
-import { runWithAuditContext, type AuditContext } from "@/lib/audit";
-import { applyStorageBinding } from "@/lib/crud/storageIntegration/applyStorageBinding";
-import type { DbTransaction } from "@/lib/crud/drizzle/types";
+import { runWithAuditContext } from "@/lib/audit/server";
+import type { AuditContext } from "@/lib/audit";
+import { applyStorageBinding } from "@/lib/crud/server";
+import type { DbTransaction } from "@/lib/crud/server";
 import { DomainError } from "@/lib/errors";
 import type { StoragePurposeMap } from "@/lib/storage";
-import { createFakeStoragePort, passThroughImageStrip, type FakeStoragePort } from "@/lib/storage/server/fake";
+import { createFakeStoragePort, passThroughImageStrip, type FakeStoragePort } from "@/lib/storage/server";
 import type { StoragePort } from "@/lib/storage/server";
 
 import { storageBindingFor } from "./services/server/crudBinding";
@@ -353,8 +354,8 @@ describe("applyStorageBinding（bulk の拒否と素通し）", () => {
     create: async (data: unknown) => data,
     update: async () => ({}),
     upsert: async () => ({}),
-    remove: async () => {
-      calls.push("remove");
+    delete: async () => {
+      calls.push("delete");
     },
     hardDelete: async () => {},
     bulkDeleteByIds: async () => {
@@ -402,8 +403,8 @@ describe("applyStorageBinding（bulk の拒否と素通し）", () => {
 
   test("メディア列に触れない bulk と、soft delete の削除はそのまま通す", async () => {
     assert.deepEqual(await wrapped.bulkUpdateByIds(["a"], { name: "x" }), { count: 1 });
-    await wrapped.remove("a");
+    await wrapped.delete("a");
     await wrapped.bulkDeleteByIds(["a"]);
-    assert.deepEqual(calls, ["remove", "bulkDeleteByIds"]);
+    assert.deepEqual(calls, ["delete", "bulkDeleteByIds"]);
   });
 });

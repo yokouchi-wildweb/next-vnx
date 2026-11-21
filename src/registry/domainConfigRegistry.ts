@@ -1,18 +1,16 @@
-// 生成物・編集不可: pnpm registry:generate が src/features/**/domain.json から生成する
+// 生成物・編集不可: pnpm generate registry が src/features/**/domain.json から生成する
 // src/registry/domainConfigRegistry.ts
 //
 // 全ドメインの domain.json の一覧(キー = フォルダ名の snake_case)。読み手: src/wiring/domainConfig.ts
 
 import "server-only";
 
-import type { DomainConfigOptionals } from "@/lib/domain/types/domainConfigOptionals";
+import type { DomainConfigOptionals } from "@/lib/domain";
 
 import chatRoomConfig from "@/features/core/chatRoom/domain.json";
 import couponConfig from "@/features/core/coupon/domain.json";
 import couponHistoryConfig from "@/features/core/couponHistory/domain.json";
 import milestoneConfig from "@/features/core/milestone/domain.json";
-import notificationConfig from "@/features/core/notification/domain.json";
-import notificationTemplateConfig from "@/features/core/notificationTemplate/domain.json";
 import purchaseQuotaConfig from "@/features/core/purchaseQuota/domain.json";
 import rateLimitConfig from "@/features/core/rateLimit/domain.json";
 import referralConfig from "@/features/core/referral/domain.json";
@@ -31,8 +29,6 @@ export const domainConfigMap = {
   coupon: couponConfig,
   coupon_history: couponHistoryConfig,
   milestone: milestoneConfig,
-  notification: notificationConfig,
-  notification_template: notificationTemplateConfig,
   purchase_quota: purchaseQuotaConfig,
   rate_limit: rateLimitConfig,
   referral: referralConfig,

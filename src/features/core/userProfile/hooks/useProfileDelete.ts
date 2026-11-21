@@ -1,6 +1,6 @@
 "use client";
 
-import { useDeleteDomain } from "@/lib/crud/hooks";
+import { useDeleteDomain } from "@/lib/crud";
 import { profileClient } from "../services/client/profileClient";
 
 /**
@@ -10,6 +10,6 @@ import { profileClient } from "../services/client/profileClient";
 export const useProfileDelete = (role: string) =>
   useDeleteDomain(
     `profile:${role}/delete`,
-    (id) => profileClient.remove(role, id).then(() => {}),
+    (id) => profileClient.delete(role, id).then(() => {}),
     `profile:${role}/search`,
   );

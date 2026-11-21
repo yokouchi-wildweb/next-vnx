@@ -7,43 +7,41 @@ import {
   useEffect,
   useId,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react"
-import useEmblaCarousel from "embla-carousel-react"
-import AutoplayPlugin from "embla-carousel-autoplay"
 import {
   Carousel,
   CarouselContent,
   CarouselItem,
+  carouselAutoplay,
   type CarouselApi,
-} from "@/components/_shadcn/carousel"
+  type CarouselPlugin,
+} from "@/components/Primitives/Carousel"
 import { cn } from "@/lib/cn"
-import { SliderArrow } from "../_shared/SliderArrow"
-import { SliderDots } from "../_shared/SliderDots"
 import {
+  SliderArrow,
+  SliderDots,
   getCarouselRootA11yProps,
   getLiveRegionA11yProps,
-} from "../_shared/a11y"
-import { getResponsiveVisibilityClass, isResponsiveToggleVisible } from "../_shared/helpers"
-import type {
-  ArrowPosition,
-  ArrowSize,
-  ArrowVariant,
-  AutoplayOption,
-  DotPosition,
-  DotVariant,
-  MaskOption,
-  RenderArrowProps,
-  RenderDotsProps,
-  ResponsiveToggle,
-  SliderA11yProps,
-  SliderControlProps,
-  SliderImperativeApi,
-} from "../_shared/types"
-
-type EmblaPlugins = Parameters<typeof useEmblaCarousel>[1]
+  getResponsiveVisibilityClass,
+  isResponsiveToggleVisible,
+  type ArrowPosition,
+  type ArrowSize,
+  type ArrowVariant,
+  type AutoplayOption,
+  type DotPosition,
+  type DotVariant,
+  type MaskOption,
+  type RenderArrowProps,
+  type RenderDotsProps,
+  type ResponsiveToggle,
+  type SliderA11yProps,
+  type SliderControlProps,
+  type SliderImperativeApi,
+} from "../SliderParts"
 
 export type ScrollSlideState = {
   isActive: boolean
@@ -93,7 +91,7 @@ export type ScrollSliderProps<T> = SliderControlProps & SliderA11yProps & {
   // 操作
   autoplay?: AutoplayOption
   /** Embla プラグインを直接渡す（autoplay 以外用） */
-  plugins?: EmblaPlugins
+  plugins?: CarouselPlugin
 
   // コールバック
   onActiveClick?: (item: T, index: number) => void
@@ -219,12 +217,12 @@ export function ScrollSlider<T>({
 
   const effectivePeek = !keepPeekOnSingle && items.length <= 1 ? false : peek
 
-  const emblaPlugins = useMemo<EmblaPlugins>(() => {
-    const list: NonNullable<EmblaPlugins> = []
+  const emblaPlugins = useMemo<CarouselPlugin>(() => {
+    const list: NonNullable<CarouselPlugin> = []
     if (autoplay) {
       const opts = typeof autoplay === "object" ? autoplay : {}
       list.push(
-        AutoplayPlugin({
+        carouselAutoplay({
           delay: opts.delay ?? 4000,
           stopOnInteraction: opts.stopOnInteraction ?? true,
         })
@@ -240,7 +238,10 @@ export function ScrollSlider<T>({
   const [canScrollPrev, setCanScrollPrev] = useState(false)
   const [canScrollNext, setCanScrollNext] = useState(false)
   const onIndexChangeRef = useRef(onIndexChange)
-  onIndexChangeRef.current = onIndexChange
+  // 最新の onIndexChange を ref に入れる(描画が確定した時点。描画中には ref を書かない)
+  useLayoutEffect(() => {
+    onIndexChangeRef.current = onIndexChange
+  })
 
   useEffect(() => {
     if (!api) return
@@ -353,7 +354,7 @@ export function ScrollSlider<T>({
       {isResponsiveSlideSize && (
         <style dangerouslySetInnerHTML={{ __html: buildResponsiveSlideSizeStyle(sliderId, slideSize) }} />
       )}
-      <div className="relative">
+      <div className="relative isolate">
         {arrowsVisible && renderArrowElement("prev")}
 
         <div

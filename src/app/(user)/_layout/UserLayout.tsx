@@ -2,23 +2,21 @@
 
 import { type CSSProperties, type ReactNode, useState } from "react";
 
+import { Block } from "@/components/Layout/Block";
 import { Flex } from "@/components/Layout/Flex";
-import { useHeaderHeight } from "@/hooks/useHeaderHeight";
-import UnreadNotificationModal from "@/features/notification/components/common/UnreadNotificationModal";
+import { useHeaderHeight } from "@/app/_layout/useHeaderHeight";
+import { InboxUnreadModal } from "@/features/core/messaging/components/InboxUnreadModal";
 
-import { HideBottomNav } from "@/components/AppFrames/User/controls";
 import { BackgroundLayer } from "./BackgroundLayer";
 import { Banner } from "./Banner";
 import { UserBottomNav } from "./BottomNav";
 import { BottomNavSpacer } from "./BottomNav/BottomNavSpacer";
+import { useBottomNavItems } from "./BottomNav/useBottomNavItems";
 import { UserFooter } from "./Footer";
 import { UserNavigation } from "./Header";
-import { BOTTOM_NAV_ENABLED, BOTTOM_NAV_HEIGHT, BOTTOM_NAV_VISIBILITY } from "@/config/ui/user-bottom-menu.config";
-import {
-  BACKGROUND_IMAGE_URL,
-  BACKGROUND_OVERLAY_COLOR,
-  BACKGROUND_OVERLAY_OPACITY,
-} from "@/config/ui/user-layout.config";
+import { useFrameAttributes } from "@/app/_layout/frame/useFrameAttributes";
+import { frameTable } from "./extensions/frameTable";
+import { userLayoutConfig } from "./config";
 
 type LayoutStyle = CSSProperties & {
   "--app-header-height"?: string;
@@ -27,27 +25,25 @@ type LayoutStyle = CSSProperties & {
 };
 
 /**
- * slot の約束(6 つ共通): 省略(undefined) = 既定の部品 / null = 描かない / 要素 = それを描く。
- * fork は layout.tsx をドット区切り名のカスタム(例 `UserLayout.<project>.tsx`)へ向け、そこで既定の UserLayout に slot を渡す。
+ * slot の約束(5 つ共通): 省略(undefined) = 既定の部品 / null = 描かない / 要素 = それを描く。
+ * fork は layout.tsx を丸ごと置き換え `UserLayout.replace.tsx` へ向け、そこで既定の UserLayout に slot を渡す。
  * 経緯と手順: ./README.md
  */
 export type UserLayoutProps = {
   readonly children: ReactNode;
   /**
    * ヘッダーより上に固定で出す帯。既定 = なし(省略と null は同じ)。
-   * 実測の高さを --app-banner-height に書き、ヘッダーの top と本文(#stretch-wrapper の前のスペーサー)をその分押し下げる
+   * 実測の高さを --app-banner-height に書き、ヘッダーの top と本文(本文の包みの前のスペーサー)をその分押し下げる
    */
   readonly banner?: ReactNode;
   /** ヘッダー。既定 = ./Header の UserNavigation */
   readonly header?: ReactNode;
   /** フッター。既定 = ./Footer の UserFooter */
   readonly footer?: ReactNode;
-  /** ボトムナビ(高さ分のスペーサーを含む)。既定 = BottomNavSpacer + UserBottomNav */
+  /** ボトムナビ(高さ分のスペーサーを含む)。既定 = BottomNavSpacer + UserBottomNav(項目が空なら描かず、--app-bottom-nav-height も書かない) */
   readonly bottomNav?: ReactNode;
-  /** 最背面の背景。既定 = BackgroundLayer(config/ui/user-layout.config の 3 値) */
+  /** 最背面の背景。既定 = BackgroundLayer(枠の設定 layout.background の 3 値、./config.ts) */
   readonly background?: ReactNode;
-  /** 未読お知らせのモーダル。既定 = UnreadNotificationModal */
-  readonly notificationModal?: ReactNode;
 };
 
 /** ユーザー側の枠の既定の組み立て。src/app/(user)/layout.tsx が 1 行スイッチで default に束ねる */
@@ -58,19 +54,22 @@ export function UserLayout({
   footer,
   bottomNav,
   background,
-  notificationModal,
 }: UserLayoutProps) {
+  const frame = useFrameAttributes(frameTable);
   const headerHeight = useHeaderHeight();
   const [bannerHeight, setBannerHeight] = useState(0);
   const hasBanner = banner !== undefined && banner !== null;
   // ボトムナビの高さは config の値 + 下の safe-area(ナビが実際に覆う高さ。固定要素・スペーサー・トーストがこれだけ避ける)。
-  // 既定のボトムナビが無効な時と bottomNav={null} の時は書かない(:root の 0px)。
-  // 隠している間の 0 は印の CSS(styles/_base/frame-controls.generated.css)が作る
-  const hasBottomNav = bottomNav === undefined ? BOTTOM_NAV_ENABLED : bottomNav !== null;
+  // bottomNav={null} の時と、既定のボトムナビ(slot 省略)の項目が空の時は書かない(:root の 0px)。要素を渡した時はその要素の物として書く。
+  // 隠している間(各ルートの枠の宣言 frame.ts / frame.override.ts)の 0 は styles/core/frame.css が作る
+  const { items: bottomNavItems } = useBottomNavItems();
+  const hasBottomNav = bottomNav === undefined ? bottomNavItems.length > 0 : bottomNav !== null;
 
+  // ヘッダーの高さは測れた時だけ書く(null = 測る前。最初の HTML とページを移る間は styles/core/frame.css の初期値 = 今の行の高さが効き、
+  // 本文がヘッダーに重ならない)。測った値は初期値を上書きするだけ(隠している間の 0 も書く)
   const layoutStyle: LayoutStyle = {
-    "--app-header-height": `${headerHeight}px`,
-    ...(hasBottomNav ? { "--app-bottom-nav-height": `calc(${BOTTOM_NAV_HEIGHT}px + var(--app-safe-area-bottom))` } : {}),
+    ...(headerHeight === null ? {} : { "--app-header-height": `${headerHeight}px` }),
+    ...(hasBottomNav ? { "--app-bottom-nav-height": `calc(${userLayoutConfig.bottomMenu.height}px + var(--app-safe-area-bottom))` } : {}),
     ...(hasBanner ? { "--app-banner-height": `${bannerHeight}px` } : {}),
   };
 
@@ -78,45 +77,48 @@ export function UserLayout({
     <>
       {background === undefined ? (
         <BackgroundLayer
-          imageUrl={BACKGROUND_IMAGE_URL || undefined}
-          overlayColor={BACKGROUND_OVERLAY_COLOR}
-          overlayOpacity={BACKGROUND_OVERLAY_OPACITY}
+          imageUrl={userLayoutConfig.layout.background.imageUrl || undefined}
+          overlayColor={userLayoutConfig.layout.background.overlayColor}
+          overlayOpacity={userLayoutConfig.layout.background.overlayOpacity}
         />
       ) : (
         background
       )}
-      {/* data-user-app-container: <UserPage fill> が配下にある時だけ
-          styles/_base/config.css の :has() ルールで確定高さ + overflow-clip に
-          切り替わる（既定は min-h で伸びる通常ページ）。
-          data-frame-root: 配下に Hide* の印がある間、styles/_base/frame-controls.generated.css が
-          その部位を隠す（controls/frameParts.ts）。 */}
+      {/* data-frame-root + 今のルートの宣言(各ルートの枠の宣言 → 表 → useFrameAttributes)の属性:
+          data-frame-hide の部位を隠し、data-frame-fill の間は確定高さ + overflow-clip に切り替わる
+          (既定は min-h で伸びる通常ページ)。規則は styles/core/frame.css */}
       <Flex
-        id="user-app-container"
-        data-user-app-container=""
+        data-slot="app-container"
         data-frame-root=""
+        {...frame}
         direction="column"
         className="my-0 min-h-[var(--viewport-height,100dvh)] text-foreground"
         style={layoutStyle}
       >
-        {/* ボトムナビの基本の表示: config で出さないデバイスは「隠す印」で隠す(差し替えたボトムナビも同じ。高さ変数もこの印で 0) */}
-        {hasBottomNav && <HideBottomNav sp={!BOTTOM_NAV_VISIBILITY.sp} pc={!BOTTOM_NAV_VISIBILITY.pc} />}
         {hasBanner && <Banner onHeightChange={setBannerHeight}>{banner}</Banner>}
         {header === undefined ? <UserNavigation /> : header}
-        {/* banner の高さ分だけ本文を押し下げる(ヘッダーの分は #stretch-wrapper の padding-top) */}
-        {hasBanner && <div aria-hidden="true" className="shrink-0 h-[var(--app-banner-height,0px)]" />}
-        <div id="stretch-wrapper" className="flex flex-1 min-h-0 flex-col pt-[var(--app-header-height,0px)]">
+        {/* banner の高さ分だけ本文を押し下げる(ヘッダーの分は下の本文の包みの padding-top) */}
+        {hasBanner && <Block aria-hidden="true" className="shrink-0 h-[var(--app-banner-height,0px)]" />}
+        <Flex
+          direction="column"
+          className="flex-1 min-h-0 pt-[var(--app-header-height,0px)] pl-[var(--app-safe-area-left)] pr-[var(--app-safe-area-right)]"
+        >
           {children}
-        </div>
+        </Flex>
         {footer === undefined ? <UserFooter /> : footer}
+        {/* 既定のボトムナビは項目が空ならスペーサーごと描かない */}
         {bottomNav === undefined ? (
-          <>
-            <BottomNavSpacer />
-            <UserBottomNav />
-          </>
+          hasBottomNav && (
+            <>
+              <BottomNavSpacer />
+              <UserBottomNav />
+            </>
+          )
         ) : (
           bottomNav
         )}
-        {notificationModal === undefined ? <UnreadNotificationModal /> : notificationModal}
+        {/* 未読のお知らせのモーダル(slot ではない)。門 messagingInbox が閉・showUnreadModal が切なら何も描かず取りに行かない */}
+        <InboxUnreadModal />
       </Flex>
     </>
   );

@@ -7,8 +7,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 
 import AdminPage from "@/app/admin/_layout/AdminPage";
-import PageTitle from "@/app/admin/_layout/PageTitle";
-import type { ScreenProps } from "@/lib/screens/types";
+import type { ScreenProps } from "@/lib/screens";
 import { Section } from "@/components/Layout/Section";
 import { FormSkeleton } from "@/components/Skeleton/FormSkeleton";
 import { sections } from "@/features/core/setting/extensions/sections";
@@ -23,14 +22,13 @@ export async function generateMetadata({ params }: { params: Promise<AdminSettin
 }
 
 export async function AdminSettingSectionScreen(props: ScreenProps<AdminSettingSectionScreenParams>) {
-  const { sectionKey, section, setting, redirectPath } = await loadAdminSettingSectionScreen(props);
+  const { sectionKey, section, setting, redirectPath, codeKeys } = await loadAdminSettingSectionScreen(props);
 
   return (
-    <AdminPage>
-      <PageTitle placement="header">{section.label}</PageTitle>
+    <AdminPage title={section.label}>
       <Section>
         <Suspense fallback={<FormSkeleton />}>
-          <EditSettingSectionForm sectionKey={sectionKey} setting={setting} redirectPath={redirectPath} />
+          <EditSettingSectionForm sectionKey={sectionKey} setting={setting} redirectPath={redirectPath} codeKeys={codeKeys} />
         </Suspense>
       </Section>
     </AdminPage>

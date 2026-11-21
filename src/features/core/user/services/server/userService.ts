@@ -12,14 +12,16 @@ import {
   createDemoUser,
   createGuestDemoUser,
 } from "./creation";
-import { registerFromAuth, preRegisterFromAuth } from "./registration";
+import { seedCreate } from "./creation/seedCreate";
+import { registerFromAuth, preRegisterFromAuth, createFromProvider } from "./registration";
 import { create } from "./wrappers/create";
 import { hardDelete } from "./wrappers/hardDelete";
-import { remove } from "./wrappers/remove";
+import { deleteUser } from "./wrappers/delete";
 import { restore } from "./wrappers/restore";
 import { update, updateSelf } from "./wrappers/update";
 import { updateLastAuthenticated } from "./wrappers/updateLastAuthenticated";
 import { changeStatus } from "./wrappers/changeStatus";
+import { bulkChangeStatus } from "./wrappers/bulkChangeStatus";
 import { changeRole } from "./wrappers/changeRole";
 import { softDelete } from "./wrappers/softDelete";
 import { searchWithProfile } from "./wrappers/searchWithProfile";
@@ -39,6 +41,9 @@ export {
 // サービス内部で必要な場合は base を直接使う (例: registration/setPending.ts の base.upsert)。
 // bulkUpdate / bulkUpdateByIds は副作用の無い列に限ったラッパーを公開する (wrappers/bulkUpdate.ts)。
 // 一括削除も softDelete (ステータス変更 / クリーンアップ / 監査ログ) を通らないため公開しない (該当ルートは 404)。
+// 条件での一括更新 bulkUpdateByQuery (列の制限なし) と物理の一括削除 bulkHardDeleteByIds も同じ理由で公開しない
+// (汎用のデータ操作のコマンド pnpm ops data もサービスに無い操作はしない。src/lib/domain の resolveDataCommand)。
+// systemBulkUpdateByQuery は許した systemColumns だけを書くサービス層の道具なので残す (HTTP・コマンドには出ない)。
 const {
   upsert: _upsert,
   bulkUpsert: _bulkUpsert,
@@ -46,13 +51,15 @@ const {
   duplicate: _duplicate,
   bulkDeleteByIds: _bulkDeleteByIds,
   bulkDeleteByQuery: _bulkDeleteByQuery,
+  bulkUpdateByQuery: _bulkUpdateByQuery,
+  bulkHardDeleteByIds: _bulkHardDeleteByIds,
   ...exposedBase
 } = base;
 
 export const userService = {
   ...exposedBase,
   create,
-  remove,
+  delete: deleteUser,
   hardDelete,
   restore,
   update,
@@ -66,6 +73,8 @@ export const userService = {
   // wrappers
   updateLastAuthenticated,
   changeStatus,
+  /** ステータスの一括変更(1 人 1 transaction、dryRun あり。README「状態をまとめて変える」) */
+  bulkChangeStatus,
   changeRole,
   softDelete,
   searchWithProfile,
@@ -80,7 +89,11 @@ export const userService = {
   createGeneralUser,
   createDemoUser,
   createGuestDemoUser,
+  // シード(pnpm ops db seed)の行を入れる入口: デモの利用者だけ
+  seedCreate,
   // registration (auth)
   registerFromAuth,
   preRegisterFromAuth,
+  // 新しい認証手段 (外部の身元 → 利用者。auth README「新しい認証手段」)
+  createFromProvider,
 };

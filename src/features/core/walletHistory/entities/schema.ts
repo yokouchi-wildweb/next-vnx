@@ -2,11 +2,11 @@
 
 import { emptyToNull } from "@/utils/string";
 import { z } from "zod";
-import { CURRENCY_CONFIG, type WalletType } from "@/config/app/currency.config";
-import { REASON_CATEGORY_VALUES, DEFAULT_REASON_CATEGORY } from "@/config/app/wallet-reason-category.config";
+import { walletConfig, type WalletType } from "@/features/wallet/config";
+import { DEFAULT_REASON_CATEGORY, REASON_CATEGORY_VALUES } from "@/features/walletHistory/config";
 
-// CURRENCY_CONFIG から動的に walletType の値を取得
-const walletTypes = Object.keys(CURRENCY_CONFIG) as [WalletType, ...WalletType[]];
+// walletConfig.currency から動的に walletType の値を取得
+const walletTypes = Object.keys(walletConfig.currency) as [WalletType, ...WalletType[]];
 
 export const WalletHistoryMetaSchema = z
   .object({
@@ -39,6 +39,11 @@ export const WalletHistoryBaseSchema = z.object({
     .nullish()
     .transform((value) => emptyToNull(value)),
   reason_category: z.enum(REASON_CATEGORY_VALUES).default(DEFAULT_REASON_CATEGORY),
+  reason_key: z
+    .string()
+    .trim()
+    .nullish()
+    .transform((value) => emptyToNull(value)),
   meta: WalletHistoryMetaSchema.nullish().transform((value) => value ?? null),
 });
 

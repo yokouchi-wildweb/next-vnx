@@ -2,15 +2,14 @@
 
 "use client";
 
-import { useState, useRef } from "react";
 import { useSearchParams } from "next/navigation";
-import axios from "axios";
 import { CreditCard } from "lucide-react";
 import { Block } from "@/components/Layout/Block";
 import { Flex } from "@/components/Layout/Flex";
 import { Para } from "@/components/TextBlocks/Para";
-import { Button } from "@/components/Form/Button/Button";
-import { Spinner } from "@/components/Overlays/Loading/Spinner";
+import { Button } from "@/components/Button/Button";
+
+import { useDummyPayment } from "@/features/core/purchaseRequest/hooks/useDummyPayment";
 
 export function DummyPaymentForm() {
   const searchParams = useSearchParams();
@@ -20,9 +19,7 @@ export function DummyPaymentForm() {
   const amount = searchParams.get("amount");
   const paymentMethod = searchParams.get("payment_method");
 
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const lockRef = useRef(false);
+  const { pay, loading, error } = useDummyPayment({ sessionId, successUrl, cancelUrl, paymentMethod });
 
   // パラメータ不足チェック
   if (!sessionId || !successUrl || !cancelUrl) {
@@ -33,7 +30,7 @@ export function DummyPaymentForm() {
         justify="center"
         className="min-h-screen bg-muted"
       >
-        <Block appearance="surface" padding="lg" className="max-w-md rounded-lg">
+        <Block appearance="surface" padding={{ base: "md", sm: "lg" }} className="max-w-md rounded-lg">
           <Para tone="destructive" align="center">
             必要なパラメータが不足しています。
           </Para>
@@ -45,34 +42,8 @@ export function DummyPaymentForm() {
     );
   }
 
-  const handlePayment = async (success: boolean) => {
-    if (lockRef.current) return;
-    lockRef.current = true;
-    setLoading(true);
-    setError(null);
-
-    try {
-      // Webhookを呼び出して決済結果を通知
-      // payment_method はユーザーが選択したメソッドをそのまま伝搬する
-      // （未指定時は dummy 側で credit_card にフォールバックされる）
-      await axios.post("/api/webhook/payment?provider=dummy", {
-        event_type: success ? "payment.completed" : "payment.failed",
-        session_id: sessionId,
-        payment_method: paymentMethod ?? undefined,
-      });
-
-      // 成功または失敗のURLへリダイレクト
-      if (success) {
-        window.location.assign(successUrl);
-      } else {
-        window.location.assign(`${cancelUrl}&error_code=PAYMENT_FAILED`);
-      }
-    } catch (err) {
-      console.error("Payment webhook call failed:", err);
-      setError("決済処理中にエラーが発生しました。");
-      lockRef.current = false;
-      setLoading(false);
-    }
+  const handlePayment = (success: boolean) => {
+    void pay(success);
   };
 
   const handleCancel = () => {
@@ -86,10 +57,10 @@ export function DummyPaymentForm() {
       justify="center"
       className="min-h-screen bg-muted"
     >
-      <Block appearance="surface" padding="lg" className="w-full max-w-md rounded-lg">
-        <Flex direction="column" gap="md">
+      <Block appearance="surface" padding={{ base: "md", sm: "lg" }} className="w-full max-w-md rounded-lg">
+        <Flex direction="column" gap="lg">
           {/* ヘッダー */}
-          <Flex direction="column" align="center" gap="sm">
+          <Flex direction="column" align="center" gap="md">
             <CreditCard className="h-12 w-12 text-info-text" />
             <Para size="lg" weight="bold" align="center">
               ダミー決済ページ
@@ -100,7 +71,7 @@ export function DummyPaymentForm() {
           </Flex>
 
           {/* 決済情報 */}
-          <Block appearance="soft" padding="md" className="rounded-md">
+          <Block appearance="soft" padding={{ base: "sm", sm: "md" }} className="rounded-md">
             <Flex direction="column" gap="xs">
               <Flex justify="between">
                 <Para tone="muted" size="sm">
@@ -141,21 +112,15 @@ export function DummyPaymentForm() {
           )}
 
           {/* ボタン */}
-          <Flex direction="column" gap="sm">
+          <Flex direction="column" gap="md">
             <Button
               onClick={() => handlePayment(true)}
-              disabled={loading}
+              loading={loading}
+              loadingLabel="処理中..."
               variant="default"
               className="w-full"
             >
-              {loading ? (
-                <Flex align="center" gap="xs">
-                  <Spinner className="h-4 w-4" />
-                  <span>処理中...</span>
-                </Flex>
-              ) : (
-                "決済を完了する"
-              )}
+              決済を完了する
             </Button>
 
             <Button

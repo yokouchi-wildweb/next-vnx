@@ -9,18 +9,23 @@
 // ============================================================
 export { default as DataTable } from "./DataTable";
 export { default as RecordSelectionTable } from "./RecordSelectionTable";
+export { default as RecordSelectionList } from "./RecordSelectionList";
 export { default as EditableGridTable } from "./EditableGridTable";
+
+// 一括操作の受け口の項目(型・絞って並べる関数・描く部品。D149)
+export { BulkActionItems, selectBulkActions, DEFAULT_BULK_ACTION_ORDER } from "./BulkActions";
+export type { BulkActionItem, BulkActionProps, BulkActionItemsProps, SelectBulkActionsOptions } from "./BulkActions";
+
+// ============================================================
+// 素の表 PlainTable(機能を足していない表の部品。上の表の土台)
+// ============================================================
+export { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "./shared";
+export { TableFooter, TableCaption } from "./DataTable/components";
 
 // ============================================================
 // 共通コンポーネント（shared/）
 // ============================================================
 export {
-  Table,
-  TableHeader,
-  TableBody,
-  TableRow,
-  TableHead,
-  TableCell,
   TableCellAction,
   TABLE_CELL_ACTION_CLASS,
   CellClickOverlay,
@@ -28,11 +33,15 @@ export {
   getCellClickOverlayClassName,
   SortableTableHead,
 } from "./shared";
+export { InfiniteTableFooter, type InfiniteTableFooterProps } from "./shared/InfiniteTableFooter";
 
-// ============================================================
-// DataTable 固有コンポーネント
-// ============================================================
-export { TableFooter, TableCaption } from "./DataTable/components";
+// 行の選択の状態(見た目を持たない)と一括操作のバー: RecordSelectionTable と同じ物を表の外でも使う
+export {
+  useRecordSelection,
+  type UseRecordSelectionOptions,
+  type RecordSelectionToggleOptions,
+} from "./RecordSelectionTable/hooks/useRecordSelection";
+export { BulkActionBar, type BulkActionBarProps } from "./RecordSelectionTable/components/BulkActionBar";
 
 // ============================================================
 // 型定義
@@ -81,7 +90,11 @@ export type {
   BulkActionSelection,
   BulkActionBarSpacing,
   BulkActionBarPosition,
+  SelectionMode,
 } from "./RecordSelectionTable";
+
+// RecordSelectionList 型(カードの一覧の兄弟、D95)
+export type { RecordSelectionListProps } from "./RecordSelectionList";
 
 // EditableGridTable 型
 export type {
@@ -96,6 +109,6 @@ export type {
 // ============================================================
 // ユーティリティ
 // ============================================================
-export { sortItems } from "./utils/sortItems";
-export { serializeSortState, parseSortState, toOrderBySpec } from "./utils/sortState";
+export { sortItems, type SortItemsOptions } from "./utils/sortItems";
+export { serializeSortState, parseSortState } from "./utils/sortState";
 

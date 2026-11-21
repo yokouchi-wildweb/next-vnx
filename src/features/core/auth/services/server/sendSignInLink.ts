@@ -2,10 +2,12 @@
 
 import type { ActionCodeSettings } from "firebase-admin/auth";
 
-import { getServerAuth } from "@/lib/firebase/server/app";
-import { VerificationEmail } from "@/features/core/auth/mail/VerificationEmail";
+import { getServerAuth } from "@/lib/firebase/server";
+import { message as verificationMessage } from "@/features/core/auth/messages/verification";
+import { sendMailMessage } from "@/features/core/auth/services/server/sendMailMessage";
 import { toDirectSignInLink } from "@/features/core/auth/services/server/toDirectSignInLink";
 import { appendInviteLinkParam } from "@/features/core/referral/lib/inviteLinkCookie";
+import { gate } from "@/featureGate";
 import { DomainError } from "@/lib/errors";
 
 export type SendSignInLinkParams = {
@@ -22,7 +24,7 @@ export type SendSignInLinkParams = {
 };
 
 /**
- * Firebase Admin SDK でサインインリンクを生成し、Resend でメールを送信します。
+ * Firebase Admin SDK でサインインリンクを生成し、連絡 auth.verification(messages/verification.ts)を送る口(messagingService.sendMessage)で送ります。
  * 生成リンクは firebaseapp.com の中継ページを経由しないアプリ直リンクに
  * 組み直して送信します（toDirectSignInLink 参照）。
  */
@@ -34,7 +36,8 @@ export async function sendSignInLink({
   const auth = getServerAuth();
   const baseUrl = `${origin.replace(/\/$/, "")}/signup/verify`;
   let continueUrl = `${baseUrl}?email=${encodeURIComponent(email)}`;
-  if (inviteCode) {
+  // 紹介の機能が閉じていれば招待のパラメータを付けない(呼び手の route も空にして渡すが、呼び手が増えても漏らさない)
+  if (inviteCode && gate.enabled("referral")) {
     continueUrl = appendInviteLinkParam(continueUrl, inviteCode);
   }
 
@@ -62,10 +65,7 @@ export async function sendSignInLink({
   const verificationUrl = toDirectSignInLink(firebaseGeneratedUrl, continueUrl);
 
   try {
-    await VerificationEmail.send(email, {
-      verificationUrl,
-      email,
-    });
+    await sendMailMessage(verificationMessage, email, { verificationUrl, email });
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     throw new DomainError(

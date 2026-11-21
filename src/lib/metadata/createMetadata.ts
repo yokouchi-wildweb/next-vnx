@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
 
-import { seoConfig } from "@/config/seo.config";
+import { metadataConfig } from "./config";
+
+// SEO の既定は設定(上流の上書き src/config/lib/metadata.config.ts が @/business の値を写す、設定の議会 D88 K3)
+const seoConfig = metadataConfig;
 
 /**
  * createMetadataの引数

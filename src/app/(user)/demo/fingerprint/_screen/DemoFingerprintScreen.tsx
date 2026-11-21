@@ -1,10 +1,12 @@
 // src/app/(user)/demo/fingerprint/_screen/DemoFingerprintScreen.tsx
 // /demo/fingerprint(デモ)の既定画面。
 
-import type { ScreenProps } from "@/lib/screens/types";
+import type { ScreenProps } from "@/lib/screens";
 import { Section } from "@/components/Layout/Section";
 import { Stack } from "@/components/Layout/Stack";
-import { Main, PageTitle, Para } from "@/components/TextBlocks";
+import { Main } from "@/components/Layout/Main";
+import { PageTitle } from "@/components/TextBlocks/PageTitle";
+import { Para } from "@/components/TextBlocks/Para";
 
 import { FingerprintDemo } from "./FingerprintDemo";
 
@@ -16,15 +18,15 @@ export async function DemoFingerprintScreen(props: ScreenProps) {
   return (
     <Main containerType="contentShell">
       <Section>
-        <Stack space={4}>
+        <Stack gap="md">
           <PageTitle size="xxl" className="font-semibold">
             Fingerprint デモ
           </PageTitle>
           <Para tone="muted" size="sm">
             ブラウザフィンガープリント基盤（<code>src/lib/fingerprint</code>）の動作確認用デモです。
             デバイス信号の収集とフォーム操作の行動計測はすべてブラウザ内で完結するため、
-            ログインや機能フラグの有効化なしにその場で試せます。サーバー送信のみ認証と
-            <code>FINGERPRINT_CONFIG</code> の有効化が必要です。
+            その場で試せます。サーバー送信のみログインが必要です(この画面は機能
+            <code>deviceFingerprint</code>(門番の規則、既定は閉)が開いているときだけ開きます)。
           </Para>
         </Stack>
       </Section>

@@ -2,11 +2,13 @@
 // serviceRegistry（ドメイン名 → サービス・表・主キーを引く正式な仕組み）の型
 //
 // 登録の単位は各ドメインの services/server/domainEntry.ts（1 ドメイン 1 ファイル、キー付きオブジェクト）。
-// src/registry/serviceRegistry.ts は pnpm registry:generate が全 domainEntry.ts を走査して生成する。
+// src/registry/serviceRegistry.ts は pnpm generate registry が全 domainEntry.ts を走査して生成する。
 // サービスは遅延読み込み（`service: () => import(...)`）なので、登録表を import しても各ドメインの
 // サービス・DB 接続は読み込まれない。詳細: src/lib/domain/README.md
 
-import type { DomainApiAccessConfig } from "./apiAccess";
+import type { extensionPoints } from "../extensionPoints";
+
+import type { DomainApiAccessConfig } from "@/lib/domainAccess";
 
 // サービスのメソッドはドメインごとに引数・戻り値が違うため、構造型では緩い関数型で受ける
 type AnyServiceMethod = (...args: any[]) => any;
@@ -50,7 +52,7 @@ export type DomainService = {
   getTruncateAffectedTables?: () => Promise<string[]>;
   /** 表の物理名（Drizzle 版のみ） */
   getTableName?: () => string;
-  /** 主キー列の物理名（Drizzle 版のみ。論理名は lib/crud の CRUD_ID_FIELD = "id"） */
+  /** 主キー列の物理名（Drizzle 版のみ。論理名は fields/idField.ts の CRUD_ID_FIELD = "id"） */
   getIdColumnName?: () => string;
   /** storage オプション付きサービスのメディア列宣言 */
   storageFields?: ReadonlyArray<{ name: string; purpose: string; multi?: boolean }>;
@@ -69,14 +71,20 @@ export type DomainRegistryEntry = {
   access: DomainApiAccessConfig;
   /**
    * 表の物理名（サービスを読み込まずに引くため。サービスの getTableName() と同じ値）。
-   * null は表を持たない Firestore 版のドメインだけ。業務ドメインは dc:generate が書き、core は手書き
+   * null は表を持たない Firestore 版のドメインだけ。業務ドメインは pnpm generate domain が書き、core は手書き
    */
   table: string | null;
   /**
-   * 主キー列の物理名（サービスの getIdColumnName() と同じ値。論理名は常に lib/crud の CRUD_ID_FIELD = "id"）。
-   * null は表を持たない Firestore 版のドメインだけ。業務ドメインは dc:generate が書き、core は手書き
+   * 主キー列の物理名（サービスの getIdColumnName() と同じ値。論理名は常に fields/idField.ts の CRUD_ID_FIELD = "id"）。
+   * null は表を持たない Firestore 版のドメインだけ。業務ドメインは pnpm generate domain が書き、core は手書き
    */
   idColumn: string | null;
+  /**
+   * このドメインが前提にする(閉じられる)ドメインの名前。省略可。宣言すると、門番の依存の検査が
+   * このドメインのフォルダから相手の閉じられるフォルダを読むことを通す(src/featureGate/Internals.md「依存の検査」)。
+   * 検査はこの欄を字面で読む(文字列リテラルの配列で書く)
+   */
+  requires?: readonly string[];
 };
 
 /** domainEntry.ts の export（`export const domainEntries = { ... } satisfies DomainEntries`） */
@@ -84,9 +92,10 @@ export type DomainEntries = Record<string, DomainRegistryEntry>;
 
 /**
  * fork の上書き（domainEntry.override.ts、`export const domainEntryOverrides = { ... } satisfies DomainEntryOverrides`）。
- * キー = 隣の domainEntry.ts のキー、値 = access の丸ごと置き換え。生成器が読んで serviceRegistry に反映する
+ * キー = 隣の domainEntry.ts のキー、値 = 宣言（../extensionPoints.ts の domainEntries の overrideOf、今は access）の属性の丸ごと置き換え。
+ * 生成器が読んで serviceRegistry に反映する
  */
-export type DomainEntryOverrides = Record<string, DomainApiAccessConfig>;
+export type DomainEntryOverrides = Record<string, DomainRegistryEntry[(typeof extensionPoints.domainEntries.overrideOf)[number]]>;
 
 /** 生成された登録表（src/registry/serviceRegistry.ts の serviceRegistry） */
 export type DomainRegistry = Readonly<Record<string, DomainRegistryEntry>>;

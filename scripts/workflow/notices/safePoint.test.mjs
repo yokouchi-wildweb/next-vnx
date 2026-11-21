@@ -7,7 +7,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { classify, deployVerdict, describe, nextTagName, parentForkId, parseSafeTags, PASS_FILE, readSafeTags, run } from "./safePoint.mjs";
+import { classify, deployVerdict, describe, nextTagName, parentForkId, parseSafeTags, PASS_FILE, proposeScore, readSafeTags, run } from "./safePoint.mjs";
 
 const dirs = [];
 after(() => {
@@ -18,7 +18,7 @@ const PASS = `node -e "process.exit(0)"`;
 const FAIL = `node -e "process.exit(1)"`;
 const MARK = `node -e "require('fs').writeFileSync('ran.txt','1')"`;
 const DATE = "20261110";
-const TIER1_RULES = "# project\nfork_id: next-starter\ndownstream: yes\n";
+const TIER1_REPO = '{"repo_id": "next-starter", "tier": "root"}\n';
 
 const tmp = () => {
   const d = mkdtempSync(join(tmpdir(), "safe-point-"));
@@ -61,7 +61,7 @@ function tier1(count = 1) {
   git(dir, "remote", "add", "origin", origin);
   const shas = [];
   for (let i = 0; i < count; i++) {
-    shas.push(commit(dir, `c${i}`, i === 0 ? { ".claude/rules/project.md": TIER1_RULES, "src/lib/CATALOG.md": "# CATALOG\n\n## next-starter\n" } : {}));
+    shas.push(commit(dir, `c${i}`, i === 0 ? { "repo.json": TIER1_REPO, "src/lib/CATALOG.md": "# CATALOG\n\n## next-starter\n" } : {}));
   }
   git(dir, "push", "-q", "origin", "main");
   return { dir, origin, shas };
@@ -135,7 +135,7 @@ test("where: 4 つの形を 1 行で出す、知らない remote は exit 2", ()
   assert.match(unknown.lines[0], /^safe-point: /);
 });
 
-/** 親(upstream = bare、fork_id: next-starter、p1-p2-p3、p2 に tag)と fork(fork_id: fork-a、remote upstream) */
+/** 親(upstream = bare、repo_id next-starter、p1-p2-p3、p2 に tag)と fork(repo_id fork-a、remote upstream) */
 function forkFixture() {
   const parent = tier1(3);
   const [p1, p2, p3] = parent.shas;
@@ -146,7 +146,7 @@ function forkFixture() {
   git(dir, "remote", "add", "upstream", parent.origin);
   git(dir, "fetch", "-q", "upstream");
   git(dir, "reset", "-q", "--hard", "upstream/main");
-  commit(dir, "fork", { ".claude/rules/project.md": "# project\nfork_id: fork-a\ndownstream: none\n" });
+  commit(dir, "fork", { "repo.json": '{"repo_id": "fork-a", "tier": "leaf"}\n' });
   const ledger = (sha) => {
     mkdirSync(join(dir, ".notices/applied"), { recursive: true });
     writeFileSync(join(dir, ".notices/applied/fork-a.md"), sha ? `# ledger\n- id:x | date:- | commit:- | upstream:${sha} | notes:-\n` : "# ledger\n");
@@ -154,7 +154,7 @@ function forkFixture() {
   return { dir, p1, p2, p3, ledger };
 }
 
-test("parentForkId: 親のブランチの project.md の fork_id:、無ければ throw", () => {
+test("parentForkId: 親のブランチの repo.json の repo_id(古い形は project.md の fork_id:)、無ければ throw", () => {
   const f = forkFixture();
   assert.equal(parentForkId(f.dir, "upstream"), "next-starter");
   const other = tmp();
@@ -165,7 +165,17 @@ test("parentForkId: 親のブランチの project.md の fork_id:、無ければ
   git(other, "push", "-q", "origin", "main");
   git(f.dir, "remote", "add", "broken", otherOrigin);
   git(f.dir, "fetch", "-q", "broken");
-  assert.throws(() => parentForkId(f.dir, "broken"), /親の fork_id が読めない/);
+  assert.throws(() => parentForkId(f.dir, "broken"), /親の名前が読めない/);
+  // 古い形の親(repo.json が無く project.md の fork_id:)
+  const old = tmp();
+  init(old);
+  const oldOrigin = bare();
+  git(old, "remote", "add", "origin", oldOrigin);
+  commit(old, "x", { ".claude/rules/project.md": "# project\nfork_id: old-parent\n" });
+  git(old, "push", "-q", "origin", "main");
+  git(f.dir, "remote", "add", "oldp", oldOrigin);
+  git(f.dir, "fetch", "-q", "oldp");
+  assert.equal(parentForkId(f.dir, "oldp"), "old-parent");
 });
 
 test("deployVerdict Tier1: HEAD が自分の safe tag ちょうどなら ok、他の fork_id の tag・一つ先は止める", () => {
@@ -232,7 +242,7 @@ test("check: 全部通れば HEAD を記録、一つ落ちれば exit 1 で記�
   assert.equal(existsSync(passFile(r.dir)), false);
 });
 
-test("tag: 記録が無い・HEAD と違う・push していないは exit 1、通れば注釈つきの tag を push、次は -2、同じ HEAD は既にある", () => {
+test("tag: 記録が無い・記録の commit が無い・push していないは exit 1、通れば注釈つきの tag を push、次は -2、同じ HEAD は既にある", () => {
   const r = tier1(1);
   const tag = () => {
     const l = logs();
@@ -270,4 +280,148 @@ test("tag: 記録が無い・HEAD と違う・push していないは exit 1、�
   assert.equal(again.code, 0);
   assert.match(again.lines[0], /既にある/);
   assert.doesNotMatch(remoteTags(), new RegExp(`${DATE}-3`));
+});
+
+test("tag: 検査の間に origin が先へ進んでも、push 済みの検査した commit に付ける。手元で rebase した(検査した commit が origin に無い)は exit 1", () => {
+  const r = tier1(1);
+  const tagRun = () => {
+    const l = logs();
+    return { code: run(r.dir, ["tag", `--date=${DATE}`], l), lines: l.lines };
+  };
+  const checked = commit(r.dir, "checked");
+  git(r.dir, "push", "-q", "origin", "main");
+  assert.equal(run(r.dir, ["check", `--check=${PASS}`], logs()), 0);
+
+  // 別の手元から origin を 1 つ進め、こちらも取り込んで先へ進む
+  const other = tmp();
+  git(other, "clone", "-q", r.origin, ".");
+  init(other);
+  commit(other, "someone else");
+  git(other, "push", "-q", "origin", "main");
+  git(r.dir, "pull", "-q", "--ff-only", "origin", "main");
+
+  const done = tagRun();
+  assert.equal(done.code, 0, done.lines.join("\n"));
+  assert.equal(git(r.dir, "rev-parse", `safe/next-starter/${DATE}-1^{commit}`), checked);
+
+  const local = commit(r.dir, "local only");
+  writeFileSync(passFile(r.dir), `${local}\n`);
+  assert.match(tagRun().lines[0], /push されていない/);
+});
+
+test("proposeScore: commits ÷ 80 + 日数 ÷ 3、小数 2 桁", () => {
+  assert.equal(proposeScore(80, 0), 1);
+  assert.equal(proposeScore(40, 1.5), 1);
+  assert.equal(proposeScore(70, 1), 1.21);
+  assert.equal(proposeScore(10, 0, 20, 3), 0.5);
+});
+
+test("status: tag 無しは propose、past は commits・日数・値、1 以上で propose、HEAD ちょうどは at、変な数は exit 2", () => {
+  const r = tier1(3);
+  const status = (...args) => {
+    const l = logs();
+    return { code: run(r.dir, ["status", ...args], l), lines: l.lines };
+  };
+  assert.deepEqual(status(), { code: 0, lines: ["no safe point yet (3 commits)", "propose"] });
+
+  const tag = "safe/next-starter/20261101-1";
+  git(r.dir, "tag", "-a", tag, "-m", "s", r.shas[0]);
+  git(r.dir, "push", "-q", "origin", "--tags");
+  const created = Number(git(r.dir, "for-each-ref", `refs/tags/${tag}`, "--format=%(creatordate:unix)"));
+  const now = `--now=${created + 86400 * 1.5}`;
+  assert.deepEqual(status(now), { code: 0, lines: [`past ${tag} (2 commits, 1.5 days, score 0.53)`] });
+  assert.deepEqual(status(now, "--commits=2"), { code: 0, lines: [`past ${tag} (2 commits, 1.5 days, score 1.5)`, "propose"] });
+
+  git(r.dir, "tag", "-d", tag);
+  git(r.dir, "push", "-q", "origin", `:refs/tags/${tag}`);
+  git(r.dir, "tag", "-a", tag, "-m", "s", r.shas[2]);
+  git(r.dir, "push", "-q", "origin", "--tags");
+  const at = status(`--now=${Number(git(r.dir, "for-each-ref", `refs/tags/${tag}`, "--format=%(creatordate:unix)"))}`);
+  assert.deepEqual(at, { code: 0, lines: [`at ${tag} (0 days)`] });
+
+  const bad = status("--days=0");
+  assert.equal(bad.code, 2);
+  assert.match(bad.lines[0], /^safe-point: /);
+});
+
+test("quickFiles: Ship: quick が続く間のファイル、印の無い commit・自分の safe tag で止まる、無ければ 0、最初まで続けば exit 2", () => {
+  const r = tier1(2);
+  const quick = () => {
+    const l = logs();
+    return { code: run(r.dir, ["quickFiles"], l), lines: l.lines };
+  };
+  assert.deepEqual(quick(), { code: 0, lines: ["0 quick commits unchecked"] });
+
+  commit(r.dir, "q1\n\nShip: quick\nCo-Authored-By: t <t@example.com>", { "a.txt": "a" });
+  commit(r.dir, "q2\n\nShip: quick", { "b.txt": "b" });
+  assert.deepEqual(quick(), { code: 0, lines: ["2 quick commits unchecked", "a.txt", "b.txt", "log.txt"] });
+
+  git(r.dir, "tag", "-a", "safe/next-starter/20261101-1", "-m", "s", "HEAD~1");
+  assert.deepEqual(quick(), { code: 0, lines: ["1 quick commits unchecked", "b.txt", "log.txt"] });
+
+  commit(r.dir, "plain", { "c.txt": "c" });
+  assert.deepEqual(quick(), { code: 0, lines: ["0 quick commits unchecked"] });
+
+  const fresh = tmp();
+  init(fresh);
+  commit(fresh, "q0\n\nShip: quick");
+  const l = logs();
+  assert.equal(run(fresh, ["quickFiles"], l), 2);
+  assert.match(l.lines[0], /^safe-point: /);
+});
+
+test("quickFiles: 印の無い作業の merge では止まらず側の quick も数える、downstream-notice: の merge では止まる", () => {
+  const r = tier1(1);
+  const quick = () => {
+    const l = logs();
+    return { code: run(r.dir, ["quickFiles"], l), lines: l.lines };
+  };
+  commit(r.dir, "plain base", { "base.txt": "b" });
+  commit(r.dir, "q1\n\nShip: quick", { "a.txt": "a" });
+  git(r.dir, "switch", "-q", "-c", "side", "HEAD~1");
+  commit(r.dir, "side quick\n\nShip: quick", { "s.txt": "s" });
+  git(r.dir, "switch", "-q", "main");
+  git(r.dir, "merge", "-q", "--no-ff", "-X", "ours", "-m", "merge: work", "side");
+  commit(r.dir, "q2\n\nShip: quick", { "b.txt": "b" });
+  assert.deepEqual(quick(), { code: 0, lines: ["3 quick commits unchecked", "a.txt", "b.txt", "log.txt", "s.txt"] });
+
+  git(r.dir, "switch", "-q", "-c", "up", "HEAD~1");
+  commit(r.dir, "upstream segment", { "u.txt": "u" });
+  git(r.dir, "switch", "-q", "main");
+  git(r.dir, "merge", "-q", "--no-ff", "-X", "ours", "-m", "flux: take a segment\n\ndownstream-notice: 20261101-000000-x", "up");
+  commit(r.dir, "q3\n\nShip: quick", { "c.txt": "c" });
+  assert.deepEqual(quick(), { code: 0, lines: ["1 quick commits unchecked", "c.txt", "log.txt"] });
+});
+
+test("quickFiles --through: 出す範囲(印の無い commit)を通り抜け、push 済みで範囲の下にある quick を数える", () => {
+  const r = tier1(1);
+  const quick = (...argv) => {
+    const l = logs();
+    return { code: run(r.dir, ["quickFiles", ...argv], l), lines: l.lines };
+  };
+  commit(r.dir, "plain base", { "base.txt": "b" });
+  commit(r.dir, "q1\n\nShip: quick", { "a.txt": "a" });
+  commit(r.dir, "q2\n\nShip: quick", { "b.txt": "b" });
+  git(r.dir, "push", "-q", "origin", "main");
+  commit(r.dir, "tool c1", { "c.txt": "c" });
+  commit(r.dir, "tool c2", { "d.txt": "d" });
+  assert.deepEqual(quick(), { code: 0, lines: ["0 quick commits unchecked"] });
+  assert.deepEqual(quick("--through=origin/main"), {
+    code: 0,
+    lines: ["2 quick commits unchecked", "a.txt", "b.txt", "c.txt", "d.txt", "log.txt"],
+  });
+});
+
+test("quickChecked: 記録した HEAD で quickFiles が止まり、その後の quick だけを数える", () => {
+  const r = tier1(1);
+  const quick = () => {
+    const l = logs();
+    return { code: run(r.dir, ["quickFiles"], l), lines: l.lines };
+  };
+  commit(r.dir, "q1\n\nShip: quick", { "a.txt": "a" });
+  assert.equal(quick().lines[0], "1 quick commits unchecked");
+  assert.equal(run(r.dir, ["quickChecked"], logs()), 0);
+  assert.deepEqual(quick(), { code: 0, lines: ["0 quick commits unchecked"] });
+  commit(r.dir, "q2\n\nShip: quick", { "b.txt": "b" });
+  assert.deepEqual(quick(), { code: 0, lines: ["1 quick commits unchecked", "b.txt", "log.txt"] });
 });

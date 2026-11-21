@@ -18,19 +18,19 @@
 import { and, sql, gt, inArray, eq } from "drizzle-orm";
 import { WalletLotTable } from "@/features/core/wallet/entities/drizzle";
 import type { WalletTypeValue } from "@/features/core/wallet/types/field";
-import { DomainError } from "@/lib/errors/domainError";
+import { DomainError } from "@/lib/errors";
 import {
   calcExpiresAt,
   getExpirationBasis,
   getExpirationDays,
   isExpirationEnabled,
 } from "@/features/core/wallet/utils/expiration";
-import type { TransactionClient } from "@/lib/drizzle/transaction";
+import type { TransactionClient } from "@/lib/drizzle";
 
 /** ロット合計と残高の不整合（初期化漏れ等）を検知した際の共通エラー */
 function lotMismatchError(walletIds: string[]): DomainError {
   return new DomainError(
-    `ウォレットロットが残高と一致しません。有効期限の初期化（pnpm task wallet-lots-init -- --wallet-type <通貨>）が未実行の可能性があります。(walletIds: ${walletIds.join(", ")})`,
+    `ウォレットロットが残高と一致しません。有効期限の初期化（pnpm task wallet:lots-init -- --wallet-type <通貨>）が未実行の可能性があります。(walletIds: ${walletIds.join(", ")})`,
     { status: 500 },
   );
 }

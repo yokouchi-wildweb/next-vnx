@@ -6,8 +6,8 @@ import { useSearchParams } from "next/navigation";
 import { Stack } from "@/components/Layout/Stack";
 import { Flex } from "@/components/Layout/Flex";
 import { Para } from "@/components/TextBlocks/Para";
-import { Spinner } from "@/components/Overlays/Loading/Spinner";
-import { LinkButton } from "@/components/Form/Button/LinkButton";
+import { InlineLoader } from "@/components/Overlays/Loading";
+import { LinkButton } from "@/components/Button/LinkButton";
 import { usePurchaseStatusPolling } from "../../hooks/usePurchaseStatusPolling";
 
 type PurchaseCallbackProps = {
@@ -23,7 +23,7 @@ export function PurchaseCallback({ slug }: PurchaseCallbackProps) {
 
   if (error) {
     return (
-      <Stack space={8}>
+      <Stack gap="xl">
         <Para tone="destructive" align="center">
           {error}
         </Para>
@@ -37,12 +37,9 @@ export function PurchaseCallback({ slug }: PurchaseCallbackProps) {
   }
 
   return (
-    <Stack space={8}>
-      <Flex direction="column" align="center" gap="md">
-        <Spinner className="h-12 w-12 text-info-text" />
-        <Para align="center" size="lg">
-          決済結果を確認中です...
-        </Para>
+    <Stack gap="xl">
+      <Flex direction="column" align="center" gap="lg">
+        <InlineLoader size="lg" message="決済結果を確認中です..." />
         <Para align="center" tone="muted" size="sm">
           しばらくお待ちください
         </Para>

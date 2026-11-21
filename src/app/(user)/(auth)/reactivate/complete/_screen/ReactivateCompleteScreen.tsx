@@ -4,14 +4,14 @@
 //
 // loader は access の評価だけ(public。静的な完了案内のみ)。
 
-import type { ScreenProps } from "@/lib/screens/types";
-import Link from "next/link";
+import type { ScreenProps } from "@/lib/screens";
+import { Link } from "@/components/Navigation/Link";
 
 import { UserPageTitle } from "@/app/(user)/_layout/PageTitle";
 import { UserPage } from "@/app/(user)/_layout/UserPage";
-import { Button } from "@/components/Form/Button/Button";
+import { Button } from "@/components/Button/Button";
 import { Flex } from "@/components/Layout/Flex";
-import { Para } from "@/components/TextBlocks";
+import { Para } from "@/components/TextBlocks/Para";
 
 import { loadReactivateCompleteScreen } from "./loader";
 
@@ -23,7 +23,7 @@ export async function ReactivateCompleteScreen(props: ScreenProps) {
       <UserPageTitle>復帰が完了しました</UserPageTitle>
       <Para align="center">おかえりなさい。引き続きサービスをお楽しみください。</Para>
 
-      <Flex direction="column" gap="sm">
+      <Flex direction="column" gap="md">
         <Button asChild>
           <Link href="/mypage">マイページへ</Link>
         </Button>

@@ -4,7 +4,7 @@
 // 複製のケースは fake のストレージポートとテスト用の binding を使う（features には依存しない）。
 // C 以外の照合順序のケースは、DB にその照合順序（ICU / glibc の en_US）が無ければ明示して飛ばす。
 // DATABASE_URL が無ければ全件 skip。
-// 実行: pnpm test:crud-collections-db
+// 実行: pnpm test --db src/lib/crud/collections/collections.db.test.ts
 
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
@@ -15,10 +15,10 @@ import { config as loadEnv } from "dotenv";
 import { randomUUID } from "node:crypto";
 import { asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { integer, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
-import { generateInitialSortKeys } from "@/lib/crud/drizzle/fractionalSort";
-import type { CrudStorageBinding } from "@/lib/crud/storageIntegration/types";
+import { generateInitialSortKeys } from "../drizzle/fractionalSort";
+import type { CrudStorageBinding } from "../storageIntegration/types";
 
-const envFile = resolve(process.cwd(), process.env.APP_ENV ?? ".env.development");
+const envFile = resolve(process.cwd(), process.env.ENV_FILE ?? ".env.development");
 if (existsSync(envFile)) loadEnv({ path: envFile, quiet: true });
 
 const skip = (process.env.DATABASE_URL ?? "").trim().length === 0;
@@ -117,11 +117,11 @@ const keys = (count: number): string[] => generateInitialSortKeys(count);
 describe("collections オプション（実 DB の TX）", { skip }, () => {
   // 遅延 import（DATABASE_URL を読んでから @/lib/drizzle を初期化する）
   let db: typeof import("@/lib/drizzle").db;
-  let createCrudService: typeof import("@/lib/crud/drizzle").createCrudService;
-  let syncCollection: typeof import("@/lib/crud/drizzle").syncCollection;
-  let firstInCollection: typeof import("@/lib/crud/drizzle").firstInCollection;
-  let firstInCollectionForAlias: typeof import("@/lib/crud/drizzle").firstInCollectionForAlias;
-  let duplicateWithCollections: typeof import("@/lib/crud/drizzle").duplicateWithCollections;
+  let createCrudService: typeof import("../server").createCrudService;
+  let syncCollection: typeof import("../server").syncCollection;
+  let firstInCollection: typeof import("../server").firstInCollection;
+  let firstInCollectionForAlias: typeof import("../server").firstInCollectionForAlias;
+  let duplicateWithCollections: typeof import("../server").duplicateWithCollections;
   let child: any;
   let parent: any;
   let plain: any;
@@ -147,7 +147,7 @@ describe("collections オプション（実 DB の TX）", { skip }, () => {
   before(async () => {
     ({ db } = await import("@/lib/drizzle"));
     ({ createCrudService, syncCollection, firstInCollection, firstInCollectionForAlias, duplicateWithCollections } = await import(
-      "@/lib/crud/drizzle"
+      "../server"
     ));
 
     child = createCrudService(ItemTable as never, { idType: "uuid", systemColumns: ["sort"] });
@@ -556,7 +556,7 @@ describe("collections オプション（実 DB の TX）", { skip }, () => {
     );
 
     const deleted = await readParent.create({ name: "d-deleted", items: ["x", "y"] });
-    await readParent.remove(deleted.id);
+    await readParent.delete(deleted.id);
 
     readFixture = {
       readParent,
@@ -813,7 +813,7 @@ describe("collections オプション（実 DB の TX）", { skip }, () => {
   // ストレージは fake ポート、binding はテスト用（複製は fake の copy、紐付けは Map に記録）
 
   type TestBinding = CrudStorageBinding & { bound: Map<string, unknown> };
-  let fake: import("@/lib/storage/server/fake").FakeStoragePort;
+  let fake: import("@/lib/storage/server").FakeStoragePort;
   let copyCalls = 0;
   let failCopyAt = 0; // n 回目の copy を失敗させる（0 = 失敗させない）
 
@@ -862,7 +862,7 @@ describe("collections オプション（実 DB の TX）", { skip }, () => {
 
   const setupDup = async (): Promise<DupFixture> => {
     if (dupFixture) return dupFixture;
-    const { createFakeStoragePort } = await import("@/lib/storage/server/fake");
+    const { createFakeStoragePort } = await import("@/lib/storage/server");
     fake = createFakeStoragePort();
     const parentBinding = testBinding("photo", "parent");
     const mediaBinding = testBinding("ref", "media");

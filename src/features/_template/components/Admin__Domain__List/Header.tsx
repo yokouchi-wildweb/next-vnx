@@ -2,15 +2,15 @@
 
 "use client";
 
-import Link from "next/link";
-import ListTop from "@/components/AppFrames/Admin/Elements/ListTop";
-import { Pagination } from "@/components/Navigation";
-import SearchBox from "@/components/AppFrames/Admin/Elements/SearchBox";
+import { Link } from "@/components/Navigation/Link";
+import ListTop from "@/components/Admin/ListTop";
+import Pagination from "@/components/Navigation/Pagination";
+import SearchBox from "@/components/Admin/SearchBox";
 import { DataMigrationButton } from "@/lib/dataMigration";
-import { Button } from "@/components/Form/Button/Button";
+import { Button } from "@/components/Button/Button";
 import { useSearchParams } from "next/navigation";
-import { CreateButton } from "@/lib/crud/components";
-import { getAdminPaths } from "@/lib/crud/utils";
+import { CreateButton } from "@/lib/crud";
+import { getAdminPaths } from "@/lib/domain";
 import { domainDisplay as __domain__Display } from "@/features/__domain__/entities/display";
 
 const paths = getAdminPaths("__domainsSlug__");

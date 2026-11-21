@@ -4,6 +4,8 @@ import type React from "react";
 
 import type { ReorderResult } from "@/lib/sortableList";
 
+import type { InfiniteTableFooterProps } from "./shared/InfiniteTableFooter";
+
 // バリアント定義を再エクスポート
 export {
   type RowHeight,
@@ -76,6 +78,11 @@ export type TableStylingProps<T> = {
    * 無限スクロールなどで IntersectionObserver の target に利用できる。
    */
   bottomSentinelRef?: React.Ref<HTMLDivElement>;
+  /**
+   * 表の中で無限スクロールするときの足元(読み込み中 / 全 N 件表示済み)。スクロール領域の中・表の下・sentinel の直前に出る。
+   * 未指定なら何も出さない(今の出力のまま)。フックの isFetchingMore / hasMore / total を渡す
+   */
+  infiniteFooter?: InfiniteTableFooterProps;
 };
 
 export const resolveRowClassName = <T,>(
@@ -131,7 +138,7 @@ export type ReorderableConfig<T> = {
    * 並び替え確定時のコールバック。
    * ReorderResult は CRUD の reorder(id, afterItemId) / useReorder<Domain> にそのまま接続できる。
    */
-  onReorder: (result: ReorderResult) => void;
+  onReorder: (result: ReorderResult) => void | Promise<unknown>;
   /**
    * グループ単位の並び替え。指定すると:
    * - グループを跨ぐドロップはキャンセルされる（所属変更は update の責務であり並び替えでは扱わない）
@@ -155,6 +162,13 @@ export type RowReorderProps<T> = {
    * - カラムソート（sort）適用中は表示順と保存順が一致しないため自動的に無効化される
    */
   reorderable?: ReorderableConfig<T>;
+  /**
+   * 並びの保存待ち(reorderable.onReorder が返した Promise)の間、ページの移動・戻る進む・再読み込みに確認を出すか
+   * (lib/unsavedGuard、理由 = 未保存。lib/sortableList と同じ)。void を返す onReorder は守らない。
+   * 並びを手元にためて後でまとめて保存する画面は、その画面が useUnsavedGuard で守る
+   * @default true
+   */
+  guardUnsaved?: boolean;
 };
 
 // ============================================================

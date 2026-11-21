@@ -3,14 +3,17 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { useRouter } from "next/navigation";
-import { MailIcon, LoaderIcon } from "lucide-react";
+import { useRouter } from "@/lib/unsavedGuard";
+import { MailIcon } from "lucide-react";
 
-import { Button } from "@/components/Form/Button/Button";
-import { Input } from "@/components/Form/Input/Manual/Input";
-import { Label } from "@/components/Form/Label";
+import { Button } from "@/components/Button/Button";
+import { Input } from "@/components/Input/Input";
+import { Label } from "@/components/Input/Label";
 import { Section } from "@/components/Layout/Section";
+import { Flex } from "@/components/Layout/Flex";
+import { Block } from "@/components/Layout/Block";
 import { Stack } from "@/components/Layout/Stack";
+import { Para } from "@/components/TextBlocks/Para";
 import { useEmailChange } from "@/features/core/auth/hooks/useEmailChange";
 
 import { AccountPageHeader } from "@/features/core/user/components/common/AccountPageHeader";
@@ -38,26 +41,26 @@ export function EditEmail({ currentEmail }: EditEmailProps) {
 
   return (
     <Section>
-      <Stack space={4}>
+      <Stack gap="md">
         <AccountPageHeader
           title="メールアドレスを編集"
           backHref="/mypage/account"
           backDisabled={isLoading}
         />
-        <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
+        <Block className="rounded-xl border border-border bg-card p-5 shadow-sm">
           {isSuccess ? (
-            <Stack space={4} className="text-center">
-              <div className="flex justify-center">
-                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-success/15">
+            <Stack gap="md" className="text-center">
+              <Flex justify="center">
+                <Flex align="center" justify="center" className="h-12 w-12 rounded-full bg-success/15">
                   <MailIcon className="h-6 w-6 text-success-text" />
-                </div>
-              </div>
-              <Stack space={2}>
-                <p className="font-medium">確認メールを送信しました</p>
-                <p className="text-sm text-muted-foreground">
+                </Flex>
+              </Flex>
+              <Stack gap="xs">
+                <Para size="inherit" weight="medium" align="inherit" className="my-0">確認メールを送信しました</Para>
+                <Para size="sm" tone="muted" weight="inherit" align="inherit" className="my-0">
                   {editEmail} 宛に確認メールを送信しました。
                   メール内のリンクをクリックして変更を完了してください。
-                </p>
+                </Para>
               </Stack>
               <Button
                 type="button"
@@ -69,19 +72,19 @@ export function EditEmail({ currentEmail }: EditEmailProps) {
               </Button>
             </Stack>
           ) : !isChanging ? (
-            <Stack space={4} className="text-center">
-              <div className="flex justify-center">
-                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary/10">
+            <Stack gap="md" className="text-center">
+              <Flex justify="center">
+                <Flex align="center" justify="center" className="h-12 w-12 rounded-full bg-primary/10">
                   <MailIcon className="h-6 w-6 text-primary" />
-                </div>
-              </div>
-              <Stack space={2}>
-                <p className="font-medium">現在のメールアドレス</p>
-                <p className="text-sm text-muted-foreground">
+                </Flex>
+              </Flex>
+              <Stack gap="xs">
+                <Para size="inherit" weight="medium" align="inherit" className="my-0">現在のメールアドレス</Para>
+                <Para size="sm" tone="muted" weight="inherit" align="inherit" className="my-0">
                   {currentEmail ?? "未設定"}
-                </p>
+                </Para>
               </Stack>
-              <Stack space={2}>
+              <Stack gap="xs">
                 <Button
                   type="button"
                   onClick={() => setIsChanging(true)}
@@ -100,14 +103,14 @@ export function EditEmail({ currentEmail }: EditEmailProps) {
               </Stack>
             </Stack>
           ) : (
-            <Stack space={4}>
-              <div>
+            <Stack gap="md">
+              <Block>
                 <Label className="mb-2 block text-muted-foreground">
                   現在のメールアドレス
                 </Label>
-                <p className="text-sm">{currentEmail ?? "未設定"}</p>
-              </div>
-              <div>
+                <Para size="sm" weight="inherit" align="inherit" className="my-0">{currentEmail ?? "未設定"}</Para>
+              </Block>
+              <Block>
                 <Label htmlFor="new-email" className="mb-2 block">
                   新しいメールアドレス
                 </Label>
@@ -119,23 +122,24 @@ export function EditEmail({ currentEmail }: EditEmailProps) {
                   placeholder="新しいメールアドレスを入力"
                   disabled={isLoading}
                 />
-              </div>
+              </Block>
               {error && (
-                <p className="text-sm text-destructive-text">{error}</p>
+                <Para size="sm" tone="destructive" weight="inherit" align="inherit" className="my-0">{error}</Para>
               )}
-              <p className="text-xs text-muted-foreground">
+              <Para size="xs" tone="muted" weight="inherit" align="inherit" className="my-0">
                 新しいメールアドレス宛に確認メールが送信されます。
                 メール内のリンクをクリックすると変更が完了します。
-              </p>
-              <Stack space={2}>
+              </Para>
+              <Stack gap="xs">
                 <Button
                   type="button"
                   onClick={handleSend}
-                  disabled={isLoading || !editEmail.trim()}
+                  disabled={!editEmail.trim()}
+                  loading={isLoading}
+                  loadingLabel="送信中..."
                   className="w-full"
                 >
-                  {isLoading && <LoaderIcon className="h-4 w-4 animate-spin" />}
-                  {isLoading ? "送信中..." : "確認メールを送信"}
+                  確認メールを送信
                 </Button>
                 <Button
                   type="button"
@@ -148,7 +152,7 @@ export function EditEmail({ currentEmail }: EditEmailProps) {
               </Stack>
             </Stack>
           )}
-        </div>
+        </Block>
       </Stack>
     </Section>
   );

@@ -42,11 +42,13 @@ export const RegistrationSchema = z.object({
   name: UserNameSchema,
   idToken: IdTokenSchema,
   password: PasswordSchema.optional(),
-  /** ロール（指定がない場合は app-features.config の defaultRole を使用） */
+  /** ロール（指定がない場合は authConfig の defaultRole を使用） */
   role: z.string().optional(),
   /** ロール別プロフィールデータ（hasProfile: true のロールの場合） */
   profileData: z.record(z.unknown()).optional(),
   /** 招待コード（任意） */
   inviteCode: z.string().trim().optional(),
+  /** 宣伝の同意（任意。false = 宣伝の種別まるごとの停止を書く、省略 = 何もしない。上流の画面は送らない、D88） */
+  marketingConsent: z.boolean().optional(),
 });
 
