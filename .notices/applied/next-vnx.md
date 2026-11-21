@@ -501,3 +501,6 @@
 - id:20261114-091232-messaging-admin-modals | date:2026-11-21T10:01:04Z | commit:197fedee6 | upstream:97a9954f8000e68a738f5e0be0d976be930cdfb9 | notes:-
 - id:20261114-100638-messaging-user-side | date:2026-11-21T10:01:14Z | commit:036b733b2 | upstream:c965dd4f41f98981d363bc97af6b43f31d57cb29 | notes:generate extensions / routes not committed here: the generated lists / route-map are joined on the junction (fork-owned rows already live there)
 - id:20261114-105945-messaging-finish | date:2026-11-21T10:01:15Z | commit:fb67d0e47 | upstream:6c119bbcf3d282174e87899d4340b12ffa8e1bed | notes:-
+- id:20261114-134752-messaging-send-fields | date:2026-11-21T10:01:21Z | commit:cc2eef365 | upstream:820c97366733c54ab62a5d5ee1e5180af9387015 | notes:job check skipped by the tool — src/app/route-map.jsonl (generated) conflicts with the junction (yard/J403.precheck.log); resolve by regenerating the route map on the joined tree
+- id:20261114-203349-user-group-foundation | date:2026-11-21T10:01:21Z | commit:02d328060 | upstream:d4f10578887934b82e89b0259e714ac51505a2c1 | notes:-
+- id:20261114-224029-user-group-evaluation | date:2026-11-21T10:01:22Z | commit:1c272ff8a | upstream:834788db49f4a9c8d08449cae26b1818bd752627 | notes:messaging all/role sends now exclude demo users (upstream behaviour)
