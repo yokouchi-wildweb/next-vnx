@@ -24,7 +24,8 @@ src/features/core/messaging/
 │   └── preferences.ts           # 好みのページと API の住所（門 messagingPreferences の pathPatterns と同じ値）
 ├── entities/
 │   ├── drizzle.ts               # message_dispatches テーブル
-│   ├── delivery.ts              # message_deliveries / message_events
+│   ├── delivery.ts              # message_deliveries / message_events（事件。seq・dispatch_id・message_key・channel）
+│   ├── subscriber.ts            # message_subscriber_cursors / message_subscriber_failures（購読の印と失敗）
 │   ├── inbox.ts                 # message_inbox_items / _reads / _read_states
 │   ├── template.ts              # message_templates / message_template_versions
 │   ├── preference.ts            # message_preferences / message_suppressions
@@ -53,7 +54,7 @@ src/features/core/messaging/
 │   ├── AdminMessageTemplateList/   # 入れ物: 保存されたテンプレートの一覧（カーソル）
 │   ├── AdminMessageTemplateEditor/ # 入れ物: テンプレートを作る・直す・公開・取り下げ・版の履歴
 │   ├── AdminMessageComposer/       # 入れ物: 連絡を送る（テンプレート / ここで書く・宛先・予約・プレビュー・テスト送信）
-│   └── common/                  # 部品（props だけ）: InboxItemRow / InboxItemDetail / InboxUnreadMark / DispatchRow / DispatchStatusBadge / DeliveryRow / DeliveryStatusBadge / OverrideFieldEditor / OverrideFieldMarks / AllowedKeysHint / TemplateChannelFields / TemplateVariablesEditor / TemplateVersionList / TemplateStatusBadge / MessagePreview
+│   └── common/                  # 部品（props だけ）: InboxItemRow / InboxItemDetail / InboxUnreadMark / DispatchRow / DispatchStatusBadge / DispatchOperations / DeliveryRow / DeliveryStatusBadge / OverrideFieldEditor / OverrideFieldMarks / AllowedKeysHint / TemplateChannelFields / TemplateVariablesEditor / TemplateVersionList / TemplateStatusBadge / MessagePreview
 └── services/server/
     ├── messagingService.ts      # 公開 API（sendMessage / sendMessageToMany・existingIdempotencyKeys・端末・受け取り箱・管理）
     ├── sendMessage/             # 新しい送る口（定義 → 回 → 展開 → 配達 → 経路の send → 記録）
@@ -336,6 +337,20 @@ D18・D32。`createMeRoute`（本人に束ねる。機能の門は持たない =
 - 見た目は前の管理者のお知らせのメールと同じ（`views/adminMessage.tsx` → `.default.tsx`、部品 `messages/parts/AnnouncementMailView.tsx`）。段落の位置の約束: `paragraphs` [0]「… からのお知らせ」（ロゴの下）→ [1]「… 様」→ 区切り → [2] 本文（改行はそのまま）→ 区切り → `footer`。fork は `adminMessage.replace.tsx` で管理者の連絡の見た目をまとめて替える
 - 種別の既定は marketing（種類 marketing、受信者の好みに従う）。選んだ利用者宛て（一括送信は常にそう）に限り、要求で `kind: "transactional"` を明示すると好みで止めずに送る（定義の写しの kind だけを替える。種類は marketing のまま）
 
+### 回の操作 `/api/admin/messaging/dispatches/[id]/{cancel, retract, resend}`（門 `messagingDispatches`）
+
+D39・D42。service: `services/server/admin/operations.ts`（`messagingService.adminCancelScheduled` / `adminRetract` / `adminResendFailed`。service でも管理者を確かめる）。どの操作も回の行を `FOR UPDATE` で持った 1 つの取引（`admin/operationsStore.ts`）。できない操作は 409 と理由の符号（DomainError の `code`）
+
+- `POST /cancel`（予約の取り消し）: 予約（`scheduled`）でまだ展開していない回だけ `cancelled`。他は 409（`not_scheduled` / `already_started`）。監査 `messaging.dispatch.cancelled`
+- `POST /retract`（取り下げ）: 回のお知らせの行（全員・ロール宛ての共有の 1 行と受信者ごとの行）を消し、未送信の配達（`queued`）を `canceled`、宛先ごとの送り直しの予定も止め、回の展開も止めて（`expand_cursor` を終わりに）`retracted_at` を書く。**回の status は変えない**。送ったメールは取り戻せない（受け取り箱だけ）。お知らせの画像は保持の掃除と同じく台帳から外す。2 回目は 409（`retracted`）、予約のままの回は 409（`scheduled_use_cancel` = 取り消しを使う）、取り消した回は 409。戻す操作は無い。監査 `messaging.dispatch.retracted`（消した行・止めた配達・外した画像の数）
+- `POST /resend` `{ includeUnknown? }`（失敗の再送）: required でない回の `failed` の配達だけ。`unknown`（送れたか分からない）は `includeUnknown: true` の時だけ含め、回の `metadata.possibleDuplicate` に二重の可能性を残す。履歴は `metadata.resends`
+  - 本文を残す連絡（record `vars` / `full`）: 同じ回のまま配達の行を `queued` に戻す（attempts 0、冪等の鍵 = 配達の id のまま）。回は `processing` に戻り、最初の 1 束を続きを送るで送り、残りは cron。lease 中（`sending`）の行は触らないので cron と再送が同じ宛先を二重に送らない
+  - record `meta` の連絡: 同じ回では送り直さず、回の vars（元の入力の写し、回に 1 組の値だけ）で失敗の宛先へ**新しい回**として送る（`metadata.resendOf`、テンプレートの回は同じ版）。送った配達の id は `metadata.resentDeliveryIds` に残して二度送らない。写しがもう無い（回を閉じた後）= 409（`no_input_copy`）
+  - 409: 秘密を差し込む連絡（`secret`、秘密の値は残さないので送り手のコードからもう一度送る）・required（`required`）・定義を読めない（`definition_missing`）・取り下げ / 取り消し済み・予約のまま（`scheduled`）・失敗の宛先が無い（`no_failed`）
+  - 監査 `messaging.dispatch.resent`（mode・failed / unknown の数・includeUnknown・新しい回の id）
+- 回の 1 件（`GET /dispatches/[id]`）の `operations`: `cancel` / `retract` / `resend` ごとに `{ allowed, reason }`（resend は `mode`・`failed`・`unknown` も）。画面のボタンと service は同じ判定（`operationFlags`）
+- 理由の符号と文は `constants/dispatchOperations.ts`（`DISPATCH_OPERATION_REASONS` / `DISPATCH_OPERATION_REASON_TEXT`）の 1 か所。service の 409 の文と画面の理由の行が同じ物を読む。画面は 409 の本文を読まず `operations` の `reason` を出す
+
 ### 管理の送信 `/api/admin/messaging/send/**`（門 `messagingBroadcast`）
 
 - 門: 規則 `messagingBroadcast`（`src/featureGate/rules/messagingBroadcast.ts`、`dependsOn: ["messagingDispatches"]`、既定 閉、住所は管理の画面 `/admin/messaging/send` と API `/api/admin/messaging/send`）。閉の間 画面と API は 404。送る口と cron の予約の拾いは門に関わらず動く
@@ -406,6 +421,25 @@ export const bulkAction = bulkMessageAction(
 - `/admin/messaging/[id]`: 入れ物 `AdminDispatchDetail`（`dispatchId`）= 回の中身（状態・件名 / 題・経路ごとの数・送った人・時刻・本文は記録の段しだい）+ 「続きを送る」（状態 processing の回だけ、ConfirmPopover）+ 配達（状態・経路で絞る、カーソル、`common/DeliveryRow`）
 - loader は認可だけ（`roleCategories: ["admin"]`）。データは hook（`useAdminDispatches`・`useAdminDispatch`・`useAdminDispatchDeliveries`・`useContinueDispatch`）
 - 管理メニュー: `src/features/core/admin/menu/items/messagingDispatches.ts`（マーケティング > 送信の履歴）
+- 回の操作（部品 `common/DispatchOperations`、props だけ）: 予約を取り消す・取り下げる・失敗分を再送 のボタン。できない操作は押せず `operations` の理由を出す。押すと確認の Dialog（取り下げは戻せない・送ったメールは取り戻せない、再送は 同じ回で / 新しい回として と失敗・不明の数、不明がある時だけ「不明も含める」= 二重に届くおそれ）。入れ物 `AdminDispatchDetail` が hook `useCancelDispatch` / `useRetractDispatch` / `useResendDispatch`（成功で回と一覧を取り直し、配達の一覧も取り直す）をつなぐ
+
+## 購読（subscribers・cron messaging-subscribers）
+
+D47。送った後の事件を fork のコードが受ける口（events = outbox）。管理の一括送信の `afterSend`（送信の直後に 1 回）とは別。
+
+- 項目: `messaging/subscribers/<名前>.ts` に `export const subscriber: MessageSubscriber = { key, on, filter?, handle }` → `pnpm generate extensions`。上流の項目は無い（受け口だけ）
+  - `on`: 受ける事件の種類。内部の事件 `dispatch.completed`・`delivery.sent`・`delivery.failed`・`delivery.suppressed` と、webhook の事件の種類（`delivered`・`bounced_hard`・`opened` など、経路の正規化した語彙）
+  - `filter?`: `{ messages?: 連絡の鍵[], channels?: 経路[] }`
+  - `handle(events)`: 事件の束（`MessageEvent` = `id`・`type`・`messageKey`・`dispatchId`（照合できなかった webhook は null）・`deliveryId`・`channel`・`occurredAt`・`payload`）。**少なくとも 1 回**渡るので、事件の `id` と購読の鍵で冪等にする。投げると印を進めず次の実行でもう一度渡る
+- 内部の事件: 元の状態の更新（配達の行・回の行）と同じ取引で `message_events` に書く（provider `internal`、`provider_event_id` は事件ごとの uuid）。**書くのは登録した購読のどれかが聞いている種類だけ**（購読が 0 なら何も書かない）。書く所: 小さな送信（止めた行 = suppressed、送った結果、要求の中で閉じた回）・cron の展開（止めた行）・送信（sent / failed / 送る直前に止めた行）・回を閉じる（`dispatch.completed`、payload `{ status, isTest }`）。宛先が複数で前の実行で sent になった行はもう一度 `delivery.sent` を書かない。lease を失った処理は行も事件も書かない
+- webhook の事件にも配達から `dispatch_id`・`message_key`・`channel` を写す
+- cron `messaging-subscribers`（5 分ごと、`services/server/subscribers`）: 購読ごとの印（`message_subscriber_cursors.last_seq`、前進は GREATEST で単調）から `seq` 順に、`created_at` が now − `subscribers.lagSeconds`（既定 120 秒）より前の事件だけを読み、`on` と `filter` に合う事件を `batchSize`（既定 100）ずつ `handle` へ。成功で印を進める。`runBudgetedBatches` + 締切（`budgetMs`）
+  - lag の訳: `seq` は insert の順で commit の順ではない。lag より長く commit が遅れた取引の事件は飛ぶことがある（普通の取引は数秒）
+  - 束が失敗したら 1 件ずつ渡し直し、それより前の事件は済み、失敗した事件で印を止める（`message_subscriber_failures.attempts`++、`last_error`）。同じ事件が `maxAttempts`（既定 5）回失敗したら隔離（`quarantined_at`）して印を進める
+  - 合う事件を読み切ったら、合わなかった事件も含め上限（lag より前の一番大きい seq）まで印を進める（保持の掃除を止めない）
+  - 隔離した事件の渡し直し（運用）: `reprocessQuarantinedEvents(購読の鍵, 事件の id?)`（成功で失敗の行を消す、失敗は隔離のまま数える）。隔離の行を見る画面は無い
+- 保持: 事件の保持（`retention.eventsDays` 30 日）は、購読がある時、一番遅い購読の印より新しい事件を消さない（印の行がまだ無い購読 = 0）。隔離の行は事件と一緒に消える（FK cascade）
+- 値（`config.ts` の `subscribers`）: `lagSeconds` 120 / `maxAttempts` 5 / `batchSize` 100 / `budgetMs` 240000
 
 ## cron（送信の掃き出し・保持の掃除）と続きを送る
 
@@ -434,7 +468,7 @@ export const bulkAction = bulkMessageAction(
 
 - `message_dispatches`（同じ表に列を追加）: `message_key`・`template_id` / `template_version`（版の固定）・`kind` / `category`・`audience` jsonb・`tags`・`scheduled_at`・`channel_counts` jsonb（`{<経路>: {targeted, sent, failed, skipped_no_address, skipped_throttled, suppressed}}`）・`headings` / `vars` / `rendered` jsonb（経路が受け口なので経路を鍵にする）・`record`（meta / vars / full）・`show_to_later_signups`（既定 false）・`retracted_at`・`is_test`（既定 false）・`updated_at`・`expand_cursor`（展開の再開位置、cron の節）。古い列はそのまま（次の段で落とす）。`status` の値は `scheduled / processing / completed / completed_with_failures / cancelled` に広げた（列は同じ）
 - `message_deliveries`: 受信者 × 経路 の 1 行。`UNIQUE(dispatch_id, channel, recipient_key)`。lease は `locked_until` + `lock_token`、送り直しは `next_attempt_at`。複数の宛先は `targets` jsonb。利用者を消すと `user_id` は null（`recipient_key` は残る）
-- `message_events`: provider の事件（追記だけ）。`UNIQUE(provider, provider_event_id)`
+- `message_events`: provider の事件と内部の事件（追記だけ）。`UNIQUE(provider, provider_event_id)`。`seq`（入った順）・`dispatch_id`（回を消すと一緒に消える）・`message_key`・`channel`（購読の節）
 - `message_inbox_items`: お知らせ。全員・ロール宛ては `user_id` null の共有の 1 行（`target_roles` null = 全員）、個人宛ては受信者ごとの行。回を消すと一緒に消える（取り下げはこの行を消す）
 - `message_inbox_reads` / `message_inbox_read_states`: 個別の既読と全既読のウォーターマーク（notification_reads / notification_read_states と同じ形）
 - `message_templates` / `message_template_versions`: 保存されたテンプレートと版（版は追記だけ、`UNIQUE(template_id, version)`。読み書きは「保存されたテンプレート」の節）
