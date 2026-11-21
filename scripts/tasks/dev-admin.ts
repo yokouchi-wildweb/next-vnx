@@ -28,7 +28,7 @@ export const notDevelopmentReason = (env: NodeJS.ProcessEnv): string | null => {
   if (stage !== "development") return `段階が ${stage} では動きません(env ファイルの APP_ENV=development だけ。無い・知らない値は production)`;
   const envFile = path.basename(env.ENV_FILE || ".env.development");
   if (!envFile.startsWith(".env.development")) return `ENV_FILE=${env.ENV_FILE} では動きません(.env.development* だけ)`;
-  if (!env.AUTH_JWT_SECRET) return "AUTH_JWT_SECRET がありません(pnpm env:init)";
+  if (!env.AUTH_JWT_SECRET) return "AUTH_JWT_SECRET がありません(pnpm ops setup env)";
   return null;
 };
 

@@ -23,7 +23,7 @@ src/lib/firebase/
 
 ## 未設定モード（Firebase なしで起動する）
 
-`pnpm env:init` 直後は `NEXT_PUBLIC_FIREBASE_*` と `MY_SERVICE_ACCOUNT_KEY` が全て空です。この状態でも dev サーバーが起動し、トップページや `/api/health` が表示できることを手順書（`docs/setup/新規プロジェクトの立ち上げ_フォークからデプロイまで.md` §3）で約束しています。そのための契約は次のとおりです。
+`pnpm ops setup env` 直後は `NEXT_PUBLIC_FIREBASE_*` と `MY_SERVICE_ACCOUNT_KEY` が全て空です。この状態でも dev サーバーが起動し、トップページや `/api/health` が表示できることを手順書（`docs/setup/新規プロジェクトの立ち上げ_フォークからデプロイまで.md` §3）で約束しています。そのための契約は次のとおりです。
 
 | 層 | 判定関数 | 未設定時の挙動 |
 |---|---|---|
@@ -50,7 +50,7 @@ src/lib/firebase/
 
 - `getServerApp()` / `getServerAuth()` / `getServerFirestore()` / `getServerStorage()`
 
-ファイルの保存・読み取り・削除は `src/lib/storage`（[Storage の使い方](../storage/README.md)）を使います。`getServerStorage()` はその GCS 実装（`src/lib/storage/server/gcs.ts`）と `scripts/storage/` が使うだけで、業務コードから直接バケットを操作しません。Firebase Storage のクライアント SDK の経路はありません（リポ直下の `storage.rules` は全拒否）。
+ファイルの保存・読み取り・削除は `src/lib/storage`（[Storage の使い方](../storage/README.md)）を使います。`getServerStorage()` はその GCS 実装（`src/lib/storage/server/gcs.ts`）と `scripts/operations/storage/` が使うだけで、業務コードから直接バケットを操作しません。Firebase Storage のクライアント SDK の経路はありません（リポ直下の `storage.rules` は全拒否）。
 
 `server/authAdmin.ts`（Firebase Auth ユーザー操作。`uid` は users の providerUid）
 

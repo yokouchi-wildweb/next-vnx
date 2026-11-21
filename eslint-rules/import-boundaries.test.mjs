@@ -1,5 +1,5 @@
 // eslint-rules/import-boundaries.test.mjs
-// 層の境目の import の検査(route-factory-via-wiring・page-guard-via-wiring・cron-route-via-wiring・features-index-no-server-reexport・lib-no-registry・feature-gate-entries)の契約テスト。実行: pnpm test:import-boundaries (node:test)
+// 層の境目の import の検査(route-factory-via-wiring・page-guard-via-wiring・cron-route-via-wiring・features-index-no-server-reexport・lib-no-registry・feature-gate-entries)の契約テスト。実行: pnpm test eslint-rules/import-boundaries.test.mjs (node:test)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
@@ -16,6 +16,8 @@ import plugin, {
   classifyRouteFactoryImport,
   closablePatternOf,
   isClientCodeFile,
+  isDbWriteGuardedFile,
+  isToolFile,
   readClosablePatterns,
 } from "./import-boundaries.mjs";
 import { resolveImport } from "./resolve-import.mjs";
@@ -204,7 +206,7 @@ test("classifyCronFactoryImport: cron の作り手の値 import は wiring と l
   assert.equal(classifyCronFactoryImport("src/wiring/cronRoute.ts", "src/lib/cron", false, value("createCronTaskRoute")), null);
   assert.equal(classifyCronFactoryImport("src/lib/cron/index.ts", "src/lib/cron/createCronRoute", false, value("createCronTaskRoute")), null);
   assert.equal(classifyCronFactoryImport(route, "src/wiring/cronRoute.ts", false, value("createCronTaskRoute")), null);
-  assert.equal(classifyCronFactoryImport("scripts/cron/cronWiring.test.mjs", "src/lib/cron/createCronRoute.ts", false, value("createCronRoute")), null, "テストは対象外");
+  assert.equal(classifyCronFactoryImport("scripts/structure/cron/cronWiring.test.mjs", "src/lib/cron/createCronRoute.ts", false, value("createCronRoute")), null, "テストは対象外");
 });
 
 test("rule cron-route-via-wiring: cron の route は @/wiring/cronRoute、@/lib/cron の作り手は止める", () => {
@@ -271,12 +273,12 @@ test("classify: 門番の外からは入口 3 つだけ、lib は読まない、
   assert.equal(C("src/proxies/featureGate.ts", "src/featureGate"), null);
   assert.equal(C("src/app/(user)/demo/_screen/loader.ts", "src/featureGate/index"), null);
   assert.equal(C("src/app/x/Client.tsx", "src/featureGate/client.ts"), null);
-  assert.equal(C("scripts/registry/push.ts", "src/featureGate/node"), null);
-  assert.equal(C("scripts/routes/map.mjs", "src/featureGate/node.ts"), null);
+  assert.equal(C("scripts/operations/db/push.ts", "src/featureGate/node"), null);
+  assert.equal(C("scripts/structure/routes/map.mjs", "src/featureGate/node.ts"), null);
   assert.equal(C("src/featureGate/extensions/rules.ts", "src/featureGate/rules/wallet"), null, "門番の中どうしは自由");
   assert.equal(C("src/featureGate/rules/wallet.ts", "src/featureGate"), null);
   assert.equal(C("src/lib/screens/routeMap.test.mjs", "src/featureGate/node.ts"), null, "テストは対象外");
-  assert.equal(C("scripts/proxies/proxyFrame.test.mjs", "src/featureGate/checks/alwaysOnEntries.mjs"), null, "テストは対象外");
+  assert.equal(C("scripts/structure/proxies/proxyFrame.test.mjs", "src/featureGate/checks/alwaysOnEntries.mjs"), null, "テストは対象外");
   assert.equal(C("src/app/x/page.tsx", "src/lib/pathPattern/index.mjs"), null, "門番の外の import は見ない");
   assert.equal(C("src/lib/screens/routeMap.mjs", "src/featureGate/node.ts"), "gateFromLib");
   assert.equal(C("src/lib/foo/index.ts", "src/featureGate"), "gateFromLib", "lib は入口も読まない");
@@ -292,7 +294,7 @@ test("rule feature-gate-entries: 型も別名も相対も dynamic import も止�
     valid: [
       { code: `import { gate } from "@/featureGate";`, filename: at("src/proxies/featureGate.ts") },
       { code: `import type { FeatureName } from "@/featureGate";`, filename: at("src/app/x/page.tsx") },
-      { code: `const m = await import("@/featureGate/node");`, filename: at("scripts/registry/push.ts") },
+      { code: `const m = await import("@/featureGate/node");`, filename: at("scripts/operations/db/push.ts") },
       { code: `import { rule } from "@/featureGate/rules/wallet";`, filename: at("src/featureGate/extensions/rules.ts") },
       { code: `import { rules } from "../../featureGate/node.ts";`, filename: at("src/lib/screens/routeMap.test.mjs") },
       { code: `import { clientGateState } from "@/featureGate";`, filename: at("src/app/layout.tsx") },
@@ -381,4 +383,77 @@ test("rule router-via-guard: next/navigation の useRouter を止め(別名・�
       { code: `import { useRouter } from "next/navigation";`, filename: at("src/lib/crud/hooks/x.ts"), errors: [{ messageId: "rawUseRouter" }] },
     ],
   });
+});
+
+test("rule src-no-scripts: src(テストも)から scripts への import・型・import()・require を止め、src の中と scripts の側は通す(D78)", () => {
+  ruleTester.run("src-no-scripts", plugin.rules["src-no-scripts"], {
+    valid: [
+      { code: `import { x } from "@/lib/cron/discover";`, filename: at("src/featureGate/checks/a.test.ts") },
+      { code: `import { x } from "../../src/lib/task";`, filename: at("scripts/tasks/a.ts") },
+    ],
+    invalid: [
+      { code: `import { x } from "../../../scripts/structure/extensions/extensions.mjs";`, filename: at("src/featureGate/checks/a.test.mjs"), errors: [{ messageId: "srcScripts" }] },
+      { code: `import type { X } from "../../scripts/runner/task/discover";`, filename: at("src/lib/x.ts"), errors: [{ messageId: "srcScripts" }] },
+      { code: `const m = await import("../../scripts/tasks/a");`, filename: at("src/lib/x.ts"), errors: [{ messageId: "srcScripts" }] },
+      { code: `const m = require("../../scripts/tasks/a");`, filename: at("src/lib/x.ts"), errors: [{ messageId: "srcScripts" }] },
+    ],
+  });
+});
+
+test("rule scripts-no-static-wiring: 道具から wiring の静的 import(別名も相対も、型も)を止め、import()・require と道具の外は通す(D79)", () => {
+  assert.ok(isToolFile("scripts/a.ts") && isToolFile("src/features/sample/scripts/tasks/x.ts") && isToolFile(".notices/20260101-000000-a.tool.mjs"));
+  assert.ok(!isToolFile("src/wiring/a.ts") && !isToolFile(".notices/README.md") && !isToolFile("src/features/sample/services/server/a.ts"));
+  ruleTester.run("scripts-no-static-wiring", plugin.rules["scripts-no-static-wiring"], {
+    valid: [
+      { code: `const { getService } = await import("@/wiring/domainRegistry");`, filename: at("scripts/tasks/a.ts") },
+      { code: `const w = require("@/wiring/domainRegistry");`, filename: at("scripts/tasks/a.ts") },
+      { code: `const s = 'import { x } from "@/wiring/domains";';`, filename: at(".notices/20260101-000000-a.tool.test.mjs") },
+      { code: `import { x } from "@/wiring/domainRegistry";`, filename: at("src/features/sample/services/server/a.ts") },
+    ],
+    invalid: [
+      { code: `import { getService } from "@/wiring/domainRegistry";`, filename: at("scripts/tasks/a.ts"), errors: [{ messageId: "toolWiring" }] },
+      { code: `import type { X } from "../../src/wiring/apiRoute";`, filename: at("scripts/operations/a.ts"), errors: [{ messageId: "toolWiring" }] },
+      { code: `export { x } from "@/wiring/cronRoute";`, filename: at("src/features/sample/scripts/tasks/a.ts"), errors: [{ messageId: "toolWiring" }] },
+      { code: `import { x } from "../src/wiring/domainRegistry.ts";`, filename: at(".notices/20260101-000000-a.tool.mjs"), errors: [{ messageId: "toolWiring" }] },
+    ],
+  });
+});
+
+test("rule tools-no-db-write: ドメインのタスク・operations(db を除く)・seed.ts で db・表の定義・生 SQL・ドライバを止め、移行・operations/db・型・サービスは通す(D75・D90)", () => {
+  assert.ok(isDbWriteGuardedFile("src/features/sample/scripts/tasks/x.ts") && isDbWriteGuardedFile("scripts/operations/features/set.ts") && isDbWriteGuardedFile("src/features/sample/seed.ts"));
+  assert.ok(!isDbWriteGuardedFile("src/features/sample/scripts/migrations/001.ts") && !isDbWriteGuardedFile("src/features/sample/scripts/migrations/001.local.ts"));
+  assert.ok(!isDbWriteGuardedFile("scripts/operations/db/push.ts") && !isDbWriteGuardedFile("scripts/tasks/a.ts") && !isDbWriteGuardedFile("scripts/runner/seed/data/a.ts"));
+  ruleTester.run("tools-no-db-write", plugin.rules["tools-no-db-write"], {
+    valid: [
+      { code: `import { sampleService } from "@/features/sample/services/server/sampleService";`, filename: at("src/features/sample/scripts/tasks/x.ts") },
+      { code: `import { eq, type SQL } from "drizzle-orm";`, filename: at("scripts/operations/x/a.ts") },
+      { code: `import { db } from "@/lib/drizzle";
+import { sql } from "drizzle-orm";`, filename: at("src/features/sample/scripts/migrations/001.ts") },
+      { code: `import { db } from "@/lib/drizzle";`, filename: at("scripts/operations/db/clear.ts") },
+    ],
+    invalid: [
+      { code: `import { db } from "@/lib/drizzle";`, filename: at("src/features/sample/scripts/tasks/x.ts"), errors: [{ messageId: "dbWrite" }] },
+      { code: `const { db } = await import("@/lib/drizzle");`, filename: at("scripts/operations/x/a.ts"), errors: [{ messageId: "dbWrite" }] },
+      { code: `import { SampleTable } from "@/features/sample/entities/drizzle";`, filename: at("src/features/sample/seed.ts"), errors: [{ messageId: "dbWrite" }] },
+      { code: `import { sql } from "drizzle-orm";`, filename: at("src/features/sample/seed.ts"), errors: [{ messageId: "dbWrite" }] },
+      { code: `import * as orm from "drizzle-orm";`, filename: at("scripts/operations/x/a.ts"), errors: [{ messageId: "dbWrite" }] },
+      { code: `import postgres from "postgres";`, filename: at("scripts/operations/x/a.ts"), errors: [{ messageId: "dbWrite" }] },
+      { code: `const m = await import("drizzle-orm/postgres-js");`, filename: at("src/features/sample/scripts/tasks/x.ts"), errors: [{ messageId: "dbWrite" }] },
+    ],
+  });
+});
+
+test("config: 置き場の境目の 3 本は src・scripts・.notices の codemod で error(全 Tier)", async () => {
+  assert.deepEqual(await lintAt("src/lib/foo/foo.test.mjs", `import { x } from "../../../scripts/tasks/a";
+export const y = x;
+`), ["import-boundaries/src-no-scripts:2"]);
+  assert.deepEqual(await lintAt("scripts/operations/x/a.ts", `import { x } from "@/wiring/domainRegistry";
+export const y = x;
+`), ["import-boundaries/scripts-no-static-wiring:2"]);
+  assert.deepEqual(await lintAt(".notices/20260101-000000-a.tool.mjs", `import { x } from "../src/wiring/domainRegistry.ts";
+export const y = x;
+`), ["import-boundaries/scripts-no-static-wiring:2"]);
+  assert.deepEqual(await lintAt("scripts/operations/x/a.ts", `import { db } from "@/lib/drizzle";
+export const y = db;
+`), ["import-boundaries/tools-no-db-write:2"]);
 });

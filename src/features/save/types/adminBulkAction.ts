@@ -1,5 +1,5 @@
 // src/features/save/types/adminBulkAction.ts
-// セーブデータの管理一覧の一括操作の項目の型(dc:generate が生成する。手で編集しない)
+// セーブデータの管理一覧の一括操作の項目の型(pnpm generate domain が生成する。手で編集しない)
 
 import type { BulkActionItem } from "@/lib/tableSuite";
 import type { Save } from "@/features/save/entities";
