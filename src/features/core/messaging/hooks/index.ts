@@ -55,37 +55,42 @@ export {
 } from "./useMessageTemplateModal";
 export {
   useMessageTemplateForm,
-  emptyChannelContent,
-  contentForInput,
   type UseMessageTemplateFormOptions,
-  type TemplateVariableDraft,
-  type TemplateContentDraft,
 } from "./useMessageTemplateForm";
 export { ADMIN_SEND_KEY, ADMIN_SEND_OPTIONS_KEY } from "./sendKeys";
 export { useAdminSendOptions } from "./useAdminSendOptions";
 export {
   ADMIN_BULK_SEND_DEFAULT_CATEGORY,
   useMessageSendModal,
-  templateVarsForInput,
   scheduleErrorOf,
-  isBlankChannel,
-  draftFromTemplate,
-  initialDraftOf,
+  kindsOf,
+  blankOfKind,
+  initialTextOf,
   initialTargetOf,
+  sameAsNoteOf,
   overLimitText,
   TARGET_GROUP_GONE_NOTE,
   type MessageSendMode,
   type MessageSendDefaults,
-  type MessageSendDraft,
   type MessageSendTarget,
   type MessageSendTargetType,
-  type MessageSendChannel,
   type MessageSendResult,
   type MessageSendStep,
   type MessageSendTemplate,
   type MessageSendModalState,
   type UseMessageSendModalOptions,
 } from "./useMessageSendModal";
+export {
+  useSendTemplateText,
+  blankTextState,
+  templateTextState,
+  embeddedValuesForInput,
+  missingEmbedded,
+  type SendTextSource,
+  type SendTextState,
+  type SendTemplateTextState,
+  type UseSendTemplateTextOptions,
+} from "./useSendTemplateText";
 export { useDeleteDispatch } from "./useDeleteDispatch";
 export { useResendDispatch } from "./useResendDispatch";
 export { useInboxList, type UseInboxListOptions } from "./useInboxList";
@@ -97,5 +102,7 @@ export {
 } from "./useInboxUnreadModal";
 export { useUnsubscribe, type UnsubscribeStatus } from "./useUnsubscribe";
 export { useCopyMessageVariable } from "./useCopyMessageVariable";
+export { useLayoutFieldsForm, layoutFieldsDefaults, type LayoutFieldsValues, type UseLayoutFieldsFormOptions } from "./useLayoutFieldsForm";
+export { useEmbeddedInfoTags, type UseEmbeddedInfoTagsOptions } from "./useEmbeddedInfoTags";
 export { DISPATCH_DELETE_MAX, useBulkDeleteDispatches } from "./useBulkDeleteDispatches";
 export { useDispatchDeleteSummary } from "./useDispatchDeleteSummary";

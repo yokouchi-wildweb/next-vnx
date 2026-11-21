@@ -16,15 +16,16 @@ import type {
   MessageSource,
   MessageSubscriber,
 } from "./index";
+import { categoryAdminLabel, enricherTargets } from "./index";
 
-test("経路: 宛先ごとの結果を返す", async () => {
+test("経路: 宛先ごとの結果を返す(経路は自分の欄を持たない。中身はひな形、D122)", async () => {
   const channel: MessageChannel = {
     key: "push",
     label: "プッシュ通知",
     addressing: "user",
-    fieldMeta: {},
-    fields: z.object({ title: z.string(), body: z.string() }).strict(),
-    contentFrom: { channel: "inApp", map: { title: "title", body: "body" } },
+    // 要約から描ける(描き方の 3 段の 3 段目、D124)
+    summaryRenderable: true,
+    renderFromSummary: (summary) => ({ content: { title: summary.title, body: summary.shortBody ?? summary.body } }),
     send: async (targets) =>
       targets.map((t): ChannelSendResult =>
         t.address === "bad"
@@ -66,15 +67,19 @@ test("経路: 宛先ごとの結果を返す", async () => {
   const wrongEnabled: MessageChannel = { ...channel, enabled: "off" };
   assert.ok(off && wrongEnabled);
   // @ts-expect-error send は必須
-  const noSend: MessageChannel = { key: "x", label: "x", addressing: "user", fields: z.object({}) };
+  const noSend: MessageChannel = { key: "x", label: "x", addressing: "user" };
+  // @ts-expect-error 経路は自分の欄を持たない(fields は無い)
+  const withFields: MessageChannel = { ...channel, fields: z.object({}) };
+  assert.ok(withFields);
   assert.ok(wrongAddressing && wrongKind && noSend);
 });
 
 test("値・種類・送り元・購読", async () => {
   const enricher: MessageEnricher = {
     key: "rank",
-    messages: ["auth.verification"],
+    target: { messages: ["auth.verification"], kinds: ["promotion"] },
     provides: z.object({ rankName: z.string() }),
+    aliases: { rankName: "ランク名" },
     resolve: () => ({ rankName: "ゴールド" }),
   };
   assert.deepEqual(
@@ -82,7 +87,19 @@ test("値・種類・送り元・購読", async () => {
     { rankName: "ゴールド" },
   );
 
+  // 当て先: 鍵・種類・種別のどれか(OR)、all = 全部(D127)
+  assert.equal(enricherTargets(enricher.target, { key: "auth.verification", category: "a", kind: "functional" }), true);
+  assert.equal(enricherTargets(enricher.target, { key: "x.y", category: "a", kind: "promotion" }), true);
+  assert.equal(enricherTargets(enricher.target, { key: "x.y", category: "a", kind: "activity" }), false);
+  assert.equal(enricherTargets({ categories: ["a"] }, { key: "x.y", category: "a", kind: "activity" }), true);
+  assert.equal(enricherTargets({ all: true }, { key: "x.y", category: "b", kind: "activity" }), true);
+  assert.equal(enricherTargets({}, { key: "x.y", category: "b", kind: "activity" }), false);
+
   const category: MessageCategory = { key: "campaign", label: "キャンペーン", kind: "promotion", channels: ["email"] };
+  // 管理画面の名前は任意(無い = label、D124)
+  const withAdminLabel: MessageCategory = { ...category, adminLabel: "一般的なキャンペーン" };
+  assert.equal(categoryAdminLabel(withAdminLabel), "一般的なキャンペーン");
+  assert.equal(categoryAdminLabel(category), "キャンペーン");
   // 種類は 7 つの種別のどれでも持てる(取引の種類もある、D81)。経路は必須
   const transactional: MessageCategory = { key: "x", label: "x", kind: "transactional", channels: ["email"] };
   // @ts-expect-error 経路の無い種類は書けない
@@ -105,7 +122,7 @@ test("値・種類・送り元・購読", async () => {
   ]);
   assert.deepEqual(seen, ["delivery.sent:e1"]);
 
-  // @ts-expect-error 当てる連絡は "*" か鍵(<domain>.<name>)の配列
-  const badEnricher: MessageEnricher = { ...enricher, messages: ["noDot"] };
+  // @ts-expect-error 当てる連絡の鍵は <domain>.<name>
+  const badEnricher: MessageEnricher = { ...enricher, target: { messages: ["noDot"] } };
   assert.ok(category && transactional && source && badEnricher);
 });

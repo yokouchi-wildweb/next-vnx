@@ -8,29 +8,26 @@ import assert from "node:assert/strict";
 
 import { z } from "zod";
 
-import { createDefineMessage, secretVar, type MessageRegistry } from "@/lib/messaging";
+import { secretVar, type MessageRegistry } from "@/lib/messaging";
 import { DomainError } from "@/lib/errors";
 
 import { sweepMessages } from "../sweep/sweep";
 import { createMemoryWorld, createSweepDeps } from "../sweep/testHelpers";
 import { createMessageSender } from "./sender";
-import { createTestChannel } from "./testHelpers";
-
-const fields = { test: z.object({ title: z.string(), body: z.string().optional() }).strict() };
-const defineTestMessage = createDefineMessage<typeof fields>();
+import { createTestChannel, defineTestMessage } from "./testHelpers";
 const notice = defineTestMessage({
   key: "shop.notice",
   label: "テストの連絡",
   category: "news",
   vars: z.object({ item: z.string() }),
-  content: { test: { title: "{{item}}" } },
+  layout: "card", values: { title: "{{item}}" },
 });
 const secret = defineTestMessage({
   key: "shop.secret",
   label: "テストの連絡",
   category: "account",
   vars: z.object({ link: secretVar(z.string()) }),
-  content: { test: { title: "{{link}}" } },
+  layout: "card", values: { title: "{{link}}" },
 });
 const registry: MessageRegistry = {
   "shop.notice": { key: "shop.notice", definition: async () => ({ message: notice }) },

@@ -24,16 +24,24 @@ import { messageRegistry } from "@/registry/messageRegistry";
 
 import { categories } from "../../../extensions/categories";
 import { channels } from "../../../extensions/channels";
+import { enrichers } from "../../../extensions/enrichers";
+import { layouts } from "../../../extensions/layouts";
+import { systemTemplates } from "../../../extensions/systemTemplates";
 import { sources } from "../../../extensions/sources";
 import {
-  definitionOfDispatch,
+  resolvedOfDispatch,
   estimateRecipients,
   previewMessage,
   sendMessageDeps,
-  sendAuthored,
+  sendTemplateMessage,
   sendResolved,
 } from "../sendMessage";
 import { continueSending } from "../sweep";
+import { buildContent } from "../sendMessage/content";
+import { renderValue, toVariableMap } from "../sendMessage/context";
+import { messageEmbeddedCatalog } from "../sendMessage/enrichers";
+import { stopContextOf } from "../sendMessage/sender";
+import { honoursPreferences } from "../sendMessage/stops";
 import type { AdminCheckDeps } from "./assertAdmin";
 import {
   adminBulkSend as adminBulkSendWith,
@@ -44,6 +52,7 @@ import {
   type AdminBulkSendInput,
 } from "./bulkSend";
 import { adminContinueSending as adminContinueSendingWith } from "./continueSending";
+import { adminDispatchPreview as adminDispatchPreviewWith, type AdminDispatchPreviewDeps } from "./dispatchPreview";
 import {
   adminBulkDeleteDispatches as adminBulkDeleteDispatchesWith,
   adminDeleteDispatch as adminDeleteDispatchWith,
@@ -110,10 +119,10 @@ export function adminBulkSendOptions() {
   return adminBulkSendOptionsWith(bulkDeps());
 }
 
-/** 回の定義(読めない・誤りなら null。テンプレートの回は固定した版) */
-async function definitionOf(row: Parameters<typeof definitionOfDispatch>[1]) {
+/** 回から描く定義(回に残した物だけ。ひな形が無い・版を読めない・誤りなら null) */
+async function definitionOf(row: Parameters<typeof resolvedOfDispatch>[1]) {
   try {
-    const loaded = await definitionOfDispatch(sendMessageDeps, row);
+    const loaded = await resolvedOfDispatch(sendMessageDeps, row);
     return "error" in loaded ? null : loaded.resolved;
   } catch {
     return null;
@@ -197,12 +206,15 @@ const readDeps = {
 /** 管理の送信の部品 */
 const sendDeps: AdminSendDeps = {
   ...adminCheck,
-  sendAuthored,
+  sendTemplateMessage,
   previewMessage,
   estimateRecipients,
   recordAudit,
   channels,
   categories,
+  systemTemplates,
+  layouts,
+  enrichers,
   roles: () => ALL_ROLES.map((role) => ({ id: role.id, label: role.label })),
   groupOptions,
   async listPublishedTemplates() {
@@ -213,8 +225,10 @@ const sendDeps: AdminSendDeps = {
         name: MessageTemplateTable.name,
         currentVersion: MessageTemplateTable.current_version,
         category: MessageTemplateVersionTable.category,
-        content: MessageTemplateVersionTable.content,
-        variables: MessageTemplateVersionTable.variables,
+        layout: MessageTemplateVersionTable.layout,
+        layoutVersion: MessageTemplateVersionTable.layout_version,
+        values: MessageTemplateVersionTable.values,
+        embedded: MessageTemplateVersionTable.embedded,
       })
       .from(MessageTemplateTable)
       .innerJoin(
@@ -224,10 +238,10 @@ const sendDeps: AdminSendDeps = {
           eq(MessageTemplateVersionTable.version, MessageTemplateTable.current_version),
         ),
       )
-      .where(and(eq(MessageTemplateTable.status, "published"), isNotNull(MessageTemplateTable.current_version)))
+      .where(isNotNull(MessageTemplateTable.current_version))
       .orderBy(desc(MessageTemplateTable.updatedAt))
       .limit(200);
-    return rows.map((row) => ({ ...row, currentVersion: row.currentVersion ?? 0, content: row.content as Record<string, unknown> }));
+    return rows.map((row) => ({ ...row, currentVersion: row.currentVersion ?? 0 }));
   },
   maxScheduleDays: () => messagingConfig.schedule.maxDaysAhead,
 };
@@ -253,6 +267,30 @@ export function findDispatch(id: string) {
   return findDispatchWith(readDeps, id);
 }
 
+/** 送った回のプレビューの部品(回だけから描く。送る口と同じ組み立て) */
+const previewDeps: AdminDispatchPreviewDeps = {
+  ...adminCheck,
+  findDispatch: (id) => drizzleAdminDispatchStore.findDispatch(id),
+  resolve: (row) => resolvedOfDispatch(sendMessageDeps, row),
+  layouts: sendMessageDeps.layouts,
+  buildContent: (resolved, channel, map) => buildContent(sendMessageDeps, resolved, channel, map),
+  renderValue,
+  toVariableMap: (values) => toVariableMap(values),
+  embeddedCatalog: (resolved) => messageEmbeddedCatalog(resolved, sendMessageDeps.enrichers ?? {}),
+  commonValues: () => sendMessageDeps.context(),
+  honoursPreferences: (resolved) => honoursPreferences(stopContextOf(resolved)),
+  channelLabel: (channel) => channels[channel]?.label ?? null,
+  channelPreview(channel, input) {
+    const item = channels[channel];
+    return item?.preview ? item.preview({ ...input, messageKey: input.messageKey as never }) : null;
+  },
+};
+
+/** 送った回のプレビュー(GET /api/admin/messaging/dispatches/[id]/preview) */
+export function adminDispatchPreview(id: string) {
+  return adminDispatchPreviewWith(previewDeps, id);
+}
+
 /** 回の画面の絞りの選択肢(カテゴリーの鍵・表示名・種別) */
 export function dispatchCategoryOptions() {
   return dispatchCategoryOptionsWith({ ...adminCheck, categories });
@@ -273,13 +311,7 @@ export { ListDeliveriesQuerySchema, ListDispatchesQuerySchema } from "./readDisp
 export type { AdminBulkSendInput, AdminBulkSendOptions, AdminBulkSendResult } from "./bulkSend";
 export type { AdminBulkSendTemplate } from "./types";
 export { ADMIN_SEND_MAX_USERS } from "./send";
-export {
-  ADMIN_FREE_TEXT_DEFINITIONS,
-  ADMIN_FREE_TEXT_KINDS,
-  ADMIN_FREE_TEXT_MESSAGE_KEYS,
-  adminFreeTextMessageKeyOf,
-} from "./freeText";
-export type { AdminFreeTextCategoryOption, AdminFreeTextKind } from "./freeText";
+export type { AdminFreeTextCategoryOption } from "./freeText";
 export { ADMIN_DELETE_MAX_IDS, AdminDispatchIdsInputSchema, AdminResendInputSchema } from "./operations";
 export type {
   AdminBulkDeleteResult,

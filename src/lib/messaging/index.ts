@@ -1,16 +1,6 @@
 // src/lib/messaging/index.ts
 
-export {
-  UPSTREAM_CHANNEL_FIELDS,
-  emailFieldsSchema,
-  inAppFieldsSchema,
-  lineFieldsSchema,
-  type ChannelFieldSchemas,
-  type MessageContent,
-  type MessageFieldPath,
-  type UpstreamChannelFields,
-} from "./definition/channels";
-export { createDefineMessage, defineMessage } from "./definition/defineMessage";
+export { defineMessage } from "./definition/defineMessage";
 export {
   MESSAGE_KINDS,
   MESSAGE_KIND_TRAITS,
@@ -20,7 +10,6 @@ export {
   type MessageAdminTarget,
   type MessageKindTraits,
 } from "./definition/kinds";
-export type { EmailFields, MessageEmailViewModule, MessageEmailViewProps } from "./definition/emailView";
 export { isSecretVar, listSecretVarKeys, secretVar } from "./definition/secret";
 export { extensionPoints } from "./extensionPoints";
 export {
@@ -39,8 +28,11 @@ export type {
   MessageKey,
   MessageKind,
   MessageOverride,
+  MessageLayoutValuesSource,
   MessageRecord,
   MessageThrottle,
+  MessageVarName,
+  MessageVarNames,
   ResolvedMessageDefinition,
 } from "./definition/types";
 export {
@@ -56,20 +48,22 @@ export {
   type MessageDefinitionProblemCode,
 } from "./definition/validate";
 export {
-  adminEditablePaths,
+  adminEditableFields,
   adminFieldAllowedKeys,
   adminFieldCodeValue,
   applyAdminFieldValues,
   checkAdminFieldValue,
+  moveAdminFieldPath,
+  readAdminFieldValue,
   type AdminFieldCheckOptions,
+  type AdminFieldReading,
   type AdminFieldProblem,
   type AdminFieldProblemCode,
   type AdminFieldValue,
 } from "./definition/adminFields";
 export type {
   ChannelAddress,
-  ChannelFieldInput,
-  ChannelFieldMeta,
+  ChannelRendered,
   ChannelSendResult,
   ChannelSendTarget,
   ChannelWebhook,
@@ -79,8 +73,54 @@ export type {
   MessageChannel,
   MessageEnricher,
   MessageEnricherContext,
+  MessageEnricherTarget,
+  MessageLayoutEmailRenderer,
+  MessageLayoutInAppRenderer,
+  MessageLayoutItem,
   MessageEvent,
   MessageEventType,
   MessageSource,
   MessageSubscriber,
+  MessageSystemTemplate,
 } from "./receptacles/types";
+export { categoryAdminLabel, enricherTargets } from "./receptacles/types";
+export {
+  MESSAGE_BLOCK_KIND_LABELS,
+  MESSAGE_BLOCK_KINDS,
+  MESSAGE_BLOCK_SCHEMAS,
+  messageBlockSchema,
+  messageBlocksSchema,
+  type MessageBlock,
+  type MessageBlockKind,
+  type MessageBlocksConstraint,
+} from "./layout/blocks";
+export {
+  fieldValueSchema,
+  normalizeFieldValue,
+  MESSAGE_FIELD_TYPE_LABELS,
+  MESSAGE_FIELD_TYPES,
+  requiredValue,
+  type MessageFieldShape,
+  type MessageFieldSpec,
+  type MessageFieldType,
+  type MessageFieldValue,
+} from "./layout/vocabulary";
+export {
+  DEFAULT_LAYOUT_VERSION,
+  defineMessageLayout,
+  layoutVersionOf,
+  type MessageLayout,
+  type MessageLayoutFields,
+  type MessageLayoutSummary,
+  type MessageLayoutValues,
+} from "./layout/types";
+export { applyLayoutRevisions, fieldBelongsTo, fieldsForChannel, layoutValuesSchema, normalizeLayoutValues, upgradeLayoutValues } from "./layout/values";
+export { resolveRendering, type MessageChannelRendering, type MessageRenderingResolution } from "./layout/rendering";
+export {
+  buildChannelContent,
+  isMessageLayoutContent,
+  type MessageChannelContentResult,
+  type MessageLayoutContent,
+} from "./layout/content";
+// 埋め込み情報(共通の一覧・専用の宣言・一覧の検査・{{鍵}} と {{別名}} の差し込み、D111・D126)
+export * from "./embedded";

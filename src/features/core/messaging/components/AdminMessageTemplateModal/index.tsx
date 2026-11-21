@@ -1,46 +1,45 @@
 // src/features/core/messaging/components/AdminMessageTemplateModal/index.tsx
 // セクションコンテナ(管理: テンプレートを作る・直すモーダル。D87)。開閉は置き場が持つ(open・onOpenChange・templateId)。
-// タブ: 文言(左 = プレビュー、右 = 操作のペイン: 名前・説明・カテゴリー・使える {{鍵}} の案内・経路ごとの文言)/ 変数 / 版の履歴(直す時だけ)。
-// カテゴリーの選択肢は API の options(種別 announcement・direct・marketing の物だけ。保存の検査はサーバー)。
-// 操作の後は onChanged(返った 1 件と操作)を呼ぶ: 一覧が行を足す・置き換える。作った直後・1 件を取る間は読み込み中を出す。
-// 鍵はサーバーが作る(運営する人に打たせない、D46)。
-// 操作(下の帯): 取り下げ・公開(ConfirmPopover)・保存。作った後は同じモーダルでその 1 件を直す形に変わる(ページは移らない)。
-// 流れは hook useMessageTemplateModal(取る物・タブ・作った後)と useMessageTemplateForm(書く欄・操作)。部品は公開の部品だけなので、
-// fork は自分の画面にも同じモーダルを置ける。書きかけのまま閉じる = confirmOnClose、ページの移動 = hook の中の @/lib/unsavedGuard
+// タブは無い: バージョン履歴は直す時だけボタンから重ねたモーダル。変数のタブも無い(専用の埋め込み情報はボタンのモーダル、D111)。
+// 内容 = 左右 2 つのペイン(D114): 左 = 一番上でひな形を選び、その下に実際の描き方のプレビュー(経路のタブ、未入力は仮の文)。
+//   右 = 名前・説明・種別とカテゴリーの 1 行(KindCategoryFields、D118)→ ひな形の欄の入力(プレビューのタブの経路で使う欄だけ、D117)・埋め込み情報のタグと『専用の埋め込み情報を管理』(D115)。
+//   狭い画面は操作が上、プレビューがその下
+// ひな形を替えると、中身があれば確かめてから消す(D113)。保存 = 新しいバージョン(D113)。
+// システムテンプレート(白紙)は読むだけ(D117)。削除は確かめてから(送った回は残る、D137)、消せたらモーダルを閉じる(一覧は行を外す)。
+// 中身の入力と埋め込み情報は、ひな形・種別・カテゴリーがそろいカテゴリーに経路がある時だけ(D139。それまでは先に選ぶ物の 1 行)。
+// 操作の後は onChanged(返った 1 件と操作)を呼ぶ: 一覧が行を足す・置き換える。作った後は同じモーダルでその 1 件を直す形に変わる。
+// 流れは hook useMessageTemplateModal(取る物・タブ・作った後)・useMessageTemplateForm(書く欄・操作)・useLayoutPreview(プレビュー)・
+// useEmbeddedInfoTags(タグ)。部品は公開の部品だけなので、fork は自分の画面にも同じモーダルを置ける。
+// 書きかけのまま閉じる = confirmOnClose、ページの移動 = hook の中の @/lib/unsavedGuard
 
 "use client";
 
+import { History } from "lucide-react";
 import { useState } from "react";
-
+import { SoftBadge } from "@/components/Badge";
 import { Button } from "@/components/Form/Button";
 import { Input, SelectInput, Textarea } from "@/components/Form/Input/Manual";
 import { Label } from "@/components/Form/Label";
 import { Flex } from "@/components/Layout/Flex";
 import { Stack } from "@/components/Layout/Stack";
+import Dialog from "@/components/Overlays/Dialog";
 import { Spinner } from "@/components/Overlays/Loading/Spinner";
 import Modal from "@/components/Overlays/Modal";
 import { ConfirmPopover } from "@/components/Overlays/Popover";
-import TabbedModal from "@/components/Overlays/TabbedModal";
 import { Para } from "@/components/TextBlocks/Para";
-import { SecTitle } from "@/components/TextBlocks/SecTitle";
 import { Span } from "@/components/TextBlocks/Span";
-import { StateTabs, StateTabsContent } from "@/components/Navigation/StateTabs";
-import { useAsyncAction } from "@/hooks/useAsyncAction";
 import { err } from "@/lib/errors";
 
-import { AllowedKeysHint } from "@/features/core/messaging/components/common/AllowedKeysHint";
-import { ChannelPreview } from "@/features/core/messaging/components/common/ChannelPreview";
-import { TemplateChannelFields } from "@/features/core/messaging/components/common/TemplateChannelFields";
-import { TemplateStatusBadge } from "@/features/core/messaging/components/common/TemplateStatusBadge";
-import { TemplateVariablesEditor } from "@/features/core/messaging/components/common/TemplateVariablesEditor";
+import { EmbeddedInfoPopover } from "@/features/core/messaging/components/common/EmbeddedInfoPopover";
+import { KindCategoryFields } from "@/features/core/messaging/components/common/KindCategoryFields";
+import { LayoutFields } from "@/features/core/messaging/components/common/LayoutFields";
+import { LayoutPreview } from "@/features/core/messaging/components/common/LayoutPreview";
+import { TemplateEmbeddedInfoModal } from "@/features/core/messaging/components/common/TemplateEmbeddedInfoModal";
 import { TemplateVersionList } from "@/features/core/messaging/components/common/TemplateVersionList";
-import {
-  emptyChannelContent,
-  useMessageTemplateForm,
-  type MessageTemplateAction,
-} from "@/features/core/messaging/hooks/useMessageTemplateForm";
+import { useEmbeddedInfoTags } from "@/features/core/messaging/hooks/useEmbeddedInfoTags";
+import { useLayoutPreview } from "@/features/core/messaging/hooks/useLayoutPreview";
+import { useMessageTemplateForm, type MessageTemplateAction } from "@/features/core/messaging/hooks/useMessageTemplateForm";
 import { useMessageTemplateModal } from "@/features/core/messaging/hooks/useMessageTemplateModal";
-import { useCopyMessageVariable } from "@/features/core/messaging/hooks/useCopyMessageVariable";
 import type { AdminTemplateDetail } from "@/features/core/messaging/services/client/templateClient";
 
 export type AdminMessageTemplateModalProps = {
@@ -48,9 +47,12 @@ export type AdminMessageTemplateModalProps = {
   onOpenChange: (open: boolean) => void;
   /** 直す 1 件の id(null・省略 = 作る) */
   templateId?: string | null;
-  /** 作る・保存・公開・取り下げの後(返った 1 件と操作。一覧の取り直し・行の置き換えに使う) */
+  /** 作る・保存・削除の後(返った 1 件と操作。一覧の取り直し・行の置き換えに使う) */
   onChanged?: (template: AdminTemplateDetail, action: MessageTemplateAction) => void;
 };
+
+/** システムテンプレートのカテゴリーの表示だけの値(選択肢 1 つ「送信時に選ぶ」) */
+const SYSTEM_CATEGORY_NOTE = "__system-category__";
 
 const MODAL_WIDTH = "1200px";
 
@@ -73,7 +75,7 @@ export function AdminMessageTemplateModal({ open, onOpenChange, templateId = nul
     );
   }
 
-  // 書く欄は開いた回・1 件の版ごとに作り直す(保存・公開の後はサーバーの値になる)
+  // 書く欄は開いた回・1 件の版ごとに作り直す(保存の後はサーバーの値になる)
   return <TemplateModalBody key={m.formKey} modal={m} options={m.options} open={open} onOpenChange={onOpenChange} />;
 }
 
@@ -92,103 +94,98 @@ function TemplateModalBody({
 }) {
   const { template, versions } = modal;
   const form = useMessageTemplateForm({ template, options, onCreated: modal.onCreated, onChanged: modal.onChanged });
-  const copyKey = useCopyMessageVariable();
-  const { fields } = form;
-  const { execute: save, isExecuting: isSaving } = useAsyncAction(form.save);
-  const locked = form.archived;
+  const { fields, embeddedEditor } = form;
+  const preview = useLayoutPreview({
+    layout: fields.layout || null,
+    fields: form.layoutFields,
+    values: form.values,
+    channels: fields.channels,
+    category: fields.category || null,
+    enabled: open,
+    // 空の欄は見出しの仮の枠で見せる(D127)
+    mode: "template",
+  });
+  const tags = useEmbeddedInfoTags({ catalog: form.catalog });
+  const locked = form.readOnly;
+  const [versionsOpen, setVersionsOpen] = useState(false);
 
-  const fieldMetaOf = (key: string) => options.channels.find((channel) => channel.key === key)?.fieldMeta ?? {};
-  // 経路は選ばない(D85): 使える経路の欄を全部出し、文言を書いた経路がテンプレートの経路になる。
-  // 受け口から消えた経路が中身に残っていれば、その経路の欄も見せる(保存の検査で止まる)
-  const channelChoices = [
-    ...options.channels,
-    ...fields.channels
-      .filter((key) => !options.channels.some((c) => c.key === key))
-      .map((key) => ({ key, label: `${key}(使用できない送信方法)`, fieldMeta: {}, previewComponent: null })),
-  ];
-  // 2 つの欄(D80): 今の経路のタブと入力中の欄(プレビューの枠)。画面の中だけの状態
-  const [channelState, setActiveChannel] = useState<string | null>(null);
-  const activeChannel = channelState ?? channelChoices[0]?.key ?? "";
-  const [focusedPath, setFocusedPath] = useState<string | null>(null);
-
-  const footer = (
-    <Stack space={1}>
-      <Flex justify="end" gap="xs" wrap="wrap">
-        {template && !locked ? (
-          <ConfirmPopover
-            trigger={
-              <Button type="button" size="sm" variant="outline" disabled={form.dirty}>
-                アーカイブ
-              </Button>
-            }
-            title="アーカイブ"
-            description="アーカイブすると、このテンプレートは編集も公開もできなくなります(バージョン履歴は残ります)。"
-            confirmLabel="アーカイブする"
-            confirmVariant="destructive"
-            onConfirm={form.archive}
-          />
-        ) : null}
-        {template && !locked ? (
-          <ConfirmPopover
-            trigger={
-              <Button type="button" size="sm" variant="outline" disabled={!form.canPublish}>
-                公開
-              </Button>
-            }
-            title="公開"
-            description="現在の内容を新しいバージョンとして公開します。公開したバージョンは変更できません。"
-            confirmLabel="公開する"
-            onConfirm={form.publish}
-          />
-        ) : null}
-        {!locked ? (
-          <Button
-            type="button"
-            size="sm"
-            variant="primary"
-            disabled={isSaving || !form.dirty || form.unknownKeys.length > 0}
-            onClick={() => void save()}
-          >
-            {isSaving ? <Spinner className="size-4" /> : null}
-            {template ? "保存" : "下書きを作成"}
-          </Button>
-        ) : null}
-      </Flex>
-      {form.dirty && template ? (
-        <Para size="sm" tone="muted" align="right" className="my-0">
-          公開する前に保存してください
-        </Para>
-      ) : null}
-    </Stack>
+  // 埋め込み情報 = 下の操作の帯の左(モーダルに固定でいつも押せる)。吹き出しは上に開く(EmbeddedInfoPopover)
+  const embeddedControls = (
+    <EmbeddedInfoPopover
+      common={tags.common}
+      own={tags.own}
+      onCopy={tags.copy}
+      unknownNames={form.unknownNames}
+      onManage={locked ? undefined : embeddedEditor.openEditor}
+      manageCount={embeddedEditor.count}
+    />
   );
 
-  // 内容のタブ = 左右 2 つのペイン(D80): 左 = プレビュー(スクロールしても上に留まる)、右 = 操作(状態・名前など・使える変数・送信方法のタブと文言)。
-  // 狭い画面は操作が上、プレビューがその下
-  const preview =
-    channelChoices.length > 0 ? (
-      <ChannelPreview
-        channel={channelChoices.find((choice) => choice.key === activeChannel) ?? { key: activeChannel, label: activeChannel }}
-        values={fields.content[activeChannel] ?? emptyChannelContent(activeChannel)}
-        fieldMeta={fieldMetaOf(activeChannel)}
-        focusedPath={focusedPath}
-      />
-    ) : null;
+  const footer = form.system ? null : (
+    <Flex align="center" justify="between" gap="sm" wrap="wrap">
+      {/* 埋め込み情報は入力欄と同じく、そろうまで出さない(D139)。右の操作は右に寄せたまま */}
+      {form.fieldsReady ? embeddedControls : null}
+      {locked ? null : (
+        <Flex justify="end" gap="xs" wrap="wrap" className="ml-auto">
+          {template ? (
+            <ConfirmPopover
+              trigger={
+                <Button type="button" size="sm" variant="outline" disabled={form.dirty}>
+                  削除
+                </Button>
+              }
+              title="削除"
+              description="テンプレートを削除します。送信の記録は残ります(どのテンプレートから送ったかは表示されなくなります)"
+              confirmLabel="削除する"
+              confirmVariant="destructive"
+              onConfirm={async () => {
+                if (await form.remove()) onOpenChange(false);
+              }}
+            />
+          ) : null}
+          <ConfirmPopover
+            trigger={
+              <Button type="button" size="sm" variant="primary" disabled={!form.dirty}>
+                保存
+              </Button>
+            }
+            title="保存"
+            description="現在の内容をこのテンプレートの新しいバージョンとして保存します。保存したバージョンは変更できません。"
+            confirmLabel="保存する"
+            onConfirm={form.save}
+          />
+        </Flex>
+      )}
+    </Flex>
+  );
 
   const textTab = (
     <Flex direction="column" gap="lg" className="md:flex-row-reverse md:items-start" data-slot="template-editor">
       <Stack space={4} className="min-w-0 md:w-1/2" data-slot="template-editor-controls">
         {template ? (
-          <Flex align="center" gap="xs" wrap="wrap">
-            <TemplateStatusBadge
-              status={template.status}
-              currentVersion={template.currentVersion}
-              hasUnpublishedChanges={template.hasUnpublishedChanges}
-              size="md"
-            />
-            {locked ? (
-              <Para size="sm" tone="muted" className="my-0">
-                アーカイブ済みのテンプレートは編集できません(バージョン履歴は残ります)
-              </Para>
+          <Flex align="center" justify="between" gap="xs" wrap="wrap" data-slot="template-status-row">
+            <Flex align="center" gap="xs" wrap="wrap">
+              {form.system ? (
+                <SoftBadge variant="secondary" size="md">
+                  システム
+                </SoftBadge>
+              ) : (
+                <SoftBadge variant="success" size="md">
+                  {template.currentVersion ? `v${template.currentVersion}` : "バージョンなし"}
+                </SoftBadge>
+              )}
+              {form.system ? (
+                <Para size="sm" tone="muted" className="my-0">
+                  システムテンプレートは編集できません(送信画面で使う白紙のひな形です)
+                </Para>
+              ) : null}
+            </Flex>
+            {!form.system ? (
+              // 版の履歴はタブにせず、状態の札の横のボタンから重ねたモーダルで見る(作る時は版が無いので出さない)
+              <Button type="button" size="sm" variant="ghost" onClick={() => setVersionsOpen(true)} data-slot="template-versions-open">
+                <History className="size-4" />
+                バージョン履歴
+              </Button>
             ) : null}
           </Flex>
         ) : null}
@@ -200,104 +197,142 @@ function TemplateModalBody({
             </Label>
             <Input id="template-name" value={fields.name} disabled={locked} onChange={(e) => fields.setName(e.target.value)} />
           </Stack>
-          <Stack space={1}>
-            <Label htmlFor="template-description" className="text-sm">
-              説明(任意)
-            </Label>
-            <Textarea id="template-description" value={fields.description} rows={2} disabled={locked} onChange={(e) => fields.setDescription(e.target.value)} />
-          </Stack>
-          <Stack space={1}>
-            <Label htmlFor="template-category" className="text-sm">
-              カテゴリー
-            </Label>
-            <SelectInput
-              id="template-category"
-              value={fields.category}
-              disabled={locked}
-              options={options.categories.map((category) => ({ value: category.key, label: category.label }))}
-              onChange={(v) => fields.setCategory(v ? String(v) : "")}
+          {form.system ? (
+            // システムテンプレートはカテゴリーを持たない(送る画面で選んだカテゴリーで送る)。最初のカテゴリーを出すとその物に見えるので「送信時に選ぶ」
+            <KindCategoryFields
+              idPrefix="template"
+              kinds={fields.kindOptions}
+              kind={fields.kind}
+              onKindChange={fields.setKind}
+              categories={[{ value: SYSTEM_CATEGORY_NOTE, label: "送信時に選ぶ" }]}
+              category={SYSTEM_CATEGORY_NOTE}
+              onCategoryChange={() => {}}
+              disabled
             />
-          </Stack>
+          ) : (
+            <KindCategoryFields
+              idPrefix="template"
+              kinds={fields.kindOptions}
+              kind={fields.kind}
+              onKindChange={fields.setKind}
+              categories={fields.categoryChoices}
+              category={fields.category}
+              onCategoryChange={fields.setCategory}
+              disabled={locked}
+            />
+          )}
+          {form.system ? null : (
+            <Stack space={1}>
+              <Label htmlFor="template-description" className="text-sm">
+                説明(任意)
+              </Label>
+              <Textarea id="template-description" value={fields.description} rows={2} disabled={locked} onChange={(e) => fields.setDescription(e.target.value)} />
+            </Stack>
+          )}
         </Stack>
 
-        <Stack space={2} className="rounded-md border border-border bg-muted/30 p-4">
-          <AllowedKeysHint allowedKeys={form.allowedKeys} unknownKeys={form.unknownKeys} onCopyKey={copyKey} />
-        </Stack>
-
-        {channelChoices.length > 0 ? (
-          <Stack space={2} data-slot="template-channels">
-            <StateTabs
-              tabs={channelChoices.map((channel) => ({ value: channel.key, label: channel.label }))}
-              value={activeChannel}
-              onValueChange={setActiveChannel}
-              ariaLabel="送信方法"
-              size="sm"
-            >
-              <StateTabsContent value={activeChannel} className="pt-3">
-                <TemplateChannelFields
-                  channel={activeChannel}
-                  fieldMeta={fieldMetaOf(activeChannel)}
-                  value={fields.content[activeChannel] ?? emptyChannelContent(activeChannel)}
-                  onChange={(value) => fields.setChannelContent(activeChannel, value)}
-                  onFocusField={setFocusedPath}
-                  disabled={locked}
-                />
-              </StateTabsContent>
-            </StateTabs>
-            <Para size="sm" tone="muted" className="my-0">
-              内容を入力した送信方法が、このテンプレートの送信方法になります(実際の送信方法は送信時のカテゴリーで決まります)
-            </Para>
+        {form.system ? null : (
+          <Stack space={2} className="rounded-md border border-border bg-card p-4" data-slot="template-values">
+            {form.layoutFields && form.fieldsReady ? (
+              <LayoutFields
+                control={form.valuesForm.control}
+                fields={form.layoutFields}
+                channels={fields.channels}
+                activeChannel={preview.channel}
+                readOnly={locked}
+              />
+            ) : (
+              <Span size="sm" tone="muted">
+                {form.fieldsHint ?? "ひな形を選ぶと入力欄が出ます"}
+              </Span>
+            )}
           </Stack>
-        ) : null}
+        )}
       </Stack>
 
-      <Stack space={2} className="min-w-0 md:sticky md:top-0 md:w-1/2" data-slot="template-editor-preview">
+      <Stack space={3} className="min-w-0 md:sticky md:top-0 md:w-1/2" data-slot="template-editor-preview">
+        <Stack space={1}>
+          <Label htmlFor="template-layout" className="text-sm">
+            ひな形
+          </Label>
+          <SelectInput
+            id="template-layout"
+            value={fields.layout}
+            disabled={locked}
+            options={fields.layoutOptions.map((item) => ({ value: item.value, label: item.label }))}
+            placeholder="ひな形を選択"
+            onChange={(v) => fields.requestLayoutChange(v ? String(v) : "")}
+          />
+          {fields.layoutOptions.find((item) => item.value === fields.layout)?.description ? (
+            <Span size="xs" tone="muted">
+              {fields.layoutOptions.find((item) => item.value === fields.layout)?.description}
+            </Span>
+          ) : null}
+        </Stack>
         <Span size="sm" weight="semiBold">
           プレビュー
         </Span>
-        {preview}
+        <LayoutPreview
+          layout={preview.layout}
+          channels={preview.channels}
+          channel={preview.channel}
+          onChannelChange={preview.setChannel}
+          content={preview.content}
+          loading={preview.loading}
+          error={preview.error}
+          // システムテンプレートは白紙(仮の文で描く)なので未入力の印は出さない(D125)
+          incompleteChannels={form.system ? undefined : preview.incompleteChannels}
+        />
       </Stack>
     </Flex>
   );
 
-  const tabs = [
-    { value: "text", label: "内容", content: textTab },
-    {
-      value: "variables",
-      label: "変数",
-      content: (
-        <Stack space={3}>
-          <Para size="sm" tone="muted" className="my-0">
-            定義した変数は、内容の中で {"{{変数名}}"} として使えます(値は送信時に入力します)
-          </Para>
-          <TemplateVariablesEditor value={fields.variables} onChange={fields.setVariables} disabled={locked} />
-        </Stack>
-      ),
-    },
-    ...(template
-      ? [
-          {
-            value: "versions",
-            label: "バージョン履歴",
-            content: <TemplateVersionList versions={versions} currentVersion={template.currentVersion} />,
-            footer: null,
-          },
-        ]
-      : []),
-  ];
-
   return (
-    <TabbedModal
-      open={open}
-      onOpenChange={onOpenChange}
-      title={template ? `テンプレートを編集: ${template.name}` : "テンプレートを作成"}
-      maxWidth={MODAL_WIDTH}
-      tabs={tabs}
-      value={modal.tab}
-      onValueChange={modal.setTab}
-      ariaLabel="テンプレートのタブ"
-      footer={footer}
-      confirmOnClose={form.closeConfirm}
-    />
+    <>
+      <Modal
+        open={open}
+        onOpenChange={onOpenChange}
+        title={template ? `テンプレートを編集: ${template.name}` : "テンプレートを作成"}
+        maxWidth={MODAL_WIDTH}
+        // 高さは固定(送る・文言の編集のモーダルと同じ 85vh)
+        maxHeight="85vh"
+        height="85vh"
+        footer={footer}
+        confirmOnClose={form.closeConfirm}
+      >
+        {textTab}
+      </Modal>
+      {template && !form.system ? (
+        <Modal open={versionsOpen} onOpenChange={setVersionsOpen} title={`バージョン履歴: ${template.name}`} maxWidth="760px">
+          <TemplateVersionList versions={versions} currentVersion={template.currentVersion} layouts={options.layouts} />
+        </Modal>
+      ) : null}
+      <Dialog
+        open={fields.pendingLayout !== null}
+        onOpenChange={(next) => {
+          if (!next) fields.cancelLayoutChange();
+        }}
+        title="ひな形を変更"
+        description="ひな形を変えると、入力中の内容はすべて消えます。よろしいですか？"
+        showCancelButton
+        showConfirmButton
+        confirmLabel="変更する"
+        confirmVariant="destructive"
+        onConfirm={fields.confirmLayoutChange}
+      />
+      <TemplateEmbeddedInfoModal
+        open={embeddedEditor.open}
+        onOpenChange={embeddedEditor.setOpen}
+        rows={embeddedEditor.rows}
+        onUpdateRow={embeddedEditor.updateRow}
+        onAddRow={embeddedEditor.addRow}
+        onRemoveRow={embeddedEditor.removeRow}
+        onApply={() => {
+          embeddedEditor.apply();
+        }}
+        errors={embeddedEditor.errors}
+        readOnly={locked}
+      />
+    </>
   );
 }

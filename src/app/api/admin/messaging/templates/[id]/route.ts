@@ -1,9 +1,11 @@
 // src/app/api/admin/messaging/templates/[id]/route.ts
 //
-// 管理者向け: テンプレート 1 件(今の中身 = 下書き)。門 messagingTemplates が閉なら 404
+// 管理者向け: テンプレート 1 件(中身 = 最新の版と同じ)。門 messagingTemplates が閉なら 404
 //
 // GET   /api/admin/messaging/templates/[id]   AdminTemplateDetail
-// PATCH /api/admin/messaging/templates/[id]   下書きを直す { name?, description?, category?, channels?, content?, variables? }(公開した版は変わらない)
+// PATCH /api/admin/messaging/templates/[id]   直して公開する { name?, description?, category?, layout?, values?, embedded? }(ひな形を替える時は values も)
+//   → AdminTemplateSaveResult(中身が最新の版と違えば新しい版、同じなら unchanged: true。D134)
+// DELETE /api/admin/messaging/templates/[id]  消す → { id, deleted: true }(版も消え、送った回は残る。システムテンプレートは 409、D137)
 
 import { gate } from "@/featureGate";
 import { createApiRoute } from "@/wiring/apiRoute";
@@ -33,5 +35,17 @@ export const PATCH = createApiRoute<Params>(
     gate.assert("messagingTemplates");
     const body = await req.json().catch(() => null);
     return messagingService.updateMessageTemplate(params.id, body);
+  },
+);
+
+export const DELETE = createApiRoute<Params>(
+  {
+    operation: "DELETE /api/admin/messaging/templates/[id]",
+    operationType: "write",
+    access: { roleCategories: ["admin"] },
+  },
+  async (_req, { params }) => {
+    gate.assert("messagingTemplates");
+    return messagingService.deleteMessageTemplate(params.id);
   },
 );

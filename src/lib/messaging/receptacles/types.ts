@@ -7,7 +7,10 @@
 import type { z } from "zod";
 
 import type { ChannelErrorKind } from "../definition/errors";
+import type { MessageChannelRendering } from "../layout/rendering";
+import type { MessageLayout, MessageLayoutSummary, MessageLayoutValues } from "../layout/types";
 import type { MessageKey, MessageKind } from "../definition/types";
+import type { MessageEmbeddedDeclaration } from "../embedded/declaration";
 
 // ---------------------------------------------------------------------------
 // channels: 経路(上流の email・inApp・line も fork の経路も同じ形)
@@ -23,11 +26,14 @@ export type ChannelAddress = {
 
 /** 経路へ渡す 1 宛先分の送信 */
 export type ChannelSendTarget = ChannelAddress & {
-  /** 連絡の鍵(<ドメイン>.<名前>)。メールの経路はこれで生成の一覧の描き方(messages/views)を引く */
+  /** 連絡の鍵(<ドメイン>.<名前>) */
   messageKey: MessageKey;
   /** 宛先まで含む冪等の鍵(provider の冪等の鍵に渡す) */
   idempotencyKey: string;
-  /** その宛先へ描いた中身(経路の欄の値。{{鍵}} は差し込み済み) */
+  /**
+   * その宛先へ組んだ中身({{鍵}} は差し込み済み)。送る時に描く経路(rendersAtSend)とひな形の描き方で描く経路は MessageLayoutContent、
+   * ほかは経路の汎用の描き方か要約から描いた物(inApp = お知らせの行の title・body・image・link、line = text)
+   */
   content: Record<string, unknown>;
   /**
    * 配信停止の種類の鍵。好みに従う連絡(種別が transactional でなく required でもない)の時だけ入る。
@@ -71,30 +77,16 @@ export type ChannelWebhook = {
   normalize: (verified: unknown) => ChannelWebhookEvent[];
 };
 
-/** 欄の入力の種類(管理画面の文言の編集が欄ごとに描く入力) */
-export type ChannelFieldInput = "line" | "text" | "image" | "url" | "select";
+/** 経路が描いた物(email = HTML、inApp = お知らせの行の中身、line = 本文の文) */
+export type ChannelRendered = { html?: string; text?: string; content?: Record<string, unknown> };
 
 /**
- * 経路の欄 1 つの表示の約束(D83)。管理画面(文言の編集・テンプレート)が欄の見出し・説明・入力の種類を読む。
- * - line = 1 行の文字 / text = 複数行の文字 / image = 画像(storage:// の参照か URL)/ url = 行き先 / select = options から選ぶ
- * - list: true = 値が並び(例 メールの段落 string[]。input は並びの 1 つの入力)
- * - parts = 値が object(例 メールのボタン { label, url })。鍵ごとの約束(input は parts の無い時の既定の描き方に使わない)
+ * 経路の項目(messaging/channels/<名前>.ts の export const channel)。
+ * ひな形の描き方の 3 段(D124)の宣言 MessageChannelRendering を任意で持つ: renderGeneric(欄の型とブロックを宣言の順に描く)・
+ * genericFieldTypes(描ける型、無い = 全部)・summaryRenderable + renderFromSummary(要約から描ける)。経路は自分の欄を持たない(中身はひな形、D122)
  */
-export type ChannelFieldMeta = {
-  label: string;
-  help?: string;
-  input: ChannelFieldInput;
-  /** input select の選択肢 */
-  options?: readonly { value: string; label: string }[];
-  list?: true;
-  parts?: Readonly<Record<string, ChannelFieldMeta>>;
-};
-
-/**
- * 経路の項目(messaging/channels/<名前>.ts の export const channel)
- */
-export type MessageChannel = {
-  /** 経路の鍵(定義の content・defaultChannels の鍵) */
+export type MessageChannel = MessageChannelRendering<ChannelRendered> & {
+  /** 経路の鍵(種類の channels の鍵) */
   key: string;
   label: string;
   /** 宛先の決め方: user = 利用者から引く / address = 宛先を直に渡す */
@@ -104,20 +96,6 @@ export type MessageChannel = {
    * 値は項目が自分の設定から読む(例 line = messaging の config。fork は src/config の上書きで開ける)。門の機能ではない
    */
   enabled?: boolean;
-  /** 経路の欄の zod(定義の content.<鍵> の形。生成の一覧で MessageContent に合成される) */
-  fields: z.ZodTypeAny;
-  /**
-   * 欄ごとの表示の約束(D83、必須)。鍵 = fields の欄の名前。管理画面の文言の編集は経路の欄を全部この順で出す
-   * (約束の無い欄は欄の名前を見出しに 1 行の入力で出す)
-   */
-  fieldMeta: Readonly<Record<string, ChannelFieldMeta>>;
-  /**
-   * 管理画面のプレビューの部品の鍵(任意、D83)。画面が自分の部品の表から引く(client の部品は server の項目に置けないため鍵で渡す)。
-   * 無い・画面が知らない鍵 = 欄をそのまま見せる
-   */
-  previewComponent?: string;
-  /** 他の経路の欄から中身を作る宣言(例 push = inApp の title・body・link)。連絡ごとは定義の extras.<経路> */
-  contentFrom?: { channel: string; map: Record<string, string> };
   /** 宛先の解決(既定は端末の帳簿 message_endpoints。email・line は自前の帳簿) */
   resolveAddresses?: (userIds: readonly string[]) => Promise<ChannelAddress[]>;
   /**
@@ -132,7 +110,7 @@ export type MessageChannel = {
    */
   connectHref?: string;
   /**
-   * 描いたプレビュー(管理の送信の確認)。content = 差し込みを済ませた経路の欄。送る時と同じ描き方で描く(例 email = HTML)。
+   * 描いたプレビュー(管理の送信の確認)。content = 送る時と同じ組み立ての中身(ChannelSendTarget.content と同じ)。送る時と同じ描き方で描く(例 email = HTML)。
    * 無い経路はプレビューで欄をそのまま見せる
    */
   preview?: (input: {
@@ -166,14 +144,48 @@ export type MessageEnricherContext = {
 };
 
 /**
+ * enricher の当て先(D127)。どれかに当たる連絡に当てる(OR)。all: true = 全部の連絡
+ * - messages: 連絡の鍵 / categories: 種類の鍵 / kinds: 種別(管理者が書いて送る連絡は種別 announcement・direct・promotion で当てる)
+ */
+export type MessageEnricherTarget = {
+  messages?: readonly MessageKey[];
+  categories?: readonly string[];
+  kinds?: readonly MessageKind[];
+  all?: true;
+};
+
+/** 管理画面に出すカテゴリーの名前(adminLabel、無ければ label。D124) */
+export function categoryAdminLabel(category: Pick<MessageCategory, "label" | "adminLabel">): string {
+  return category.adminLabel ?? category.label;
+}
+
+/** 当て先がその連絡に当たるか */
+export function enricherTargets(
+  target: MessageEnricherTarget,
+  message: { key: string; category: string; kind: MessageKind },
+): boolean {
+  if (target.all) return true;
+  return Boolean(
+    target.messages?.some((key) => key === message.key) ||
+      target.categories?.includes(message.category) ||
+      target.kinds?.includes(message.kind),
+  );
+}
+
+/**
  * 値の項目(messaging/enrichers/<名前>.ts の export const enricher)。provides の鍵が {{鍵}} で使える(実行時に zod で検査)
  */
 export type MessageEnricher = {
   key: string;
-  /** 当てる連絡の鍵("*" = 全部) */
-  messages: "*" | readonly MessageKey[];
+  /** 当て先(連絡の鍵・種類・種別・全部、D127)。使える鍵の検査と実行がこの当て先で選ぶ */
+  target: MessageEnricherTarget;
   /** 足す変数の名前と型(管理画面の変数の候補と保存時の検査が読む) */
   provides: z.AnyZodObject;
+  /**
+   * 足す値ごとの日本語の別名(provides の鍵 → 別名、全部の鍵に要る、D126)。文面に {{鍵}} でも {{別名}} でも書ける。
+   * 別名は共通の埋め込み情報・テンプレートの専用の名前と重ならない(embedded/catalog.ts の checkEmbeddedCatalog)
+   */
+  aliases: Readonly<Record<string, string>>;
   resolve: (context: MessageEnricherContext) => Promise<Record<string, unknown>> | Record<string, unknown>;
 };
 
@@ -189,12 +201,20 @@ export type MessageEnricher = {
  */
 export type MessageCategory = {
   key: string;
+  /** 利用者に見せる名前(好みの設定・配信停止・受け取り箱) */
   label: string;
+  /** 管理画面の名前(送る・テンプレート・文言の上書き・送った回の画面、D124)。無い = label */
+  adminLabel?: string;
   description?: string;
   /** 種別(7 つ。性質は MESSAGE_KIND_TRAITS) */
   kind: MessageKind;
   /** 届ける経路(経路の受け口の鍵) */
   channels: readonly string[];
+  /**
+   * 管理の送る画面で最初に入っている経路(channels の中、1 つ以上。無い = channels の全部)。送る時の絞りの初めの値だけで、
+   * 停止の単位・届けられる経路は channels のまま(D119)
+   */
+  defaultChannels?: readonly string[];
   /** 設定画面の見出しのグループ(categoryGroups の鍵。同じ種別の種類だけ、D82) */
   group?: string;
 };
@@ -259,4 +279,56 @@ export type MessageSubscriber = {
   filter?: { messages?: readonly MessageKey[]; channels?: readonly string[] };
   /** 事件の束を処理する。投げると印を進めず次回もう一度渡る */
   handle: (events: readonly MessageEvent[]) => Promise<void>;
+};
+
+// ---------------------------------------------------------------------------
+// systemTemplates: システムテンプレート(D117・D125)。管理の送信の白紙、種別ごとに 1 つ
+// ---------------------------------------------------------------------------
+
+/**
+ * システムテンプレート(messaging/templates/<名前>.ts の export const systemTemplate)。管理者がその場で書く送信も fork のコードからの管理の送信も
+ * この白紙(か DB のテンプレート)から書く。管理画面で直せない・消せない(テンプレートの一覧に印つきで並ぶ)。fork は <名前>.override.ts で label だけ変えられる
+ */
+export type MessageSystemTemplate = {
+  /** 鍵(回の system_template に残す。英数字の camelCase) */
+  key: string;
+  /** 種別(管理者がその場で送れる種別 = 種別の性質 adminFreeText がある物。1 つの種別に何本でも、受け口の順で使う物の最初がその種別の既定の白紙) */
+  kind: MessageKind;
+  /** 管理画面に出す名前 */
+  label: string;
+  /** ひな形の鍵(layouts の受け口) */
+  layout: string;
+  /** 白紙の欄の中身(ひな形の欄の zod を通る形。送る時は管理者が書いた中身に替わる。できあがった文面も書ける) */
+  values: Record<string, unknown>;
+  /** 専用の埋め込み情報の宣言(DB のテンプレートと同じ形。送る人が送る時に値を入れる、例 メンテナンスの開始日時) */
+  embedded?: readonly MessageEmbeddedDeclaration[];
+  /** false = 使わない(テンプレートの一覧・送る画面の選択肢・種別の既定の白紙から外れ、その鍵では送れない。D122)。既定 true。fork は <名前>.override.ts で切る */
+  enabled?: boolean;
+};
+
+// ---------------------------------------------------------------------------
+// layouts: ひな形(D122)。layouts/<名前>/ のフォルダ 1 つが 1 つのひな形
+// ---------------------------------------------------------------------------
+
+/** ひな形の宣言(layouts/<名前>/layout.ts の export const layout)。folder = ひな形のフォルダの名前(生成の一覧が付ける) */
+export type MessageLayoutItem = MessageLayout & { folder?: string };
+
+/**
+ * メールの描き方(layouts/<名前>/email.tsx の export const emailRenderer、server)。layout = ひな形の鍵。
+ * Component は 1 行スイッチ(<部品>.tsx → <部品>.default.tsx)にしておくと fork が .replace で見た目だけ替えられる。
+ * 色の型はメールの部品の lib が決めるので never(どの色の型の部品も受ける)
+ */
+export type MessageLayoutEmailRenderer = {
+  layout: string;
+  /** ひな形のフォルダの名前(生成の一覧が付ける) */
+  folder?: string;
+  Component: (props: { values: MessageLayoutValues; summary: MessageLayoutSummary; theme: never; unsubscribeUrl?: string }) => unknown;
+};
+
+/** お知らせの描き方(layouts/<名前>/inApp.tsx の export const inAppRenderer、client)。layout = ひな形の鍵 */
+export type MessageLayoutInAppRenderer = {
+  layout: string;
+  /** ひな形のフォルダの名前(生成の一覧が付ける) */
+  folder?: string;
+  Component: (props: { values: MessageLayoutValues; summary: MessageLayoutSummary }) => unknown;
 };

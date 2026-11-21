@@ -3,11 +3,12 @@
 // src/features/core/messaging/hooks/useAdminMessageTemplateList.ts
 //
 // 管理: テンプレートの一覧の流れ(AdminMessageTemplateList はこれを呼んで部品を並べるだけ。CLAUDE.md core_ui)。
-// - 状態で絞る(空 = すべて)+ 無限スクロール(useMessageTemplates、カーソル)
+// - 状態・種別で絞る(空 = すべて。種別 = その種別のカテゴリーとシステムテンプレート、D135)+ 無限スクロール(useMessageTemplates、カーソル)
 // - 作る・直すモーダル(AdminMessageTemplateModal)の開き先: openNew = 作る、openTemplate(id) = その 1 件を直す。
 //   閉じても開き先は残す(閉じる動きの間、同じ中身を見せる)
-// - モーダルの操作の後(onChanged): 作った = 先頭から取り直す(並びはサーバーが決める)/ 保存・公開・取り下げ = 返った 1 件で行を置き換える
-//   (状態で絞っていて、その状態から外れた行は外す)。無限スクロールの一覧には SWR のキーの再検証が届かないため
+// - モーダルの操作の後(onChanged): 作った = 先頭から取り直す(並びはサーバーが決める)/ 保存(= 公開、D134)= 返った 1 件で行を置き換える / 削除(D137)= 行を外す。
+//   種別で絞っている間の保存は取り直す(DB のテンプレートの kind は null で種別はカテゴリーから決まるので、絞りから外れたかは一覧で分からない)。
+//   無限スクロールの一覧には SWR のキーの再検証が届かないため
 
 import { useCallback, useState } from "react";
 
@@ -18,8 +19,25 @@ import { useMessageTemplates } from "./useMessageTemplates";
 
 /** 1 件の詳しい形から一覧の行の形へ */
 function summaryOf(template: AdminTemplateDetail): AdminTemplateSummary {
-  const { id, key, name, description, category, categoryLabel, status, currentVersion, createdBy, updatedBy, createdAt, updatedAt } = template;
-  return { id, key, name, description, category, categoryLabel, status, currentVersion, createdBy, updatedBy, createdAt, updatedAt };
+  const { id, key, name, description, category, categoryLabel, currentVersion, createdBy, updatedBy, createdAt, updatedAt } = template;
+  const { system, kind, layout, values } = template;
+  return {
+    id,
+    key,
+    name,
+    description,
+    category,
+    categoryLabel,
+    currentVersion,
+    createdBy,
+    updatedBy,
+    createdAt,
+    updatedAt,
+    system,
+    kind,
+    layout,
+    values,
+  };
 }
 
 export type UseAdminMessageTemplateListOptions = {
@@ -27,8 +45,8 @@ export type UseAdminMessageTemplateListOptions = {
 };
 
 export function useAdminMessageTemplateList(options: UseAdminMessageTemplateListOptions = {}) {
-  const [status, setStatus] = useState("");
-  const query = useMessageTemplates({ status: status || undefined, observerOptions: options.observerOptions });
+  const [kind, setKind] = useState("");
+  const query = useMessageTemplates({ kind: kind || undefined, observerOptions: options.observerOptions });
   const [modalOpen, setModalOpen] = useState(false);
   const [templateId, setTemplateId] = useState<string | null>(null);
 
@@ -45,18 +63,20 @@ export function useAdminMessageTemplateList(options: UseAdminMessageTemplateList
   const onChanged = useCallback(
     (template: AdminTemplateDetail, action: MessageTemplateAction) => {
       if (action === "create") return revalidate();
-      if (status && template.status !== status) return removeItems((item) => item.id === template.id);
+      if (action === "delete") return removeItems((item) => item.id === template.id);
+      if (kind) return revalidate();
       updateItems(
         (item) => item.id === template.id,
         () => summaryOf(template),
       );
     },
-    [status, revalidate, updateItems, removeItems],
+    [kind, revalidate, updateItems, removeItems],
   );
 
   return {
-    status,
-    setStatus,
+    /** 種別の絞り(空 = すべて、D135) */
+    kind,
+    setKind,
     query,
     modal: {
       open: modalOpen,

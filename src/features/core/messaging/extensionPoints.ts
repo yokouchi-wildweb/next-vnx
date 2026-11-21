@@ -29,7 +29,7 @@ export const extensionPoints = {
     type: { from: "@/lib/messaging", name: "MessageCategory" },
     side: "server",
     key: "key",
-    overrideOf: ["label", "description", "channels", "group"],
+    overrideOf: ["label", "adminLabel", "description", "channels", "defaultChannels", "group"],
   },
   // 種類のグループ(設定画面の見出しだけ、同じ種別の種類だけ D82): categoryGroups/<名前>.ts の export const group(鍵・表示名・並び順)。上流は出荷しない
   categoryGroups: {
@@ -63,15 +63,6 @@ export const extensionPoints = {
     side: "server",
     key: "key",
   },
-  // 管理画面のプレビューの部品(client、D85): channelPreviews/<名前>.tsx の export const preview({ key, Component })。
-  // 鍵 = 経路の受け口の previewComponent。文言の編集・テンプレートのプレビューが引く(上流の email・inApp・line は部品の中で描く)
-  channelPreviews: {
-    dir: "channelPreviews",
-    export: "preview",
-    type: { from: "@/features/core/messaging/types/channelPreview", name: "ChannelPreviewItem" },
-    side: "client",
-    key: "key",
-  },
   // 送信一覧の一括操作(client、D95): adminBulkActions/<名前>.tsx の export const bulkAction(上流の既定 = 削除)。
   // fork は項目を足す・<名前>.override.ts で enabled・order を変える(user の受け口と同じ形)
   adminBulkActions: {
@@ -81,5 +72,42 @@ export const extensionPoints = {
     side: "client",
     key: "key",
     overrideOf: ["enabled", "order"],
+  },
+  // システムテンプレート(D117・D125): templates/<名前>.ts の export const systemTemplate(鍵・種別・表示名・ひな形・白紙の欄の中身)。
+  // 管理の送信の白紙とできあがった文面。1 つの種別に何本でも置け、受け口の順で使う物の最初がその種別の既定の白紙(上流は 6 本、templates/README.md)。
+  // 管理画面で直せない・消せない。fork は <名前>.override.ts で label と enabled(false = どこにも出さない、D122)だけ変えられる
+  systemTemplates: {
+    dir: "templates",
+    export: "systemTemplate",
+    type: { from: "@/lib/messaging", name: "MessageSystemTemplate" },
+    side: "server",
+    key: "key",
+    overrideOf: ["label", "enabled"],
+  },
+  // ひな形(D122): layouts/<名前>/ のフォルダ 1 つが 1 つのひな形。宣言とメールの描き方は server の一覧、お知らせの描き方は client の一覧(ひな形の鍵で引く)。
+  // 描き方の部品は 1 行スイッチ(<部品>.tsx → <部品>.default.tsx)にでき、fork は .replace で見た目だけ替える。書き方: layouts/README.md
+  layouts: {
+    dir: "layouts",
+    files: "*/layout.ts",
+    export: "layout",
+    type: { from: "@/lib/messaging", name: "MessageLayoutItem" },
+    side: "server",
+    key: "key",
+  },
+  layoutEmails: {
+    dir: "layouts",
+    files: "*/email.tsx",
+    export: "emailRenderer",
+    type: { from: "@/lib/messaging", name: "MessageLayoutEmailRenderer" },
+    side: "server",
+    key: "layout",
+  },
+  layoutInApps: {
+    dir: "layouts",
+    files: "*/inApp.tsx",
+    export: "inAppRenderer",
+    type: { from: "@/lib/messaging", name: "MessageLayoutInAppRenderer" },
+    side: "client",
+    key: "layout",
   },
 };

@@ -8,28 +8,23 @@ import assert from "node:assert/strict";
 
 import { z } from "zod";
 
-import { createDefineMessage, type MessageRegistry } from "@/lib/messaging";
+import { type MessageRegistry } from "@/lib/messaging";
 
 import { createMemoryWorld, createSweepDeps } from "../sweep/testHelpers";
 import { sweepMessages } from "../sweep/sweep";
 import { createMessageSender } from "./sender";
-import { createMemoryThrottleStore, createTestChannel } from "./testHelpers";
+import { createMemoryThrottleStore, createTestChannel, defineTestMessage } from "./testHelpers";
 import { throttleKeyOf } from "./throttle";
 
-const field = z.object({ title: z.string(), body: z.string().optional() }).strict();
-const fields = { inApp: field, mail: field };
-const define = createDefineMessage<typeof fields>();
-
-const chat = define({
+const chat = defineTestMessage({
   key: "chat.newMessage",
   label: "テストの連絡",
   category: "chat",
   vars: z.object({ roomId: z.string(), text: z.string() }),
   throttle: { by: ["roomId"], mode: "untilRead", seconds: 600 },
-  content: {
-    inApp: { title: "新着 {{collapsedCount}} 件", body: "{{text}}" },
-    mail: { title: "新着", body: "{{text}} ({{collapsedCount}})" },
-  },
+  // 両方の経路が同じひな形の要約から描く(まとめた回数は題に出す)
+  layout: "card",
+  values: { title: "新着 {{collapsedCount}} 件", body: "{{text}}" },
 });
 const mailOnly = { ...chat, key: "chat.mailOnly" as const, category: "chatMail" };
 const windowed = { ...chat, key: "chat.windowed" as const, throttle: { by: ["roomId"] as const, mode: "window" as const, seconds: 60 } };
@@ -72,7 +67,8 @@ test("untilRead: 最初の 1 通はふつうに送り、鍵つきのお知らせ
   // お知らせは間引きが書く(inApp の経路の send は通らない)。メールの {{collapsedCount}} は 1
   assert.equal(ctx.inApp.calls.length, 0);
   assert.equal(mailSent(ctx), 1);
-  assert.equal(ctx.mail.calls[0][0].content.body, "こんにちは (1)");
+  assert.equal(ctx.mail.calls[0][0].content.body, "こんにちは");
+  assert.equal(ctx.mail.calls[0][0].content.title, "新着 1 件");
   const inAppRow = ctx.world.store.deliveries.find((row) => row.channel === "inApp")!;
   assert.equal(inAppRow.status, "sent");
   assert.equal(inAppRow.reason, null);

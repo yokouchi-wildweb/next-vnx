@@ -11,6 +11,7 @@ import {
   adminContinueSending,
   adminDeleteDispatch,
   adminDispatchDeleteSummary,
+  adminDispatchPreview,
   adminResendFailed,
   adminSend,
   adminSendEstimate,
@@ -24,20 +25,19 @@ import {
 } from "./admin";
 import { listEndpoints, registerEndpoint, removeEndpoint } from "./endpoints";
 import { listUserMessageHistory } from "./history";
-import { inboxUnreadCount, listInbox, markAllInboxRead, markInboxRead } from "./inbox";
+import { getInboxItem, inboxUnreadCount, listInbox, markAllInboxRead, markInboxRead } from "./inbox";
 import { getMessageOverrides, listMessageOverrides, previewMessageOverride, resetMessageOverride, saveMessageOverride } from "./overrides";
 import { getMessagePreferences, setMessagePreference } from "./preferences";
 import {
-  archiveMessageTemplate,
   createMessageTemplate,
+  deleteMessageTemplate,
   getMessageTemplate,
   getMessageTemplateVersion,
   listMessageTemplates,
   listMessageTemplateVersions,
-  publishMessageTemplate,
   updateMessageTemplate,
 } from "./templates";
-import { sendMessage, sendMessageToMany, sendAuthored } from "./sendMessage";
+import { sendMessage, sendMessageToMany, sendTemplateMessage } from "./sendMessage";
 import { existingIdempotencyKeys } from "./sendMessage/store";
 import { continueSending } from "./sweep";
 
@@ -51,8 +51,12 @@ export const messagingService = {
   sendMessage,
   /** 連絡の定義を選んだ宛先か宛先の指定(全員・ロール・グループ)へ送る(新しい送る口) */
   sendMessageToMany,
-  /** 管理者が書いた文面で送る(その場で書く連絡とテンプレートを呼び出した文面。テンプレートは版を回に固定、予約もできる) */
-  sendAuthored,
+  /**
+   * テンプレート + 欄の中身で送る(管理の送信、D117・D125)。fork のコードからの管理の送信もこの口:
+   * template = { system: 白紙の鍵 } か { id, version }(DB のテンプレートの今の公開版)、values = ひな形の欄の中身、category = 送るカテゴリー。
+   * 回は message_key null + 出どころ(system_template か template_id + 版と直した印)。予約もできる
+   */
+  sendTemplateMessage,
   /** 渡した冪等の鍵のうち使われたもの(回の表と鍵の移し先の表の両方を見る。一括の送り手がページごとに送信済みを除く) */
   existingIdempotencyKeys,
   /** 1 つの回を 1 束だけ進める(管理の「続きを送る」。cron が遅い環境の補い) */
@@ -80,6 +84,8 @@ export const messagingService = {
   /** 回の読む口(管理。D37 の DTO): 一覧・1 件・配達 */
   listDispatches,
   findDispatch,
+  /** 送った回のプレビュー(回のひな形と欄の中身を回の vars・埋め込み情報の値で描く。GET dispatches/[id]/preview) */
+  adminDispatchPreview,
   listDeliveries,
   /** 回の画面の絞りの選択肢(カテゴリーの鍵・表示名・種別。管理) */
   dispatchCategoryOptions,
@@ -89,8 +95,9 @@ export const messagingService = {
   registerEndpoint,
   removeEndpoint,
   listEndpoints,
-  /** 受け取り箱: 本人の見える行の一覧・未読数・既読(/api/me/messaging/inbox が呼ぶ) */
+  /** 受け取り箱: 本人の見える行の一覧・詳細・未読数・既読(/api/me/messaging/inbox が呼ぶ) */
   listInbox,
+  getInboxItem,
   inboxUnreadCount,
   markInboxRead,
   markAllInboxRead,
@@ -112,8 +119,7 @@ export const messagingService = {
   getMessageTemplate,
   createMessageTemplate,
   updateMessageTemplate,
-  publishMessageTemplate,
-  archiveMessageTemplate,
+  deleteMessageTemplate,
   listMessageTemplateVersions,
   getMessageTemplateVersion,
 } as const;

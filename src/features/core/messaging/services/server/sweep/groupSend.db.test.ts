@@ -34,7 +34,7 @@ describe("グループ宛ての送信の固定(実 DB、書いた行は消す)",
     const { db } = await import("@/lib/drizzle");
     const { eq, inArray } = await import("drizzle-orm");
     const { z } = await import("zod");
-    const { createDefineMessage } = await import("@/lib/messaging");
+    const { defineMessage } = await import("@/lib/messaging");
     const { DomainError } = await import("@/lib/errors");
     const { UserTable } = await import("@/features/core/user/entities/drizzle");
     const G = await import("@/features/core/userGroup/entities/drizzle");
@@ -48,7 +48,7 @@ describe("グループ宛ての送信の固定(実 DB、書いた行は消す)",
     const { sendMessageDeps } = await import("../sendMessage");
     const { drizzleMessageSendStore } = await import("../sendMessage/store");
     const { createMessageSender } = await import("../sendMessage/sender");
-    const { TEST_CATEGORIES, createTestChannel } = await import("../sendMessage/testHelpers");
+    const { TEST_CATEGORIES, TEST_LAYOUTS, createTestChannel } = await import("../sendMessage/testHelpers");
     const { drizzleMessageSweepStore } = await import("./store");
     const { continueDispatch } = await import("./sweep");
     const { randomUUID } = await import("node:crypto");
@@ -78,13 +78,13 @@ describe("グループ宛ての送信の固定(実 DB、書いた行は消す)",
     await db.insert(G.UserGroupMemberTable).values([a, b, inactive, later].map((user_id) => ({ group_id: group!.id, user_id })));
 
     // 連絡の部品: 本物の store、テストの経路(宛先 = 利用者 id)、門は開に差し替えた評価の口
-    const fields = { test: z.object({ title: z.string() }).strict() };
-    const notice = createDefineMessage<typeof fields>()({
+    const notice = defineMessage({
       key: `test.groupSend`,
       label: "グループ宛てのテスト",
       category: "news",
       vars: z.object({ item: z.string() }),
-      content: { test: { title: "{{item}}" } },
+      varNames: { item: { alias: "品名", description: "テストの品名" } },
+      layout: "card", values: { title: "{{item}}" },
     });
     const channel = createTestChannel("test");
     channel.resolveAddresses = async (ids) => ids.map((userId) => ({ userId, address: userId }));
@@ -102,6 +102,8 @@ describe("グループ宛ての送信の固定(実 DB、書いた行は消す)",
       ...sendMessageDeps,
       channels: { test: channel },
       categories: TEST_CATEGORIES,
+      // テストのひな形(card)も並べる(本物の受け口に重ねる)
+      layouts: { ...sendMessageDeps.layouts, ...TEST_LAYOUTS },
       registry: { [notice.key]: { key: notice.key, definition: async () => ({ message: notice }) } },
       adminOverrides: undefined,
       templates: undefined,

@@ -1,7 +1,7 @@
 // src/features/core/user/messages/registrationComplete.ts
 //
 // 会員登録の完了の知らせ(signupMode が earlyRegistration でないとき)。送り手: services/server/registration/sendRegistrationCompleteMail.ts
-// 種類 registrationComplete(種別 transactional、好みを見ない)。描き方: views/registrationComplete.tsx(段落の並びは parts/WelcomeMailView.tsx)
+// 種類 registrationComplete(種別 transactional、好みを見ない)。ひな形: welcome(ようこそ、messaging/layouts/welcome)
 
 import { z } from "zod";
 
@@ -19,18 +19,21 @@ export const message = defineMessage({
     /** サイトの URL(business.url。メールの本文の正式な URL) */
     siteUrl: z.string(),
   }),
-  content: {
-    email: {
-      subject: "【{{serviceNameShort}}】会員登録が完了しました",
-      preheader: "【{{serviceNameShort}}】会員登録が完了しました",
-      heading: "会員登録が完了しました",
-      paragraphs: [
-        "登録完了",
-        "{{displayName}} 様\n\nこの度は、{{serviceNameShort}}に\nご登録いただき、\n誠にありがとうございます。",
-        "早速サービスをご利用ください。",
-      ],
-      cta: { label: "トップページへ", url: "{{siteUrl}}" },
-      footer: "ご不明な点がございましたら、\nお気軽にお問い合わせください。",
-    },
+  // vars の日本語の別名と説明(D133。{{別名}} でも {{鍵}} と同じ値で埋まる)
+  varNames: {
+    displayName: { alias: "表示名", description: "登録した人の表示名(無ければ空)" },
+    serviceNameShort: { alias: "サービスの短い名前", description: "このサービスの短い名前(件名の頭など)" },
+    siteUrl: { alias: "サイトの正式なURL", description: "サイトの正式な URL(メールの本文に出す)" },
+  },
+  layout: "welcome",
+  values: {
+    subject: "【{{serviceNameShort}}】会員登録が完了しました",
+    preheader: "【{{serviceNameShort}}】会員登録が完了しました",
+    badge: "登録完了",
+    heading: "会員登録が完了しました",
+    thanks: "{{displayName}} 様\n\nこの度は、{{serviceNameShort}}に\nご登録いただき、\n誠にありがとうございます。",
+    guide: "早速サービスをご利用ください。",
+    button: { label: "トップページへ", url: "{{siteUrl}}" },
+    footer: "ご不明な点がございましたら、\nお気軽にお問い合わせください。",
   },
 });

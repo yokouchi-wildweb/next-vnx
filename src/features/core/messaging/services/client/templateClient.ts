@@ -10,38 +10,44 @@ import axios from "axios";
 import { normalizeHttpError } from "@/lib/errors";
 
 import type {
+  AdminLayoutPreview,
   AdminTemplateDetail,
   AdminTemplateOptions,
   AdminTemplatePage,
+  AdminTemplateSaveResult,
   AdminTemplateSummary,
   AdminTemplateVersion,
 } from "@/features/core/messaging/services/server/templates/dto";
 import type {
   CreateMessageTemplateInput,
+  PreviewMessageLayoutInput,
   UpdateMessageTemplateInput,
 } from "@/features/core/messaging/services/server/templates/schema";
 
 const BASE = "/api/admin/messaging/templates";
 
 export type {
+  AdminLayoutPreview,
   AdminTemplateDetail,
   AdminTemplateOptions,
   AdminTemplatePage,
+  AdminTemplateSaveResult,
   AdminTemplateSummary,
   AdminTemplateVersion,
   CreateMessageTemplateInput,
+  PreviewMessageLayoutInput,
   UpdateMessageTemplateInput,
 };
 
 const one = (id: string) => `${BASE}/${encodeURIComponent(id)}`;
 
-/** 一覧(新しい順、状態で絞れる) */
+/** 一覧(新しい順、種別で絞れる。種別 = その種別のカテゴリーとシステムテンプレート、D135) */
 export async function listMessageTemplates(
-  params: { status?: string; cursor?: string | null; limit?: number } = {},
+  params: { kind?: string; cursor?: string | null; limit?: number } = {},
 ): Promise<AdminTemplatePage> {
   try {
     const res = await axios.get<AdminTemplatePage>(BASE, {
-      params: { status: params.status || undefined, cursor: params.cursor ?? undefined, limit: params.limit },
+      params: { kind: params.kind || undefined, cursor: params.cursor ?? undefined, limit: params.limit },
     });
     return res.data;
   } catch (error) {
@@ -59,7 +65,7 @@ export async function getMessageTemplateOptions(): Promise<AdminTemplateOptions>
   }
 }
 
-/** 1 件(今の中身 = 下書き) */
+/** 1 件(中身 = 最新の版と同じ) */
 export async function getMessageTemplate(id: string): Promise<AdminTemplateDetail> {
   try {
     const res = await axios.get<AdminTemplateDetail>(one(id));
@@ -69,7 +75,7 @@ export async function getMessageTemplate(id: string): Promise<AdminTemplateDetai
   }
 }
 
-/** 下書きを作る */
+/** 作って公開する(版 1、D134)。公開した 1 件を返す */
 export async function createMessageTemplate(input: CreateMessageTemplateInput): Promise<AdminTemplateDetail> {
   try {
     const res = await axios.post<AdminTemplateDetail>(BASE, input);
@@ -79,33 +85,23 @@ export async function createMessageTemplate(input: CreateMessageTemplateInput): 
   }
 }
 
-/** 下書きを直す */
-export async function updateMessageTemplate(id: string, input: UpdateMessageTemplateInput): Promise<AdminTemplateDetail> {
+/** 直して公開する(中身が最新の版と違えば新しい版、同じなら unchanged: true、D134) */
+export async function updateMessageTemplate(id: string, input: UpdateMessageTemplateInput): Promise<AdminTemplateSaveResult> {
   try {
-    const res = await axios.patch<AdminTemplateDetail>(one(id), input);
+    const res = await axios.patch<AdminTemplateSaveResult>(one(id), input);
     return res.data;
   } catch (error) {
     throw normalizeHttpError(error, "テンプレートを保存できませんでした");
   }
 }
 
-/** 公開(今の中身を新しい版にする。変更が無ければ 409) */
-export async function publishMessageTemplate(id: string): Promise<AdminTemplateDetail> {
+/** 消す(版も消え、送った回は残る。D137) */
+export async function deleteMessageTemplate(id: string): Promise<{ id: string; deleted: true }> {
   try {
-    const res = await axios.post<AdminTemplateDetail>(`${one(id)}/publish`);
+    const res = await axios.delete<{ id: string; deleted: true }>(one(id));
     return res.data;
   } catch (error) {
-    throw normalizeHttpError(error, "公開できませんでした");
-  }
-}
-
-/** 取り下げ(直せない・公開できない。版は残る) */
-export async function archiveMessageTemplate(id: string): Promise<AdminTemplateDetail> {
-  try {
-    const res = await axios.post<AdminTemplateDetail>(`${one(id)}/archive`);
-    return res.data;
-  } catch (error) {
-    throw normalizeHttpError(error, "取り下げられませんでした");
+    throw normalizeHttpError(error, "削除できませんでした");
   }
 }
 
@@ -126,5 +122,15 @@ export async function getMessageTemplateVersion(id: string, version: number): Pr
     return res.data;
   } catch (error) {
     throw normalizeHttpError(error, "版の取得に失敗しました");
+  }
+}
+
+/** ひな形のプレビュー(保存しない中身を経路 1 つで描く。テンプレートと送る画面が使う、D114) */
+export async function previewMessageLayout(input: PreviewMessageLayoutInput): Promise<AdminLayoutPreview> {
+  try {
+    const res = await axios.post<AdminLayoutPreview>("/api/admin/messaging/layouts/preview", input);
+    return res.data;
+  } catch (error) {
+    throw normalizeHttpError(error, "プレビューを作れませんでした");
   }
 }

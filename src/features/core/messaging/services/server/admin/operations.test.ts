@@ -3,7 +3,8 @@
 //   消せる経路の remove を commit の後に呼ぶ(失敗は failedChannels)、削除済みは remove だけを呼び直し監査は書かない、監査 deleted
 // - d2 まとめて削除(回ごとの結果、無い id は reason not_found)と削除の見込み(書かない)
 // - d3 再送: 本文を残す連絡は failed を queued に戻す(lease 中の行は触らない、unknown は明示の時だけ・二重の可能性を残す)、
-//   record meta は回の vars で新しい回として送る(写しが無ければ 409)、秘密・required・削除・予約は 409、監査 resent
+//   record meta は回の vars で新しい回として送る(写しが無ければ 409。テンプレートの出どころは残し、消したテンプレートは deletedTemplate、D137)、
+//   秘密・required・削除・予約は 409、監査 resent
 // - 判定の印(画面のボタン)と service は同じ operationFlags
 // 実行: pnpm test src/features/core/messaging/services/server/admin
 import { test } from "node:test";
@@ -11,13 +12,14 @@ import assert from "node:assert/strict";
 
 import { z } from "zod";
 
-import { applyMessageOverride, defineMessage, secretVar } from "@/lib/messaging";
+import { applyMessageOverride, secretVar } from "@/lib/messaging";
 import type { AuditRecordInput } from "@/lib/audit";
 import { DomainError } from "@/lib/errors";
 
 import type { MessageDispatch } from "../../../entities/model";
 import { MESSAGE_EXPAND_DONE } from "../../../entities/schema";
 import type { AnyResolvedMessageDefinition } from "../sendMessage/definition";
+import { defineTestMessage } from "../sendMessage/testHelpers";
 import type { SendMessageToManyInput } from "../sendMessage/types";
 import {
   adminBulkDeleteDispatches,
@@ -34,14 +36,14 @@ const REF_A = "storage://pub/notification.image/00000000-0000-4000-8000-00000000
 const REF_B = "storage://pub/notification.image/00000000-0000-4000-8000-00000000000b.png";
 const definitionOf = (extra: Record<string, unknown> = {}) =>
   applyMessageOverride(
-    defineMessage({
+    defineTestMessage({
       key: "shop.notice",
       label: "テストの連絡",
       category: "promotion",
       vars: z.object({ item: z.string(), ...(extra.secret ? { token: secretVar(z.string()) } : {}) }),
       ...(extra.required ? { required: true } : {}),
       record: (extra.record as "meta" | "vars" | undefined) ?? "vars",
-      content: { email: { subject: "{{item}}" } },
+      layout: "card", values: { title: "{{item}}" },
     }),
   ) as unknown as AnyResolvedMessageDefinition;
 
@@ -61,6 +63,9 @@ function setup(
     deleted_at: null,
     record: "vars",
     vars: { item: "靴" },
+    layout: "card",
+    layout_version: 1,
+    values: { title: "{{item}}" },
     metadata: { inboxImages: { [REF_A]: REF_B } },
     source: "shop.notice",
     reason: null,
@@ -277,8 +282,34 @@ test("d3 再送(record meta): 回の vars で新しい回として送り、同�
   assert.deepEqual(world.continued, []);
   await rejectsWith(adminResendFailed(world.deps, "d1"), 409, "no_failed");
 
-  const noCopy = setup({ record: "meta", vars: null }, { definition: definitionOf({ record: "meta" }) });
+  // 閉じた meta の回は vars も欄の中身も消えている
+  const noCopy = setup({ record: "meta", vars: null, values: null }, { definition: definitionOf({ record: "meta" }) });
   await rejectsWith(adminResendFailed(noCopy.deps, "d1"), 409, "no_input_copy");
+});
+
+test("d3 再送(新しい回): テンプレートの回は同じ出どころを残し、テンプレートを消した回は消したテンプレートの出どころのまま(D137)", async () => {
+  const kept = setup(
+    { record: "meta", message_key: null, template_id: "tpl-1", template_version: 2, template_edited: true },
+    { definition: definitionOf({ record: "meta" }) },
+  );
+  await adminResendFailed(kept.deps, "d1");
+  assert.deepEqual(kept.sentNew[0].template, { template: { id: "tpl-1", version: 2, edited: true } });
+
+  // 消したテンプレート: template_id は null、版の番号と直した印は回のまま
+  const deleted = setup(
+    { record: "meta", message_key: null, template_id: null, template_version: 2, template_edited: false },
+    { definition: definitionOf({ record: "meta" }) },
+  );
+  await adminResendFailed(deleted.deps, "d1");
+  assert.deepEqual(deleted.sentNew[0].template, { deletedTemplate: { version: 2, edited: false } });
+
+  // 白紙の回は白紙の鍵、コードの連絡は出どころなし
+  const blank = setup({ record: "meta", message_key: null, system_template: "promotion" }, { definition: definitionOf({ record: "meta" }) });
+  await adminResendFailed(blank.deps, "d1");
+  assert.deepEqual(blank.sentNew[0].template, { system: "promotion" });
+  const code = setup({ record: "meta" }, { definition: definitionOf({ record: "meta" }) });
+  await adminResendFailed(code.deps, "d1");
+  assert.equal(code.sentNew[0].template, undefined);
 });
 
 test("d3 再送できない: 秘密・required・定義なし・予約・失敗なし は 409、管理者でなければ 403", async () => {
@@ -293,7 +324,7 @@ test("d3 再送できない: 秘密・required・定義なし・予約・失敗�
 });
 
 test("判定の印: 画面のボタンと service は同じ判定", () => {
-  const base = { status: "completed", deleted_at: null, record: "vars", vars: {} } as const;
+  const base = { status: "completed", deleted_at: null, record: "vars", vars: {}, values: {} } as const;
   const policy = { required: false, secret: false, record: "vars" };
   const flags = operationFlags(base, policy, { failed: 2, unknown: 1 });
   assert.deepEqual(flags.canDelete, { allowed: true, reason: null });
@@ -301,7 +332,9 @@ test("判定の印: 画面のボタンと service は同じ判定", () => {
   assert.deepEqual(flags.canResend, { allowed: true, reason: null, mode: "requeue", failed: 2, unknown: 1 });
   assert.deepEqual(operationFlags({ ...base, status: "processing" }, policy, { failed: 0, unknown: 0 }).canContinue, { allowed: true, reason: null });
   assert.equal(operationFlags(base, policy, { failed: 0, unknown: 0 }).canResend.reason, "no_failed");
-  assert.equal(operationFlags({ ...base, record: "meta", vars: null }, { ...policy, record: "meta" }, { failed: 1, unknown: 0 }).canResend.reason, "no_input_copy");
+  assert.equal(operationFlags({ ...base, record: "meta", vars: null, values: null }, { ...policy, record: "meta" }, { failed: 1, unknown: 0 }).canResend.reason, "no_input_copy");
+  // vars だけ残って欄の中身の無い回も新しい回を描けない
+  assert.equal(operationFlags({ ...base, record: "meta", values: null }, { ...policy, record: "meta" }, { failed: 1, unknown: 0 }).canResend.reason, "no_input_copy");
   const deleted = operationFlags({ ...base, deleted_at: NOW }, policy, { failed: 1, unknown: 0 });
   assert.deepEqual([deleted.canDelete.reason, deleted.canResend.reason, deleted.canContinue.reason], ["deleted", "deleted", "deleted"]);
   assert.equal(operationFlags({ ...base, status: "cancelled" }, policy, { failed: 1, unknown: 0 }).canResend.reason, "cancelled");
