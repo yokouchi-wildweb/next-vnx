@@ -36,10 +36,14 @@ const read = (path: string) => readFileSync(join(repo, path), "utf8");
 let render: (node: ReactNode) => string;
 let AdminLayout: typeof import("./AdminLayout").AdminLayout;
 let parts: typeof import("@/app/_layout/frame");
+let AdminPage: typeof import("./AdminPage").default;
+let ItemNavigator: typeof import("@/components/AppFrames/Admin/Elements/ItemNavigator").ItemNavigator;
 before(async () => {
   ({ renderToStaticMarkup: render } = await import("react-dom/server"));
   ({ AdminLayout } = await import("./AdminLayout"));
   parts = await import("@/app/_layout/frame");
+  AdminPage = (await import("./AdminPage")).default;
+  ({ ItemNavigator } = await import("@/components/AppFrames/Admin/Elements/ItemNavigator"));
 });
 
 /** 管理の枠の部品のソース(テストを除く .tsx / .ts) */
@@ -133,4 +137,164 @@ test("上流は管理の枠の宣言を持たない(表は空)。AdminPage の f
   assert.equal(read("src/app/admin/_layout/AdminPage.tsx").includes("fill?:"), false);
   assert.ok(read("src/app/admin/(protected)/_layout/ResizableArea.tsx").includes('data-slot="admin-main" data-admin-main-wrapper'));
   assert.ok(read("src/app/admin/insane/_layout/InsaneResizableArea.tsx").includes('data-slot="admin-main" data-admin-main-wrapper=""'));
+});
+
+// ---- ヘッダーの行を描く AdminPage を使わない管理のページ(指令 14 d3。止める検査は指令 17) ----
+
+/** src/app/admin の下の page.tsx(_ で始まるフォルダ = _template などは除く) */
+const adminPages = (dir = "src/app/admin"): string[] =>
+  readdirSync(join(repo, dir), { withFileTypes: true }).flatMap((entry) => {
+    if (entry.isDirectory()) return entry.name.startsWith("_") ? [] : adminPages(join(dir, entry.name));
+    return entry.name === "page.tsx" ? [join(dir, entry.name)] : [];
+  });
+
+/** page.tsx の 1 行スイッチが指す Screen のファイル(`from "./_screen/X"` / `"./_components/X"`) */
+const screenOf = (pagePath: string) => {
+  const target = /from "\.\/((?:_screen|_components)\/[^"]+)"/.exec(read(pagePath))?.[1];
+  assert.ok(target, `${pagePath} が _screen / _components の Screen を指していない`);
+  const base = join(pagePath, "..", target);
+  for (const ext of [".tsx", ".ts", "/index.tsx"]) {
+    try {
+      return { path: base + ext, source: read(base + ext) };
+    } catch {
+      // 次の拡張子
+    }
+  }
+  assert.fail(`${pagePath} の Screen ${target} が無い`);
+};
+
+test("AdminPage を使わない管理のページは settings の入口(loader が転送して null を返す)だけ", () => {
+  const pages = adminPages();
+  assert.ok(pages.length > 40, `管理のページを読めていない(${pages.length})`);
+  const without = pages.filter((page) => !/\bAdminPage\b/.test(screenOf(page).source)).map((page) => relative("src/app/admin", page));
+  assert.deepEqual(without, ["(protected)/settings/page.tsx"]);
+});
+
+test("未ログインの login・setup は AdminPage main={false} で包み、行には題だけを渡す(中央・右の操作なし)= 操作はロゴの Link と明暗の切り替えだけ(指令 14 AMENDMENT 1 (2)、題は指令 15 (a))", () => {
+  for (const file of ["src/app/admin/login/_screen/AdminLoginScreen.tsx", "src/app/admin/setup/_screen/AdminSetupScreen.tsx"]) {
+    const source = read(file);
+    assert.match(source, /<AdminPage main=\{false\} title="[^"]+">/, `${file} が AdminPage main={false} title で包んでいない`);
+    assert.equal(/<AdminPage[^>]*\b(center|actions)=/.test(source), false, `${file} の行に中央・右の操作を渡している`);
+    assert.equal(source.includes("AdminHeaderPortal"), false, `${file} がヘッダーに差し込んでいる`);
+  }
+  // 行の中身 = ロゴの Link 1 つ + 空の受け口 3 つ + 明暗の切り替え(操作はそれだけ)
+  const header = read("src/app/admin/_layout/AdminHeader.tsx");
+  assert.equal(header.split("<Link ").length - 1, 1);
+  assert.match(header, /<AdminHeaderSlots title=\{title\} center=\{center\} right=\{actions\} trailing=\{<DarkModeSwitch \/>\} \/>/);
+});
+
+// ---- 題と中央の差し込み(指令 15) ----
+
+/** 上流の管理の画面のソース(src/app/admin の .tsx。_layout の部品とテストを除く。_template は含む) */
+const adminScreenSources = (dir = "src/app/admin"): string[] =>
+  readdirSync(join(repo, dir), { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return path === "src/app/admin/_layout" ? [] : adminScreenSources(path);
+    return entry.name.endsWith(".tsx") && !entry.name.endsWith(".test.tsx") ? [path] : [];
+  });
+
+test("上流の管理の画面(_template を含む)は題を AdminPage title で渡す: PageTitle と placement= の使用 0、題のある AdminPage の題は 1 つ", () => {
+  const files = adminScreenSources();
+  assert.ok(files.some((f) => f.includes("/_template/")), "_template を読めていない");
+  for (const file of files) {
+    const source = read(file);
+    assert.equal(source.includes("_layout/PageTitle"), false, `${file} が PageTitle を使っている`);
+    assert.equal(/\bplacement=/.test(source), false, `${file} に placement=`);
+  }
+  // 題を持たない AdminPage = 前から題の無い insane の 2 画面だけ(本文の見出しは SecTitle。見た目を変えないので題を足さない)。
+  // settings の入口は AdminPage 自体が無い
+  const untitled = adminPages()
+    .filter((p) => !p.endsWith("(protected)/settings/page.tsx"))
+    .map((p) => screenOf(p))
+    .filter(({ source }) => !/<AdminPage\b[^>]*\btitle=/.test(source))
+    .map(({ path }) => relative("src/app/admin", path))
+    .sort();
+  assert.deepEqual(untitled, ["insane/_screen/InsaneDashboardScreen.tsx", "insane/truncate/_screen/InsaneTruncateScreen.tsx"]);
+  for (const file of ["Admin__Domain__ListScreen.tsx", "new/_screen/Admin__Domain__CreateScreen.tsx", "[id]/edit/_screen/Admin__Domain__EditScreen.tsx", "sort/_screen/Admin__Domain__SortScreen.tsx"]) {
+    const path = file.includes("/") ? `src/app/admin/_template/__domains__/${file}` : `src/app/admin/_template/__domains__/_screen/${file}`;
+    assert.match(read(path), /<AdminPage title="__DomainLabel__[^"]+"/, `${path} の雛形が AdminPage title の形でない`);
+  }
+});
+
+test("中央の差し込み(銀行振込の status タブ・クーポンのタブ)は AdminPage center。上流で AdminHeaderPortal を使うのは指令 17 までの互換 3 つ(PageTitle・CouponSectionTabs の placement header・useItemNavigator)だけ", () => {
+  assert.match(read("src/app/admin/(protected)/bank-transfer-reviews/[status]/_screen/AdminBankTransferReviewsScreen.tsx"), /<AdminPage title="銀行振込レビュー" center=\{<BankTransferStatusTabs \/>\}>/);
+  for (const section of ["official", "affiliate", "invite"]) {
+    const screen = sourcesOf(`src/app/admin/(protected)/coupons/${section}/_screen`).map(read).join("\n");
+    assert.match(screen, /center=\{<CouponSectionTabs variant="header" \/>\}/, `coupons/${section}`);
+  }
+  const users = [...sourcesOf("src"), ...sourcesOf("src/app")]
+    .filter((file, i, all) => all.indexOf(file) === i && !/\.test\.tsx?$/.test(file) && !file.endsWith("Elements/AdminHeaderPortal.tsx"))
+    .filter((file) => /<AdminHeaderPortal\b/.test(read(file)))
+    .map((file) => relative("src", file))
+    .sort();
+  assert.deepEqual(users, [
+    "app/admin/(protected)/coupons/_screen/CouponSectionTabs.tsx",
+    "app/admin/_layout/PageTitle.tsx",
+    "components/AppFrames/Admin/Elements/ItemNavigator/useItemNavigator.tsx",
+  ]);
+  // 互換の 2 つは @deprecated(上流の使用 0 は上のテストと CouponSectionTabs placement の 0)
+  assert.match(read("src/app/admin/_layout/PageTitle.tsx"), /@deprecated/);
+  assert.match(read("src/app/admin/(protected)/coupons/_screen/CouponSectionTabs.tsx"), /@deprecated/);
+});
+
+// ---- 前後の項目へ移る(指令 16) ----
+
+const NAV_DIR = "src/components/AppFrames/Admin/Elements/ItemNavigator";
+
+test("ItemNavigator は移るだけ: portal・react-hook-form・保存・トーストを持たない(フォルダの中で持つのは互換の useItemNavigator だけ)", () => {
+  const navigator = read(`${NAV_DIR}/ItemNavigator.tsx`);
+  for (const word of ["AdminHeaderPortal", "react-hook-form", "useToast", "onBeforeNavigate", "usePortal"]) {
+    assert.equal(navigator.includes(word), false, `ItemNavigator.tsx に ${word}`);
+  }
+  assert.match(navigator, /router\.push\(getPath\(nextId\)\)/);
+  for (const file of sourcesOf(NAV_DIR)) {
+    if (file.endsWith("useItemNavigator.tsx")) continue;
+    assert.equal(read(file).includes("react-hook-form"), false, `${file} が react-hook-form を読む`);
+  }
+  assert.match(read(`${NAV_DIR}/useItemNavigator.tsx`), /@deprecated/);
+});
+
+test("AdminPage actions に置いた ItemNavigator は右の受け口の中に描かれ、候補は items の順・表示名は getLabel", () => {
+  const items = [
+    { id: "a", name: "A" },
+    { id: "b", name: "B" },
+  ];
+  const html = render(
+    <AdminPage
+      actions={
+        <ItemNavigator items={items} currentId="a" getPath={(id) => `/admin/x/${id}/edit`} getLabel={(item) => `L-${item.name}`} />
+      }
+    >
+      CHILD
+    </AdminPage>,
+  );
+  const right = /<div id="admin-header-right-slot"[^>]*>([\s\S]*?)<\/div><\/div>/.exec(html)?.[1] ?? "";
+  assert.ok(right.includes("切り替え"), html);
+  assert.ok(html.indexOf("L-A") < html.indexOf("L-B") || !html.includes("L-B"), "候補の順");
+});
+
+test("上流の編集画面(core 3・サンプル 3・管理の _template)は AdminPage actions に AdminEditItemNavigator を置き、features の Edit*Form から useItemNavigator が消えた", () => {
+  const screens = [
+    "src/app/admin/_template/__domains__/[id]/edit/_screen/Admin__Domain__EditScreen.tsx",
+    "src/app/admin/(protected)/user-tags/[id]/edit/_screen/AdminUserTagEditScreen.tsx",
+    "src/app/admin/(protected)/chat-rooms/[id]/edit/_screen/AdminChatRoomEditScreen.tsx",
+    "src/app/admin/(protected)/notification-templates/[id]/edit/_screen/AdminNotificationTemplateEditScreen.tsx",
+    "src/app/admin/(protected)/samples/[id]/edit/_screen/AdminSampleEditScreen.tsx",
+    "src/app/admin/(protected)/sample-categories/[id]/edit/_screen/AdminSampleCategoryEditScreen.tsx",
+    "src/app/admin/(protected)/sample-tags/[id]/edit/_screen/AdminSampleTagEditScreen.tsx",
+  ];
+  for (const file of screens) {
+    assert.match(read(file), /<AdminPage title="[^"]+" actions=\{<AdminEditItemNavigator domain=\{\w+Display\} current=\{\w+\} \/>\}>/, file);
+  }
+  // 部品 = データの hook(src/lib/crud)+ 移るだけの表示(棚)の組み合わせ
+  const part = read("src/app/admin/_layout/AdminEditItemNavigator.tsx");
+  assert.match(part, /useDomainItemNavigation\(options\)/);
+  assert.match(part, /<ItemNavigator \{\.\.\.navigation\}/);
+  const hook = read("src/lib/crud/hooks/useDomainItemNavigation.ts");
+  assert.match(hook, /createApiClient<T>\(`\/api\/\$\{domain\.singular\}`\)/);
+  assert.match(hook, /getAdminPaths\(domain\.plural\)\.edit/);
+  assert.match(hook, /limit = 10/);
+  // 上流で useItemNavigator( を呼ぶのは互換の定義だけ
+  const callers = sourcesOf("src").filter((file) => !/\.test\.tsx?$/.test(file) && /\buseItemNavigator\(/.test(read(file)));
+  assert.deepEqual(callers.map((f) => relative("src", f)), ["components/AppFrames/Admin/Elements/ItemNavigator/useItemNavigator.tsx"]);
 });
