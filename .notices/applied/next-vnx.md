@@ -434,3 +434,4 @@
 - id:20261110-162319-config-extra-deep-merge | date:2026-11-21T08:15:13Z | commit:65d6bf435 | upstream:2224256baf856c4a6cc6fd4b49857c68e16e3e46 | notes:-; waived: workflow/notices (D22)
 - id:20261110-164235-wallet-extra-currency-types | date:2026-11-21T08:15:13Z | commit:dc702ceb3 | upstream:151d4348b05f991a289f2f943bdab658be1d79f1 | notes:-; waived: workflow/notices (D22)
 - id:20261110-164556-demo-code-move | date:2026-11-21T08:18:45Z | commit:1610150ff | upstream:f855d468c064a194d68eb20f0e0eee5b6e2e9e86 | notes:intake merge clean; no onDemoUserCreated* left under auth; generate extensions / routes / district-map no diff; waived: workflow/notices (D22)
+- id:20261110-165959-account-lifecycle-domain | date:2026-11-21T08:21:58Z | commit:3bc20e1c7 | upstream:2fd70424fe77b5cf9e16ecd58084ff476a1bf59f | notes:intake merge clean; generate routes / district-map no diff
