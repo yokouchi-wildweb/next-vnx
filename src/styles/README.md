@@ -19,7 +19,7 @@
 | 層 | 効く範囲 | 書く場所 | 原則 |
 |---|---|---|---|
 | 1. トークン | アプリ全体(全部品・全画面) | 直下の `palette.css` / `typography.css`(`:root` / `.dark` / `[data-area]`) | 原則 1 の中心 |
-| 2. 部品の型ごとの設定 | その部品の型を使う全部の場所 | `src/config/ui/*.config.ts`(`variants.config.ts` のバリアントの上書き・`fonts.config.ts`) | 原則 1 |
+| 2. 部品の型ごとの設定 | その部品の型を使う全部の場所 | `src/config/lib/<名前>.config.ts`(`variantOverrides.config.ts` のバリアントの上書き・`fonts.config.ts`) | 原則 1 |
 | 3. 枠 | その枠の全ページ(ユーザー / 管理 / LP) | 枠の差し替え(`src/app/<route>/_layout/` の README)・枠の config | 原則 1 |
 | 4. ページ | その 1 ページ | `page.tsx` の 1 行スイッチ → `_components/<X>Screen.tsx`(src/lib/screens/README.md) | 原則 2 |
 | 5. 部品の名前・余白の段 | その部品 1 つ | 部品と variant / size / `appearance` / 余白の prop を名前で選ぶ | 原則 2(効率) |
@@ -43,9 +43,9 @@
 | 角丸 | `palette.css` | `:root { --radius: 1rem; }` | `rounded-sm/md/lg/xl` の全部 |
 | カード等の影(appearance ごと) | `palette.css` | `:root { --appearance-shadow-raised: 0 8px 24px rgb(0 0 0 / 0.2); }` | その appearance を使う全 Layout 部品 |
 | Tailwind の影の段・イージング | `typography.css` か `overrides.css` の `@theme` | `@theme { --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.1); }` | `shadow-sm` 等の全部 |
-| 書体(Web フォント) | `src/config/ui/fonts.config.ts` | `defineFontsConfig({ sans })` | 全画面 |
+| 書体(Web フォント) | `src/config/lib/fonts.ui.config.ts` | `export default { sans } satisfies FontsOverride` | 全画面 |
 | 書体(system の並び)・流体文字サイズ | `typography.css` | `:root { --font-geist-sans: ...; }` | 全画面 |
-| ボタン・バッジの形(角丸・枠線・寸法) | `src/config/ui/variants.config.ts` | `button: { base: "rounded-full" }` | その部品の全部 |
+| ボタン・バッジの形(角丸・枠線・寸法) | `src/config/lib/variantOverrides.config.ts` | `button: { base: "rounded-full" }` | その部品の全部 |
 | ライト / ダークの既定・切替 | `src/config/lib/siteTheme.config.ts` | `fallback: { mode: "dark" }` | エリアごと |
 | 枠の中身(メニュー・リンク・幅・背景) | 枠の設定の上書き `src/config/layout/<枠>.config.ts`・`<枠>.ui.config.ts` | (各上書きファイルの冒頭) | その枠 |
 | 枠そのもの | 枠の差し替え | (user)/_layout・admin/_layout・(marketing)/_layout の README | その枠の全ページ |
@@ -85,7 +85,7 @@
 - `palette.css`: 変えたい色だけ書く(出荷時はこの README を指す 1 行のコメントだけ)
 - `typography.css`: 変えたい書体・サイズだけ書く(同上)
 - `overrides.css`: 要素の既定・@keyframes・data-slot の規則(同上)
-- `gradient.css`: このリポのグラデーション。`pnpm generate styles` が `src/config/app/gradients.config.ts` から生成(手で書かない。出荷時は空)
+- `gradient.css`: このリポのグラデーション。`pnpm generate styles` が `src/config/lib/gradient.config.ts` から生成(手で書かない。出荷時は空)
 - `z-layer.css`: このリポが足した重なりの層。`pnpm generate styles` が `src/config/lib/zLayer.config.ts` の layers から生成(手で書かない。出荷時は空。global.css が読む)
 - `README.md` は upstream の物(所有はファイル単位)
 
@@ -103,7 +103,7 @@
 - `styleTokens.test.mjs`: `pnpm test src/styles/core/`
 
 - upstream は直下の `global.css` / `palette.css` / `typography.css` / `overrides.css` / `gradient.css` を初回作成後に編集しない。例外は入口の `@import` の行を足すときだけ: 上流の `global.css` を直し、notice で fork に同じ 1 行を足させる(直下の生成物 `gradient.css`・`z-layer.css` の読み込み)。fork が直下に足した CSS も fork の物
-- グラデーションは既定と実効の対: `pnpm generate styles` が上流の既定を `core/gradient.css` に、そのリポの分(`src/config/app/gradients.config.ts`)を直下の `gradient.css` に書く。fork が自分の分を足して再生成するのは正しい使い方(手で編集しない)。`core/` の下に fork の差分は出ない。同じ key を書けば直下の分が後から読まれて上書きする
+- グラデーションは既定と実効の対: `pnpm generate styles` が上流の既定を `core/gradient.css` に、そのリポの分(`src/config/lib/gradient.config.ts`)を直下の `gradient.css` に書く。fork が自分の分を足して再生成するのは正しい使い方(手で編集しない)。`core/` の下に fork の差分は出ない。同じ key を書けば直下の分が後から読まれて上書きする
 - 名前の印: `core/` = upstream の物(`src/features/core/` と同じ印)。既定と上書きは置き場で分ける: `core/<名前>.css` = 上流の既定、直下の同じ名前 `<名前>.css` = そのリポの上書き(`core/palette.css` と直下の `palette.css` など)
 
 upstream 側のファイルの役割(upstream でスタイルを足すときの置き場所):
