@@ -551,3 +551,4 @@
 - id:20261120-072705-ebb-renamed-meditate | date:2026-11-21T11:41:38Z | commit:f16778957 | upstream:09054ba145c631c09b9bf434d59d7f9c03d646b2 | notes:verify: .claude/skills/meditate/SKILL.md exists, .claude/skills/ebb gone; no follow-up commit beyond the merge (cdcc512bb); waived: workflow/notices (D22)
 - id:20261119-222756-context-after-v2 | date:2026-11-21T11:45:36Z | commit:262f6a37e | upstream:c7a200ee5abdcdf14e90c4ef00d90aeafbc2fc92 | notes:-; waived: workflow/notices (D22)
 - id:20261119-232024-context-condense | date:2026-11-21T11:49:49Z | commit:026973abc | upstream:b0bcbb989d4be2f73c1eb7098da8894298efda8d | notes:-
+- id:20261120-084634-hotfix-replace | date:2026-11-21T11:49:51Z | commit:0a4cdb334 | upstream:a25f6d6bbe3cbcad160a214d698189a3371192e9 | notes:-
