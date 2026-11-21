@@ -278,3 +278,4 @@
 - id:20261103-175406-main-metrics-day-boundary-timezone | date:2026-11-21T05:09:12Z | commit:ff43a3bfc | upstream:16d7e42de6ca7177147683ce312e52fff6a14803 | notes:required_actions none
 - id:20261103-175406-wiring-readme-receptacle-exception | date:2026-11-21T05:09:13Z | commit:6156ccdc5 | upstream:255a92167b59000f3ad10fe0a06849c280ba0600 | notes:-
 - id:20261105-105244-closed-orders-resolves-bundle5 | date:2026-11-21T05:09:13Z | commit:222970567 | upstream:6bd04f79a96df1476b93ddfa5c7823a8e13b4f2a | notes:-
+- id:20261105-105641-styles-core-rename | date:2026-11-21T05:12:40Z | commit:151c3a795 | upstream:211f96b30d570a039064288a6c19244d7fe875e1 | notes:global.css already rewritten at intake (./core/index.css first, ./gradient.css after overrides.css, then animations.css / hud.css); src/styles/core equals upstream 211f96b3; gradient:gen rerun no diff; test:style-tokens 9/9; job check ok on 5efcabbba + 73e3c6f2e
