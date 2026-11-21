@@ -21,7 +21,7 @@ import type { MessagePreferenceRow } from "./types";
 const USER = "11111111-1111-4111-8111-111111111111";
 
 function channel(key: string, extra: Partial<MessageChannel> = {}): MessageChannel {
-  return { key, label: key.toUpperCase(), addressing: "user", fieldMeta: {}, fields: z.object({}), send: async () => [], ...extra };
+  return { key, label: key.toUpperCase(), addressing: "user", send: async () => [], ...extra };
 }
 
 const categories: Record<string, MessageCategory> = {
@@ -279,7 +279,7 @@ test("種類とグループの受け口の誤り(知らないグループ)は投
   await assert.rejects(service.getPreferences(USER), /group nope/);
 });
 
-test("マスの止まり方は送る側(checkStops)の判定と同じ(kind の行を含む)", async () => {
+test("マスの止まり方は送る側(checkStops)の判定と同じ(kind の行・グループの行を含む)", async () => {
   const rowSets: MessagePreferenceRow[][] = [
     [],
     [row("promotion", "email")],
@@ -289,17 +289,20 @@ test("マスの止まり方は送る側(checkStops)の判定と同じ(kind の�
     [row("activity", "email"), row("*", "push")],
     [row("*", "*", "promotion")],
     [row("*", "*", "activity"), row("promotion", "inApp")],
+    [row("group:promo", "inApp")],
+    [row("group:promo", "*"), row("activity", "push")],
   ];
-  const kindOf: Record<string, string> = { promotion: "promotion", activity: "activity" };
+  const kindOf: Record<string, string> = { promotion: "promotion", activity: "activity", campaign: "promotion" };
   for (const rows of rowSets) {
-    // 送る側の store.findOptOuts と同じ絞り込み(種類 = その種類か '*'、経路 = 送る経路か '*'、kind = null か連絡の種別)
+    // 送る側の store.findOptOuts と同じ絞り込み(種類 = その種類か '*' か入っているグループの行、経路 = 送る経路か '*'、kind = null か連絡の種別)
     const deps = {
+      categories,
       store: {
-        findOptOuts: async (userIds: readonly string[], category: string, kind: string | null, chs: readonly string[]) =>
+        findOptOuts: async (userIds: readonly string[], category: string, kind: string | null, chs: readonly string[], groupRow?: string | null) =>
           rows
             .filter(
               (r) =>
-                (r.category === category || r.category === "*") &&
+                (r.category === category || r.category === "*" || (Boolean(groupRow) && r.category === groupRow)) &&
                 [...chs, "*"].includes(r.channel) &&
                 (r.kind === null || r.kind === kind),
             )
@@ -307,12 +310,13 @@ test("マスの止まり方は送る側(checkStops)の判定と同じ(kind の�
         findSuppressions: async () => [],
       },
     } as unknown as MessageSendDeps;
-    for (const category of ["promotion", "activity"]) {
+    for (const category of ["promotion", "activity", "campaign"]) {
       for (const ch of ["email", "inApp", "push"]) {
         const [verdict] = await checkStops(deps, { kind: kindOf[category] as "promotion", required: false, category }, [
           { recipientKey: `user:${USER}`, userId: USER, channel: ch, addresses: ["x"] },
         ]);
-        assert.equal(preferenceVia(rows, category, ch, kindOf[category]) !== null, verdict.stopped, JSON.stringify({ rows, category, ch }));
+        const group = categories[category]?.group ?? null;
+        assert.equal(preferenceVia(rows, category, ch, kindOf[category], group) !== null, verdict.stopped, JSON.stringify({ rows, category, ch }));
       }
     }
   }

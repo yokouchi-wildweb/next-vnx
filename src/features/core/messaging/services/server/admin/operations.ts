@@ -24,7 +24,7 @@ import type { MessageDispatch } from "../../../entities/model";
 import { MESSAGE_EXPAND_DONE } from "../../../entities/schema";
 import type { AnyResolvedMessageDefinition } from "../sendMessage/definition";
 import { recordPolicyOf } from "../sendMessage/record";
-import type { MessageDispatchAuthored, MessageRecipient, SendMessageResult, SendMessageToManyInput } from "../sendMessage/types";
+import type { MessageDispatchTemplateSource, MessageRecipient, SendMessageResult, SendMessageToManyInput } from "../sendMessage/types";
 import { assertAdminActor, type AdminCheckDeps } from "./assertAdmin";
 import type { MessageOperationsStore } from "./operationsTypes";
 import {
@@ -59,7 +59,7 @@ const no = (reason: DispatchOperationReason): DispatchOperationFlag => ({ allowe
 
 /** 3 つの操作ができるか(画面のボタンと service の両方が使う同じ判定) */
 export function operationFlags(
-  dispatch: Pick<MessageDispatch, "status" | "deleted_at" | "record" | "vars">,
+  dispatch: Pick<MessageDispatch, "status" | "deleted_at" | "record" | "vars" | "values">,
   policy: DispatchPolicy,
   counts: { failed: number; unknown: number },
   options: { includeUnknown?: boolean } = {},
@@ -80,8 +80,10 @@ export function operationFlags(
   else if (policy.secret) resendFlag = no("secret");
   else if (targets === 0) resendFlag = no("no_failed");
   else if (policy.record === "meta") {
-    resendFlag = dispatch.vars ? ok : no("no_input_copy");
-    mode = dispatch.vars ? "new_dispatch" : null;
+    // 新しい回は回の vars と欄の中身から描く(閉じた回は両方消えている)
+    const copied = Boolean(dispatch.vars && dispatch.values);
+    resendFlag = copied ? ok : no("no_input_copy");
+    mode = copied ? "new_dispatch" : null;
   } else {
     resendFlag = ok;
     mode = "requeue";
@@ -107,7 +109,7 @@ export type AdminOperationsDeps<Tx> = AdminCheckDeps & {
   sendResolved: (
     resolved: AnyResolvedMessageDefinition,
     input: SendMessageToManyInput,
-    authored?: MessageDispatchAuthored,
+    source?: MessageDispatchTemplateSource,
   ) => Promise<SendMessageResult>;
   /** 戻した行を 1 束だけ送る(失敗しても再送は成り立つ。残りは cron) */
   continueSending: (dispatchId: string) => Promise<unknown>;
@@ -324,23 +326,23 @@ export async function adminResendFailed<Tx>(
       resolved!,
       {
         recipients,
-        vars: dispatch.vars as Record<string, unknown>,
+        // 回の vars ∪ 専用の埋め込み情報の値(テンプレートの回。新しい回でも embedded_values に分けて残す)
+        vars: { ...(dispatch.vars ?? {}), ...(dispatch.embedded_values ?? {}) } as Record<string, unknown>,
         channels,
         source: dispatch.source,
         reason: dispatch.reason ?? undefined,
         metadata: { resendOf: dispatchId, ...(includeUnknown ? { possibleDuplicate: true } : {}) },
         isTest: dispatch.is_test ?? false,
       } as SendMessageToManyInput,
-      // 書いた文面の回の再送は同じ文面と版を残す(定義も回の文面から組んである)
-      dispatch.authored_content
-        ? {
-            content: dispatch.authored_content,
-            template:
-              dispatch.template_id && dispatch.template_version
-                ? { id: dispatch.template_id, version: dispatch.template_version, edited: dispatch.template_edited }
-                : null,
-          }
-        : undefined,
+      // 定義は回の欄の中身から組んである(D128)。テンプレートの回の再送は同じ出どころ(白紙の鍵か、同じ版と直した印)を残す。
+      // テンプレートを消した回(template_id null・版の番号あり、D137)は消したテンプレートの出どころのまま(コードの連絡の鍵を持たない)
+      dispatch.system_template
+        ? { system: dispatch.system_template }
+        : dispatch.template_id && dispatch.template_version
+          ? { template: { id: dispatch.template_id, version: dispatch.template_version, edited: dispatch.template_edited } }
+          : dispatch.template_version && dispatch.message_key === null
+            ? { deletedTemplate: { version: dispatch.template_version, edited: dispatch.template_edited } }
+            : undefined,
     );
     const failed = rows.filter((row) => row.status === "failed").length;
     const unknown = rows.length - failed;

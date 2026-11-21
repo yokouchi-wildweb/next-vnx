@@ -1,46 +1,38 @@
 // src/features/core/messaging/components/common/InboxItemDetail/index.tsx
-// 部品(props だけ): お知らせ 1 件の中身(画像・公開の日時・本文・リンク)。一覧の詳細と未読のモーダルが使う。
-// 題は描かない(包む Modal の title が持つ)。画像は保存値のまま渡す(AppImage が storage:// の ref を表示用にする)
+// 部品(props だけ): お知らせ 1 件の中身(公開の日時 + InboxLayoutView = ひな形のお知らせの描き方 > 汎用)。詳細のモーダル InboxDetailModal が使う。
+// 中身は詳しい表示(useInboxItemDetail の layout・values・fields)。取っている間は日時と読み込み中だけ(描けない文は出さない)。
+// 題は描かない(包む Modal の title が持つ)
 
-import { LinkButton } from "@/components/Form/Button/LinkButton";
 import { Flex } from "@/components/Layout/Flex";
 import { Stack } from "@/components/Layout/Stack";
-import { AppImage } from "@/components/Media/AppImage";
+import { Spinner } from "@/components/Overlays/Loading/Spinner";
 import { Para } from "@/components/TextBlocks/Para";
 
-import type { InboxItemDto } from "@/features/core/messaging/services/client/inboxClient";
+import type { InboxItemDetailDto } from "@/features/core/messaging/services/client/inboxClient";
 
+import { InboxLayoutView, inboxSummaryOf } from "../InboxLayoutView";
 import { formatInboxDate } from "../InboxItemRow";
 
 export type InboxItemDetailProps = {
-  item: Pick<InboxItemDto, "title" | "body" | "image" | "link" | "publishedAt">;
-  /** リンクのボタンの文言(既定「詳しく見る」) */
-  linkLabel?: string;
+  /** 一覧の行か詳しい表示(layout・values・fields は詳しい表示だけが持つ) */
+  item: Pick<InboxItemDetailDto, "title" | "body" | "image" | "link" | "publishedAt"> &
+    Partial<Pick<InboxItemDetailDto, "layout" | "values" | "fields">>;
+  /** 詳しい表示を取っている間 */
+  loading?: boolean;
 };
 
-export function InboxItemDetail({ item, linkLabel = "詳しく見る" }: InboxItemDetailProps) {
+export function InboxItemDetail({ item, loading = false }: InboxItemDetailProps) {
   return (
     <Stack space={3}>
-      {item.image ? (
-        <AppImage
-          src={item.image}
-          alt={item.title ?? "お知らせの画像"}
-          sizes="card"
-          objectFit="contain"
-          className="aspect-video w-full rounded-md bg-muted"
-        />
-      ) : null}
-      <Para size="xs" tone="muted">
-        {formatInboxDate(item.publishedAt)}
-      </Para>
-      <Para className="whitespace-pre-wrap break-words">{item.body}</Para>
-      {item.link ? (
-        <Flex justify="center">
-          <LinkButton href={item.link} variant="outline">
-            {linkLabel}
-          </LinkButton>
-        </Flex>
-      ) : null}
+      <Flex align="center" gap="xs">
+        <Para size="xs" tone="muted" className="my-0">
+          {formatInboxDate(item.publishedAt)}
+        </Para>
+        {loading ? <Spinner className="size-3" /> : null}
+      </Flex>
+      {loading && !item.layout ? null : (
+        <InboxLayoutView layout={item.layout} values={item.values} fields={item.fields} summary={inboxSummaryOf(item)} />
+      )}
     </Stack>
   );
 }

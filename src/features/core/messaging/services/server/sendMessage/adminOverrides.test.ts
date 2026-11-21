@@ -1,137 +1,72 @@
-// 送る口の管理画面の文言(resolveDefinition の adminOverrides)の検査
-// - 門が開: 管理画面の値 > fork の override > 上流の既定(欄ごと)。定義ごとに 1 回だけ読む
-// - 門が閉: 読まない、コードの値のまま
-// - adminEditableOnly の無い連絡は種類の経路の欄を全部読む(D83)。文言を直せない種別(functional)の連絡は読まない
-// - 通らない欄(直せなくなった・型・並びの数・使えない {{鍵}}・秘密の鍵)はその欄だけコードの値
+// 送る口が管理画面の文言の上書き(D21・D132)を重ねる検査(メモリの store・テストの経路とひな形 card)
+// - resolveDefinition が門の開いた時だけ欄ごとに重ねる。行は保存した版から今の版の欄へ移す
+// - 当てられない行(古い形・検査を通らない)はコードの値で送る。重ねた値が回の見出し・values に入る(cron の組み直しは送った時の文言)
+// - プレビューも同じ定義(上書きを重ねた物)で描く
 // 実行: pnpm test src/features/core/messaging/services/server/sendMessage/adminOverrides.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { z } from "zod";
 
-import { defineMessage, secretVar, type MessageEnricher, type MessageRegistry } from "@/lib/messaging";
+import { type AdminFieldValue, type MessageRegistry } from "@/lib/messaging";
 
-import { resolveDefinition } from "./definition";
-import { TEST_CATEGORIES } from "./testHelpers";
+import { createMessageSender } from "./sender";
+import { createDeps, createMemoryStore, createTestChannel, defineTestMessage } from "./testHelpers";
 
-const categories = TEST_CATEGORIES;
-
-const definition = defineMessage({
+const notice = defineTestMessage({
   key: "shop.notice",
   label: "テストの連絡",
-  category: "shop",
-  vars: z.object({ name: z.string(), token: secretVar(z.string()) }),
-  adminEditableOnly: ["email.subject", "email.heading", "email.paragraphs", "inApp.body"],
-  content: {
-    email: { subject: "上流の件名", heading: "上流の見出し", paragraphs: ["一", "二"], cta: { label: "開く", url: "{{token}}" } },
-    inApp: { title: "題", body: "上流の本文" },
-  },
+  category: "news",
+  vars: z.object({ item: z.string() }),
+  layout: "card",
+  values: { title: "コードの題 {{item}}", body: "コードの本文" },
 });
+const registry: MessageRegistry = { "shop.notice": { key: "shop.notice", definition: async () => ({ message: notice }) } };
 
-const registry: MessageRegistry = {
-  "shop.notice": {
-    key: "shop.notice",
-    definition: async () => ({ message: definition }),
-    override: async () => ({ messageOverride: { content: { email: { subject: "fork の件名", heading: "fork の見出し" } } } }),
-  },
-} as unknown as MessageRegistry;
-
-const enrichers: Record<string, MessageEnricher> = {
-  displayName: {
-    key: "displayName",
-    messages: ["shop.notice"],
-    provides: z.object({ displayName: z.string() }),
-    resolve: () => ({ displayName: "x" }),
-  },
-};
-
-function source(open: boolean, values: { fieldPath: string; value: unknown }[]) {
+function setup(rows: AdminFieldValue[], enabled = true) {
+  const store = createMemoryStore();
+  store.users.push({ id: "u1", name: "利用者", email: "u1@example.test", role: "user" });
+  store.endpoints.push({ userId: "u1", channel: "test", address: "addr-u1" });
+  const channel = createTestChannel();
   const loads: string[] = [];
-  return {
-    loads,
+  const deps = createDeps({
+    store,
+    channels: { test: channel },
+    registry,
     adminOverrides: {
-      enabled: () => open,
-      load: async (key: string) => {
+      enabled: () => enabled,
+      load: async (key) => {
         loads.push(key);
-        return values;
+        return rows;
       },
     },
-  };
+  });
+  return { store, channel, loads, sender: createMessageSender(deps) };
 }
 
-const emailOf = (resolved: { content: unknown }) => (resolved.content as Record<string, Record<string, unknown>>).email;
-const inAppOf = (resolved: { content: unknown }) => (resolved.content as Record<string, Record<string, unknown>>).inApp;
-
-test("門が開: 管理画面 > fork の override > 上流、1 回だけ読む", async () => {
-  const { loads, adminOverrides } = source(true, [
-    { fieldPath: "email.subject", value: "管理の件名 {{displayName}}" },
-    { fieldPath: "inApp.body", value: "管理の本文 {{name}}" },
+test("上書きを欄ごとに重ねて送り、回の見出しにも入る。当てられない行はコードの値", async () => {
+  const { sender, channel, store, loads } = setup([
+    { fieldPath: "title", value: "直した題 {{item}}", layoutVersion: 1 },
+    { fieldPath: "body", value: "{{nope}}", layoutVersion: 1 },
+    { fieldPath: "test.title", value: "古い形", layoutVersion: null },
   ]);
-  const resolved = await resolveDefinition(definition, { registry: registry, channels: {}, enrichers: enrichers, categories, adminOverrides: adminOverrides });
-  assert.equal(emailOf(resolved).subject, "管理の件名 {{displayName}}");
-  assert.equal(emailOf(resolved).heading, "fork の見出し");
-  assert.deepEqual(emailOf(resolved).paragraphs, ["一", "二"]);
-  assert.equal(inAppOf(resolved).body, "管理の本文 {{name}}");
+  await sender.sendMessage(notice, { recipient: { userId: "u1" }, vars: { item: "靴" } });
   assert.deepEqual(loads, ["shop.notice"]);
+  assert.equal(channel.calls[0][0].content.title, "直した題 靴");
+  assert.equal(channel.calls[0][0].content.body, "コードの本文", "検査を通らない行は当てない");
+  // 回の見出しも上書きを重ねた中身から(回の values は記録の段に従って残す。cron の組み直しは回の物だけを描く)
+  assert.deepEqual(store.dispatches[0].headings, { test: "直した題 靴" });
 });
 
-test("門が閉・読み口なし: DB の値を使わない(読まない)", async () => {
-  const closed = source(false, [{ fieldPath: "email.subject", value: "管理の件名" }]);
-  const resolved = await resolveDefinition(definition, { registry: registry, channels: {}, enrichers: enrichers, categories, adminOverrides: closed.adminOverrides });
-  assert.equal(emailOf(resolved).subject, "fork の件名");
-  assert.deepEqual(closed.loads, []);
-  assert.equal(emailOf(await resolveDefinition(definition, { registry: registry, channels: {}, enrichers: enrichers, categories })).subject, "fork の件名");
+test("門が閉なら読まず重ねない", async () => {
+  const { sender, channel, loads } = setup([{ fieldPath: "title", value: "直した題", layoutVersion: 1 }], false);
+  await sender.sendMessage(notice, { recipient: { userId: "u1" }, vars: { item: "靴" } });
+  assert.deepEqual(loads, []);
+  assert.equal(channel.calls[0][0].content.title, "コードの題 靴");
 });
 
-test("adminEditableOnly の無い連絡は全部の欄を読み(D83)、文言を直せない種別は読まない", async () => {
-  const plain = defineMessage({
-    key: "shop.plain",
-    label: "テストの連絡",
-    category: "shopEmail",
-    vars: z.object({}),
-    content: { email: { subject: "件名" } },
-  });
-  const open = source(true, [{ fieldPath: "email.subject", value: "x" }]);
-  const resolved = await resolveDefinition(plain, { registry: {} as MessageRegistry, channels: {}, enrichers: {}, categories, adminOverrides: open.adminOverrides });
-  assert.equal(emailOf(resolved).subject, "x");
-  assert.deepEqual(open.loads, ["shop.plain"]);
-
-  // functional(種別の性質 adminTextOverride が false)の連絡は直せる欄が無い = 読まない
-  const functional = defineMessage({
-    key: "shop.verify",
-    label: "テストの確認",
-    category: "accountEmail",
-    vars: z.object({}),
-    content: { email: { subject: "確認の件名" } },
-  });
-  const fixed = source(true, [{ fieldPath: "email.subject", value: "x" }]);
-  const unchanged = await resolveDefinition(functional, { registry: {} as MessageRegistry, channels: {}, enrichers: {}, categories, adminOverrides: fixed.adminOverrides });
-  assert.equal(emailOf(unchanged).subject, "確認の件名");
-  assert.deepEqual(fixed.loads, []);
-});
-
-test("通らない欄はその欄だけコードの値(空で送らない)", async () => {
-  const warn = console.warn;
-  const warnings: string[] = [];
-  console.warn = (message: string) => warnings.push(message);
-  try {
-    const { adminOverrides } = source(true, [
-      { fieldPath: "email.subject", value: "{{token}} 秘密" },
-      { fieldPath: "email.heading", value: 3 },
-      { fieldPath: "email.paragraphs", value: ["一つだけ"] },
-      { fieldPath: "inApp.title", value: "直せない欄" },
-      { fieldPath: "inApp.body", value: "{{unknownKey}}" },
-      { fieldPath: "email.cta", value: { label: "x", url: "https://evil.test" } },
-    ]);
-    const resolved = await resolveDefinition(definition, { registry: registry, channels: {}, enrichers: enrichers, categories, adminOverrides: adminOverrides });
-    assert.equal(emailOf(resolved).subject, "fork の件名");
-    assert.equal(emailOf(resolved).heading, "fork の見出し");
-    assert.deepEqual(emailOf(resolved).paragraphs, ["一", "二"]);
-    assert.deepEqual(emailOf(resolved).cta, { label: "開く", url: "{{token}}" });
-    assert.equal(inAppOf(resolved).title, "題");
-    assert.equal(inAppOf(resolved).body, "上流の本文");
-    assert.equal(warnings.length, 6);
-  } finally {
-    console.warn = warn;
-  }
+test("プレビューも上書きを重ねた定義で描く", async () => {
+  const { sender } = setup([{ fieldPath: "title", value: "直した題 {{item}}", layoutVersion: 1 }]);
+  const preview = await sender.previewMessage({ definition: notice }, { vars: { item: "靴" }, userId: "u1" });
+  assert.equal((preview.channels[0].fields as { title?: unknown }).title, "直した題 靴");
 });

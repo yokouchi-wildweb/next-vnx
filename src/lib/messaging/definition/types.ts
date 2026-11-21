@@ -2,12 +2,6 @@
 
 import type { z } from "zod";
 
-import type {
-  ChannelFieldSchemas,
-  MessageContent,
-  MessageFieldPath,
-  UpstreamChannelFields,
-} from "./channels";
 
 import type { MessageKind } from "./kinds";
 
@@ -35,14 +29,34 @@ export type MessageThrottle<VarKey extends string = string> = {
   seconds: number;
 };
 
-type VarKeys<Vars extends z.AnyZodObject> = keyof z.infer<Vars> & string;
+/**
+ * vars の鍵。条件型で引く(keyof を直に書くと型引数 Vars が反変と測られ、具体的な定義を MessageDefinition<AnyZodObject> へ渡せなくなる)
+ */
+type VarKeys<Vars extends z.AnyZodObject> = Vars extends z.ZodObject<infer Shape> ? keyof Shape & string : string;
+
+/**
+ * vars の値 1 つの名前(D133): 日本語の別名(埋め込み情報の別名と同じ形。{{別名}} でも {{鍵}} と同じ値で埋まる)+ 管理画面の短い説明
+ */
+export type MessageVarName = {
+  alias: string;
+  description: string;
+};
+
+/** vars の全部の鍵の名前(鍵が欠けると型の誤り) */
+export type MessageVarNames<Vars extends z.AnyZodObject> = { readonly [K in VarKeys<Vars>]: MessageVarName };
+
+/**
+ * ひな形の欄の中身(欄の鍵 → 値、D122)。文字列の中に {{鍵}} を書ける(送る時に vars・共通の文脈・enrichers の値を差し込む)
+ */
+export type MessageLayoutValuesSource = Readonly<Record<string, unknown>>;
 
 /**
  * 連絡の定義(messages/<名前>.ts に 1 本)。データだけで、送る処理は持たない。
+ * 中身 = ひな形(layouts の受け口の鍵)+ ひな形の欄の中身。経路ごとの中身は持たず、送る口が経路ごとに 3 段(ひな形の描き方 >
+ * 経路の汎用 > 要約、D124)で描く
  */
 export type MessageDefinition<
   Vars extends z.AnyZodObject = z.AnyZodObject,
-  C extends ChannelFieldSchemas = UpstreamChannelFields,
 > = {
   key: MessageKey;
   /**
@@ -57,39 +71,43 @@ export type MessageDefinition<
   category: string;
   /** 呼び手が渡す値 */
   vars: Vars;
+  /**
+   * vars の鍵ごとの日本語の別名と説明(全部の鍵に必須、秘密の値も。D133)。別名は共通・enrichers・ほかの vars の名前と重ならない。
+   * 共通・enrichers と同じ鍵の値(例 serviceNameShort・displayName)はその別名を書く。上書きで変えられない
+   */
+  varNames: MessageVarNames<Vars>;
   /** 止められない連絡(認証など)。enabled:false・email の除外・adminEditableOnly・throttle を付けられない */
   required?: boolean;
   /**
-   * 管理画面で直せる欄の絞り(`<経路>.<欄>`、D83)。無い = 種類の経路の欄を全部直せる(種別の性質 adminTextOverride が true・
-   * required でも authored でもない連絡)。書いた時だけその欄に絞る。required の連絡は付けない
+   * 管理画面で直せる欄の絞り(ひな形の欄の鍵、D132)。無い = ひな形の欄のうち種類の経路で使う物を全部直せる(種別の性質
+   * adminTextOverride が true・required でない連絡)。書いた時だけその欄に絞る。required の連絡は付けない
    */
-  adminEditableOnly?: readonly MessageFieldPath<C>[];
+  adminEditableOnly?: readonly string[];
   /** 本文の残し方(既定 = 種別の性質の recordDefault) */
   record?: MessageRecord;
   throttle?: MessageThrottle<VarKeys<Vars>>;
-  /**
-   * 文面を送るたびに受け取る連絡(管理者がその場で書く・テンプレートの文面を送る、D92)。定義は鍵・種類・記録の段だけを持ち、
-   * content は空 {}・vars は空の z.object({}) で書く(送る口が受けた文面で埋めてから検査する)。adminEditableOnly・throttle・上書きは付けられない
-   */
-  authored?: true;
-  /** 経路ごとの欄(種類の経路の分だけ必須。authored の定義は空 {}) */
-  content: MessageContent<C>;
+  /** ひな形の鍵(layouts の受け口のフォルダの名前。例 notice・link) */
+  layout: string;
+  /** ひな形の欄の中身(ひな形の欄の zod を通る) */
+  values: MessageLayoutValuesSource;
   /** fork が足す欄の入れ物(描き方の .replace が読む) */
   extras?: Record<string, unknown>;
 };
 
 /**
- * 一部の上書き(messages/<名前>.override.ts、データだけ)。label(表示名)は変えられる。key・vars・required・category は変えられない(種類の付け替えは D74 で無し。
- * 経路は種類の override で変える)。content は経路ごとに欄を重ねる(欄の名前は変えられない)。throttle: null で外す。
+ * 一部の上書き(messages/<名前>.override.ts、データだけ)。label(表示名)は変えられる。key・vars・varNames・required・category・layout は変えられない
+ * (種類の付け替えは D74 で無し。経路は種類の override で変える)。values はひな形の欄ごとに重ねる(欄の鍵は変えられない)。throttle: null で外す。
  */
-export type MessageOverride<C extends ChannelFieldSchemas = UpstreamChannelFields> = {
+export type MessageOverride = {
   /** 連絡の名前(管理画面の表示名) */
   label?: string;
-  content?: { [K in keyof MessageContent<C>]?: Partial<NonNullable<MessageContent<C>[K]>> };
+  /** ひな形の欄の中身を欄ごとに差し替える */
+  values?: MessageLayoutValuesSource;
   extras?: Record<string, unknown>;
   /** 連絡 1 本の入切(既定 true)。上流の functional の連絡は止められない(D68) */
   enabled?: boolean;
-  adminEditableOnly?: readonly MessageFieldPath<C>[];
+  /** 管理画面で直せる欄の絞り(ひな形の欄の鍵) */
+  adminEditableOnly?: readonly string[];
   record?: MessageRecord;
   throttle?: MessageThrottle | null;
 };
@@ -97,11 +115,10 @@ export type MessageOverride<C extends ChannelFieldSchemas = UpstreamChannelField
 /** 上書きを重ねた後の定義(enabled と、種類から引いた種別・経路を持つ) */
 export type ResolvedMessageDefinition<
   Vars extends z.AnyZodObject = z.AnyZodObject,
-  C extends ChannelFieldSchemas = UpstreamChannelFields,
-> = MessageDefinition<Vars, C> & {
+> = MessageDefinition<Vars> & {
   enabled: boolean;
   /** 種類の種別 */
   kind: MessageKind;
   /** 種類の経路(fork の種類の override を重ねた後) */
-  channels: readonly (keyof C & string)[];
+  channels: readonly string[];
 };

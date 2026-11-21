@@ -18,8 +18,10 @@ import { listVariables } from "@/lib/structuredDocument/shared";
 
 import type { MessageDispatch, MessageDispatchInsert, MessageInboxItemInsert } from "../../../entities/model";
 import { MESSAGE_EXPAND_DONE, type MessageChannelCounts } from "../../../entities/schema";
-import { channelContent, renderValue, toVariableMap } from "../sendMessage/context";
-import { definitionOfDispatch } from "../sendMessage/dispatchDefinition";
+import { inAppItemRow } from "../../../channels/inApp/createInAppChannel";
+import { buildContent } from "../sendMessage/content";
+import { toVariableMap } from "../sendMessage/context";
+import { resolvedOfDispatch } from "../sendMessage/dispatchResolved";
 import { deliveryEvents } from "../events/internalEvents";
 import type { StopContext } from "../sendMessage/stops";
 import {
@@ -104,25 +106,28 @@ function collectStrings(value: unknown, out: string[] = []): string[] {
 
 /**
  * 全員・ロール宛てのお知らせの共有の行の中身(共有にできない時は null)。
- * 定義が読めない・お知らせの中身が受信者に依る鍵を使う → null(受信者ごとの行にする)
+ * 定義が読めない・ひな形の欄の中身が受信者に依る鍵を使う・組めない → null(受信者ごとの行にする)
  */
 async function sharedInAppContent(
   deps: MessageSendDeps,
   dispatch: MessageDispatch,
 ): Promise<Record<string, unknown> | null> {
   try {
-    // テンプレートの回は固定した版から(読めなければ受信者ごとの行にする。送る時に止まる)
-    const loaded = await definitionOfDispatch(deps, dispatch);
+    // 回に残した物だけで描く(欄の中身が無い・読めなければ受信者ごとの行にする。送る時に止まる)
+    if (!dispatch.values) return null;
+    const loaded = await resolvedOfDispatch(deps, dispatch);
     if ("error" in loaded) return null;
     const { resolved } = loaded;
-    const content = channelContent(resolved, IN_APP, deps.channels[IN_APP]);
-    const vars = (dispatch.vars ?? {}) as Record<string, unknown>;
+    // 差し込みの表 = vars ∪ 専用の埋め込み情報の値(テンプレートから送った回、指令 58)
+    const vars = { ...(dispatch.vars ?? {}), ...(dispatch.embedded_values ?? {}) } as Record<string, unknown>;
     // throttle のある連絡の {{collapsedCount}} は共有の行では 1(全員・ロール宛ては間引かない)
     const throttleValues = resolved.throttle ? { collapsedCount: 1 } : {};
     const allowed = new Set([...Object.keys(vars), ...RECIPIENT_INDEPENDENT_CONTEXT, ...Object.keys(throttleValues)]);
-    const keys = collectStrings(content).flatMap((text) => listVariables(text));
+    const keys = collectStrings(resolved.values).flatMap((text) => listVariables(text));
     if (keys.some((key) => !allowed.has(key))) return null;
-    return renderValue(content, toVariableMap({ ...vars, ...deps.context(), ...throttleValues })) as Record<string, unknown>;
+    // 送る口と同じ組み立て(お知らせは要約から)
+    const { content } = await buildContent(deps, resolved, IN_APP, toVariableMap({ ...vars, ...deps.context(), ...throttleValues }));
+    return content;
   } catch {
     return null;
   }
@@ -210,15 +215,10 @@ export async function expandDispatchChunk(deps: MessageSendDeps, dispatch: Messa
       counts[IN_APP] = { targeted: userCount, skippedNoAddress: 0, suppressed: 0 };
       sharedSent = userCount;
       if (dispatch.expand_cursor === null) {
+        // 共有の行も要約の列 + ひな形・欄の中身(記録の段に依らず残す、D120。秘密の鍵は回の vars に無いので差し込まれない)
         inboxItem = {
-          dispatch_id: dispatch.id,
-          user_id: null,
+          ...inAppItemRow(shared, { dispatchId: dispatch.id, userId: null, now }),
           target_roles: target.type === "role" ? [...target.roles] : null,
-          title: typeof shared.title === "string" ? shared.title : null,
-          body: typeof shared.body === "string" ? shared.body : "",
-          link: typeof shared.link === "string" ? shared.link : null,
-          image: typeof shared.image === "string" ? shared.image : null,
-          published_at: now,
         };
       }
     }

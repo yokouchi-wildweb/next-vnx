@@ -4,7 +4,7 @@
 // 送る段(何日前)と経路は wallet の config(expiration[<通貨>].notice.preExpiry[].channels)、文面はここ。
 // 段ごとに文面を変えたいときは override で {{daysBefore}} を使う(段ごとの文面の設定は無い)。
 // 種類 walletExpiring(種別 activity = 利用者が止められる失効の予告、D67。経路は種類から)。二重送信の鍵: wallet-expiring:<通貨>:<日数>:<利用者>:<失効日>
-// メールの描き方: views/expiringNotice.tsx(段落の並びは parts/NoticeMailView.tsx)
+// ひな形: statement(お知らせの明細、messaging/layouts/statement。お知らせの一覧は要約 = 件名と短い本文、詳細はひな形の描き方)
 
 import { z } from "zod";
 
@@ -28,20 +28,23 @@ export const message = defineMessage({
     /** サービスの短い名前(business.serviceNameShort) */
     serviceNameShort: z.string(),
   }),
-  content: {
-    email: {
-      subject: "{{currencyLabel}}の有効期限が近づいています",
-      preheader: "【{{serviceNameShort}}】{{currencyLabel}}の有効期限が近づいています",
-      paragraphs: [
-        "{{serviceNameShort}} からのお知らせ",
-        "{{displayName}} 様",
-        "{{amount}} が {{expiresOn}} に有効期限を迎えます。\n期限を過ぎた分は失効しますので、お早めにご利用ください。",
-      ],
-      footer: "ご不明な点がございましたら、\nお気軽にお問い合わせください。",
-    },
-    inApp: {
-      title: "{{currencyLabel}}の有効期限が近づいています",
-      body: "{{amount}} が {{expiresOn}} に失効します。",
-    },
+  // vars の日本語の別名と説明(D133。{{別名}} でも {{鍵}} と同じ値で埋まる)
+  varNames: {
+    currencyLabel: { alias: "通貨名", description: "失効する残高の通貨の名前" },
+    amount: { alias: "失効する額", description: "失効する額(単位つき)" },
+    expiresOn: { alias: "失効する日", description: "失効する日(いくつもあれば最も早い日)" },
+    daysBefore: { alias: "失効までの日数", description: "失効の何日前の知らせか" },
+    displayName: { alias: "表示名", description: "受け取る人の宛名(名前が無ければ「お客様」)" },
+    serviceNameShort: { alias: "サービスの短い名前", description: "このサービスの短い名前(件名の頭など)" },
+  },
+  layout: "statement",
+  values: {
+    subject: "{{currencyLabel}}の有効期限が近づいています",
+    preheader: "【{{serviceNameShort}}】{{currencyLabel}}の有効期限が近づいています",
+    badge: "{{serviceNameShort}} からのお知らせ",
+    addressee: "{{displayName}} 様",
+    body: "{{amount}} が {{expiresOn}} に有効期限を迎えます。\n期限を過ぎた分は失効しますので、お早めにご利用ください。",
+    footer: "ご不明な点がございましたら、\nお気軽にお問い合わせください。",
+    shortBody: "{{amount}} が {{expiresOn}} に失効します。",
   },
 });

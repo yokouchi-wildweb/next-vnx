@@ -40,18 +40,27 @@ test("結び方: そのまま・attach・複製、参照の書き換え", async 
       return `${r}-copy`;
     },
   };
-  const content = {
-    inApp: { title: "t", body: "b", image: ref("own") },
-    email: { subject: "s", paragraphs: [ref("bound"), ref("other"), ref("someone"), "https://example.test/x.png"] },
+  // 欄の中身(ひな形 notice: 件名 + ブロック。画像のブロックと段落の中の参照)
+  const values = {
+    subject: "s",
+    blocks: [
+      { type: "image", src: ref("own") },
+      { type: "paragraph", text: "b" },
+      { type: "bulletList", items: [ref("bound"), ref("other"), ref("someone"), "https://example.test/x.png"] },
+    ],
   };
-  const result = await bindTemplateImages(ledger, null, { templateId: TEMPLATE, actorUserId: ADMIN, content });
+  const result = await bindTemplateImages(ledger, null, { templateId: TEMPLATE, actorUserId: ADMIN, values });
   assert.deepEqual(attached, [ref("own"), `${ref("other")}-copy`, `${ref("someone")}-copy`]);
   assert.deepEqual(copied, [ref("other"), ref("someone")]);
   assert.deepEqual(result, {
-    inApp: { title: "t", body: "b", image: ref("own") },
-    email: { subject: "s", paragraphs: [ref("bound"), `${ref("other")}-copy`, `${ref("someone")}-copy`, "https://example.test/x.png"] },
+    subject: "s",
+    blocks: [
+      { type: "image", src: ref("own") },
+      { type: "paragraph", text: "b" },
+      { type: "bulletList", items: [ref("bound"), `${ref("other")}-copy`, `${ref("someone")}-copy`, "https://example.test/x.png"] },
+    ],
   });
   // storage:// が無ければ同じ物を返す
-  const plain = { inApp: { title: "t", body: "b" } };
-  assert.equal(await bindTemplateImages(ledger, null, { templateId: TEMPLATE, actorUserId: ADMIN, content: plain }), plain);
+  const plain = { subject: "t", blocks: [{ type: "paragraph", text: "b" }] };
+  assert.equal(await bindTemplateImages(ledger, null, { templateId: TEMPLATE, actorUserId: ADMIN, values: plain }), plain);
 });

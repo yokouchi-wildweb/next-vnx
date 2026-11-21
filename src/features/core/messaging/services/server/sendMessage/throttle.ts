@@ -12,6 +12,7 @@
 // - 間引かない時(最初の 1 通・window の後・既読の後): inApp の行はこの取引の中で新しいお知らせ(鍵つき・回数 1)を書いて sent、
 //   他の経路の行は throttle_key だけ入れて普通に送る(後から来た同じ鍵の送りがこの行・このお知らせを見て間引く)
 // - お知らせは経路の send を通さずにここで書く(lock を経路の呼び出しの間持たないため)。行の形は channels/inApp の inAppItemRow
+//   (中身は buildRowContent: 記録の段に依らずひな形・欄の中身を残し、秘密の欄は空、D120)
 // - 全員・ロール宛ての回(共有の 1 行)は間引かない(どの経路も)。グループ宛てと選んだ宛先の回は間引く
 
 import { createHash } from "node:crypto";
@@ -19,7 +20,8 @@ import { createHash } from "node:crypto";
 import type { MessageDeliveryInsert, MessageDeliveryReason, MessageDeliveryStatus } from "../../../entities/model";
 import { inAppItemRow } from "../../../channels/inApp/createInAppChannel";
 import { deliveryEvents } from "../events/internalEvents";
-import { channelContent, renderValue, toVariableMap } from "./context";
+import { buildContent, buildRowContent } from "./content";
+import { toVariableMap } from "./context";
 import type { AnyResolvedMessageDefinition } from "./definition";
 import type { DeliveryJob } from "./deliver";
 import { activeChannel } from "./expand";
@@ -155,10 +157,8 @@ async function decideRecipient(
     const replace = throttled && item !== null;
     const count = replace ? item.collapsed_count + 1 : 1;
     const values = group[0]!.values;
-    const content = renderValue(
-      channelContent(resolved, IN_APP, deps.channels[IN_APP]),
-      toVariableMap({ ...values, collapsedCount: count }),
-    ) as Record<string, unknown>;
+    // まとめた回数で描き直す(送る口と同じ組み立て)
+    const { content } = await buildRowContent(deps, resolved, IN_APP, { ...values, collapsedCount: count }, policy);
     const row = { ...inAppItemRow(content, { dispatchId, userId, now }), throttle_key: key, collapsed_count: count };
     if (replace) {
       const earlier = item.collapsed_dispatch_ids ?? [];
@@ -168,6 +168,9 @@ async function decideRecipient(
         body: row.body,
         link: row.link,
         image: row.image,
+        layout: row.layout,
+        layout_version: row.layout_version,
+        values: row.values,
         published_at: now,
         collapsed_count: count,
         collapsed_dispatch_ids: item.dispatch_id === dispatchId || earlier.includes(item.dispatch_id) ? earlier : [...earlier, item.dispatch_id],

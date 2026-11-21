@@ -3,7 +3,10 @@
 /** 管理画面の文言の 1 行(直した欄だけある) */
 export type MessageOverrideRecord = {
   messageKey: string;
+  /** ひな形の欄の鍵(保存した時の版の鍵) */
   fieldPath: string;
+  /** 保存した時のひな形の版(null = 版の無い古い形の行) */
+  layoutVersion: number | null;
   value: unknown;
   codeValue: unknown;
   updatedBy: string | null;
@@ -21,7 +24,7 @@ export type MessageOverrideStore = {
    * rowId = 今の行の id か新しい行の id、previousValue = 今の値か null)
    */
   upsert: (
-    values: { messageKey: string; fieldPath: string; value: unknown; codeValue: unknown; updatedBy: string | null },
+    values: { messageKey: string; fieldPath: string; layoutVersion: number; value: unknown; codeValue: unknown; updatedBy: string | null },
     bind?: (tx: unknown, row: { rowId: string; previousValue: unknown }) => Promise<unknown>,
   ) => Promise<void>;
   /** 欄の行を消す(消した行が無ければ false。1 つの取引)。release = 消した行の値で取引の中で呼ぶ(画像を外す) */
@@ -30,4 +33,19 @@ export type MessageOverrideStore = {
     fieldPath: string,
     release?: (tx: unknown, row: { rowId: string; value: unknown }) => Promise<void>,
   ) => Promise<boolean>;
+  /**
+   * 1 連絡の欄をまとめて書く(1 つの取引。どれかが失敗すれば全部が戻る、D132 の 1 回の保存)。removals = 消す行の欄の鍵、upserts = 入れる・差し替える値。
+   * 消すのが先(同じ欄の前の版の行を消してから入れる)。bind / release は upsert / remove と同じ(取引の中で画像を結ぶ・外す)
+   */
+  apply: (
+    messageKey: string,
+    changes: {
+      removals: readonly string[];
+      upserts: readonly { fieldPath: string; layoutVersion: number; value: unknown; codeValue: unknown; updatedBy: string | null }[];
+    },
+    hooks?: {
+      bind?: (tx: unknown, row: { fieldPath: string; rowId: string; previousValue: unknown; value: unknown }) => Promise<unknown>;
+      release?: (tx: unknown, row: { rowId: string; value: unknown }) => Promise<void>;
+    },
+  ) => Promise<void>;
 };

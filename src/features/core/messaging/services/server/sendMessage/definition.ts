@@ -1,50 +1,47 @@
 // src/features/core/messaging/services/server/sendMessage/definition.ts
 //
-// 定義を送れる形にする: 生成の一覧の上書きを重ね、属する種類(category)から種別と経路を付け(resolveMessageDefinition)、検査を通す。
-// 門 messagingOverrides が開なら、その後に管理画面の文言(message_overrides)を重ねる(D21: 管理画面 > fork の override > 上流)。
-// 管理画面の欄が検査を通らない(もう直せない欄・型が違う・使えない {{鍵}}・並びの数が違う)なら、その欄だけコードの値(D28)
+// 定義を送れる形にする: 生成の一覧の上書きを重ね、属する種類(category)から種別と経路を付け(resolveMessageDefinition)、検査を通す
+// (ひな形が受け口にある・欄の中身がひな形の欄の zod を通る・{{鍵}} が宣言済み)。
+// 管理画面の文言(message_overrides、欄の道 = ひな形の欄の鍵)は門 messagingOverrides が開の時に最後に欄ごとに重ねる
+// (D21: 管理画面 > fork の override > 上流)。行は保存した版から今の版へ移し、移せない・検査を通らない行は当てずコードの値(警告 1 行)。
+// 重ねた値は回の values に残るので、予約・後回しの組み直しは送った時の文言のまま(D128。後で上書きを直しても変わらない)
 
 import type { z } from "zod";
 
 import {
-  adminEditablePaths,
-  UPSTREAM_CHANNEL_FIELDS,
+  adminEditableFields,
   applyAdminFieldValues,
   resolveMessageDefinition,
   validateMessageDefinition,
-  type ChannelFieldSchemas,
+  type AdminFieldValue,
   type MessageCategory,
   type MessageChannel,
   type MessageDefinition,
   type MessageEnricher,
+  type MessageLayout,
   type MessageOverride,
   type MessageRegistry,
   type ResolvedMessageDefinition,
 } from "@/lib/messaging";
 import { DomainError } from "@/lib/errors";
 
-import type { MessageAdminOverrideSource } from "./types";
+import { buildContents, type MessageContentDeps } from "./content";
+import { enricherKeysFor, messageSharedEmbedded } from "./enrichers";
 
-/** 送る口が受ける定義(経路の束は問わない) */
-export type AnyMessageDefinition = MessageDefinition<z.AnyZodObject, ChannelFieldSchemas>;
-export type AnyResolvedMessageDefinition = ResolvedMessageDefinition<z.AnyZodObject, ChannelFieldSchemas>;
+/** 送る口が受ける定義 */
+export type AnyMessageDefinition = MessageDefinition<z.AnyZodObject>;
+export type AnyResolvedMessageDefinition = ResolvedMessageDefinition<z.AnyZodObject>;
 
-/** 上流の経路の欄 + 経路の受け口の項目の欄(項目が同じ鍵なら項目の欄) */
-export function channelFieldSchemas(channels: Readonly<Record<string, MessageChannel>>): ChannelFieldSchemas {
-  const fields: ChannelFieldSchemas = { ...UPSTREAM_CHANNEL_FIELDS };
-  for (const channel of Object.values(channels)) fields[channel.key] = channel.fields;
-  return fields;
+/** 上流の経路の鍵(受け口に項目が無くても登録済みとして扱う。定義の検査の経路の有無) */
+const UPSTREAM_CHANNEL_KEYS = ["email", "inApp", "line"] as const;
+
+/** 登録された経路の鍵(上流の 3 経路 + 経路の受け口の項目) */
+export function registeredChannelKeys(channels: Readonly<Record<string, MessageChannel>>): string[] {
+  return [...new Set<string>([...UPSTREAM_CHANNEL_KEYS, ...Object.values(channels).map((channel) => channel.key)])];
 }
 
-/** その連絡に当たる enrichers の provides の鍵({{鍵}} で使える) */
-export function enricherKeysFor(
-  messageKey: string,
-  enrichers: Readonly<Record<string, MessageEnricher>>,
-): string[] {
-  return Object.values(enrichers)
-    .filter((enricher) => enricher.messages === "*" || enricher.messages.some((key) => key === messageKey))
-    .flatMap((enricher) => Object.keys(enricher.provides.shape as Record<string, unknown>));
-}
+// 当て先で選ぶ enrichers は ./enrichers.ts(context.ts も使う。輪を作らないよう別のファイル)
+export { enrichersFor, enricherKeysFor } from "./enrichers";
 
 /** 定義を送れる形にする部品(送る口の deps の一部) */
 export type ResolveDefinitionDeps = {
@@ -53,12 +50,21 @@ export type ResolveDefinitionDeps = {
   enrichers: Readonly<Record<string, MessageEnricher>>;
   /** categories の受け口(fork の種類の override を重ねた後) */
   categories: Readonly<Record<string, MessageCategory>>;
+  /** ひな形の受け口(server の一覧 layouts) */
+  layouts: Readonly<Record<string, MessageLayout>>;
+  /** 管理画面の文言(無い・enabled() が false = 重ねない。管理の上書きの service はコードの値を見るので渡さない) */
   adminOverrides?: MessageAdminOverrideSource;
+};
+
+/** 管理画面の文言の読み口(門 messagingOverrides が開か・連絡の行) */
+export type MessageAdminOverrideSource = {
+  enabled: () => boolean;
+  load: (messageKey: string) => Promise<AdminFieldValue[]>;
 };
 
 /**
  * 上書きを重ね、種類から種別と経路を付けて検査した定義を返す。上書きは生成の一覧(messageRegistry)の項目から読む。
- * adminOverrides があり門が開なら、管理画面の文言を 1 回読んで重ねる(通らない欄はコードの値のまま、警告だけ)。
+ * adminOverrides があり門が開なら、管理画面の文言を 1 回読んで欄ごとに重ねる(当てられない行はコードの値のまま、警告だけ)。
  * options.category = 送る時に決めた種類(回に残した種類で cron が組み直す・管理の送信の仮の種類)。省略 = 定義の種類
  * @throws DomainError(500) 定義か上書きに誤りがある(呼び手の入力ではなくコードの誤り)
  */
@@ -69,15 +75,24 @@ export async function resolveDefinition(
 ): Promise<AnyResolvedMessageDefinition> {
   const definition = options.category ? ({ ...source, category: options.category } as AnyMessageDefinition) : source;
   const entry = deps.registry[definition.key];
-  const override: MessageOverride<ChannelFieldSchemas> | undefined = entry?.override
+  const override: MessageOverride | undefined = entry?.override
     ? (await entry.override()).messageOverride
     : undefined;
 
+  const message = {
+    key: definition.key,
+    category: definition.category,
+    kind: deps.categories[definition.category]?.kind ?? "transactional",
+    vars: definition.vars,
+  };
   const problems = validateMessageDefinition(definition, {
     categories: deps.categories,
     override,
-    channels: channelFieldSchemas(deps.channels),
-    variableKeys: enricherKeysFor(definition.key, deps.enrichers),
+    layouts: deps.layouts,
+    channels: registeredChannelKeys(deps.channels),
+    variableKeys: enricherKeysFor(message, deps.enrichers),
+    // vars の別名(D133)が重ならないか照らす相手: 共通 + 当たる enrichers + enricher と同じ鍵の vars
+    embeddedNames: messageSharedEmbedded(message, deps.enrichers),
   });
   if (problems.length > 0) {
     throw new DomainError(
@@ -87,14 +102,13 @@ export async function resolveDefinition(
   }
   const resolved = resolveMessageDefinition(definition, override, deps.categories[definition.category]!);
   const adminOverrides = deps.adminOverrides;
-  if (!adminOverrides || !adminOverrides.enabled()) return resolved;
-  if (adminEditablePaths(resolved, channelFieldSchemas(deps.channels)).length === 0) return resolved;
-
-  const values = await adminOverrides.load(definition.key);
-  if (values.length === 0) return resolved;
-  const merged = applyAdminFieldValues(resolved, values, {
-    channels: channelFieldSchemas(deps.channels),
-    variableKeys: enricherKeysFor(definition.key, deps.enrichers),
+  const layout = deps.layouts[resolved.layout];
+  if (!adminOverrides || !layout || !adminOverrides.enabled()) return resolved;
+  if (adminEditableFields(resolved, layout).length === 0) return resolved;
+  const rows = await adminOverrides.load(definition.key);
+  if (rows.length === 0) return resolved;
+  const merged = applyAdminFieldValues(resolved, layout, rows, {
+    variableKeys: enricherKeysFor(resolved, deps.enrichers),
   });
   for (const { fieldPath, problem } of merged.rejected) {
     console.warn(`[messaging] 管理画面の文言を使わずコードの値で送ります(${definition.key} ${fieldPath}): ${problem.message}`);
@@ -104,13 +118,13 @@ export async function resolveDefinition(
 
 /**
  * 送る経路を決める: 種類の経路(D86)。requested = その回だけの絞り(管理の手で送る時・テンプレートの版の経路)。
- * 種類の外の経路と空の絞りは拒む(足すことはできない)。中身の無い経路も拒む
+ * 種類の外の経路と空の絞りは拒む(足すことはできない)。止められない連絡から email は外せない。
+ * 描けない経路は組み立て(sendMessage/content.ts)が回を書く前に止める
  * @throws DomainError(400)
  */
 export function resolveChannels(
   resolved: AnyResolvedMessageDefinition,
   requested: readonly string[] | undefined,
-  channels: Readonly<Record<string, MessageChannel>>,
 ): string[] {
   const allowed = [...resolved.channels] as string[];
   if (requested !== undefined) {
@@ -125,23 +139,12 @@ export function resolveChannels(
         { status: 400 },
       );
     }
-    return checkContent(resolved, allowed.filter((key) => list.includes(key)), channels);
+    return checkEmail(resolved, allowed.filter((key) => list.includes(key)));
   }
-  return checkContent(resolved, allowed, channels);
+  return checkEmail(resolved, allowed);
 }
 
-function checkContent(
-  resolved: AnyResolvedMessageDefinition,
-  list: string[],
-  channels: Readonly<Record<string, MessageChannel>>,
-): string[] {
-  const content = resolved.content as Record<string, unknown>;
-  for (const key of list) {
-    const from = channels[key]?.contentFrom?.channel;
-    if (content[key] === undefined && !(from && content[from] !== undefined)) {
-      throw new DomainError(`経路 ${key} の中身が定義にありません(${resolved.key})`, { status: 400 });
-    }
-  }
+function checkEmail(resolved: AnyResolvedMessageDefinition, list: string[]): string[] {
   if (resolved.required && !list.includes("email")) {
     throw new DomainError(`止められない連絡から email は外せません(${resolved.key})`, { status: 400 });
   }
@@ -150,10 +153,10 @@ function checkContent(
 
 /**
  * 生成の一覧の全件を確かめる(L2.2。テストと出荷前の検査が呼ぶ):
- * 鍵が合う・上書きを重ね種類を付けた定義が validateMessageDefinition を通る・描き方は EmailView を export している。
+ * 鍵が合う・上書きを重ね種類を付けた定義が validateMessageDefinition を通る・種類の経路の全部で描ける(組み立てを差し込み無しで通す)。
  * @returns 誤りの文(空 = 全件よい)
  */
-export async function checkMessageRegistry(deps: ResolveDefinitionDeps): Promise<string[]> {
+export async function checkMessageRegistry(deps: ResolveDefinitionDeps & MessageContentDeps): Promise<string[]> {
   const { registry } = deps;
   const problems: string[] = [];
   for (const [key, entry] of Object.entries(registry)) {
@@ -165,11 +168,8 @@ export async function checkMessageRegistry(deps: ResolveDefinitionDeps): Promise
         continue;
       }
       if (message.key !== key) problems.push(`${key}: 定義の鍵が ${message.key}`);
-      await resolveDefinition(message, { ...deps, adminOverrides: undefined });
-      if (entry.view) {
-        const view = await entry.view();
-        if (typeof view.EmailView !== "function") problems.push(`${key}: 描き方が EmailView を export していない`);
-      }
+      const resolved = await resolveDefinition(message, deps);
+      await buildContents(deps, resolved, resolved.channels, {});
     } catch (error) {
       problems.push(`${key}: ${error instanceof Error ? error.message : String(error)}`);
     }

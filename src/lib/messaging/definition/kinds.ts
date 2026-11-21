@@ -45,7 +45,7 @@ export type MessageKindTraits = {
   adminFreeText: readonly MessageAdminTarget[];
   /** 本文の残し方の既定(定義の record が無い時) */
   recordDefault: RecordDefault;
-  /** 管理画面で文言を直せるか(false = 直せる欄が無い。adminEditablePaths が読む) */
+  /** 管理画面で文言を直せるか(false = 直せる欄が無い。adminEditableFields が読む) */
   adminTextOverride: boolean;
   /** 会話の間引き(throttle)を付けられるか */
   throttle: boolean;
@@ -84,7 +84,7 @@ export const MESSAGE_KIND_TRAITS: Readonly<Record<MessageKind, MessageKindTraits
   transactional: { ...BASE },
   security: { ...BASE, addressStop: "hardBounce", recordDefault: "meta", throttle: false, emailFixed: true, sendInEntry: true },
   announcement: { ...BASE, adminFreeText: ["all", "role", "group", "users"], recordDefault: "full" },
-  direct: { ...BASE, adminFreeText: ["users", "bulk"], recordDefault: "full" },
+  direct: { ...BASE, adminFreeText: ["users", "bulk", "group"], recordDefault: "full" },
   activity: { ...BASE, userStoppable: true },
   promotion: { ...BASE, userStoppable: true, adminFreeText: ["all", "role", "group", "users", "bulk"] },
 };

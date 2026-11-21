@@ -1,7 +1,7 @@
 // src/features/core/messaging/components/AdminDispatchList/index.tsx
 // セクションコンテナ(管理: 送った回の一覧)。絞り込み(期間・種別 → カテゴリー・経路・状態)+ 無限スクロール(カーソル)。
 // カテゴリーは種別を選んだ後にその種別の物を表示名で(useAdminDispatchCategories)。定義の鍵は打たせず見せない(D46)。
-// 行を押すと /admin/messaging/<id>。上に「新しく送る」(送るモーダル、門 messagingBroadcast が閉なら出さない)。
+// 行を押すと同じ一覧の上に回の詳細のモーダル(URL の ?dispatch=<id>、「戻る」で閉じる。AdminDispatchDetailModal、D130)。上に「新しく送る」(送るモーダル、門 messagingBroadcast が閉なら出さない)。
 // 行の選択と一括操作は lib/tableSuite の RecordSelectionList(D95、選択の出し方 toggle = 「選択モード」の切り替え、D98)。
 // 操作は受け口 adminBulkActions の項目(上流の既定 = 削除)。削除した回は選べない。
 // 絞り込みの入力と確定は hook useAdminDispatchFilters(状態の欄に「削除済み」)。下流が複製したら部品の import は入口へ向ける(CLAUDE.md core_ui)
@@ -11,6 +11,7 @@
 import { Button } from "@/components/Form/Button";
 import { DateInput, Input, SelectInput } from "@/components/Form/Input/Manual";
 import { Label } from "@/components/Form/Label";
+import { Block } from "@/components/Layout/Block";
 import { Flex } from "@/components/Layout/Flex";
 import { Grid } from "@/components/Layout/Grid";
 import { Stack } from "@/components/Layout/Stack";
@@ -25,6 +26,8 @@ import { MESSAGE_KIND_LABELS } from "@/features/core/messaging/constants/kindLab
 import { MessageSendModal } from "@/features/core/messaging/components/MessageSendModal";
 import { DISPATCH_STATUS_DISPLAY } from "@/features/core/messaging/components/common/DispatchStatusBadge";
 import { DispatchRow } from "@/features/core/messaging/components/common/DispatchRow";
+import { AdminDispatchDetailModal } from "@/features/core/messaging/components/AdminDispatchDetailModal";
+import { useDispatchDetailParam } from "@/features/core/messaging/hooks/useDispatchDetailParam";
 import { useAdminDispatchCategories } from "@/features/core/messaging/hooks/useAdminDispatchCategories";
 import { DISPATCH_FILTER_DELETED } from "@/features/core/messaging/constants/dispatchFilters";
 import { useAdminDispatchFilters } from "@/features/core/messaging/hooks/useAdminDispatchFilters";
@@ -37,7 +40,7 @@ export type AdminDispatchListProps = {
   initialFilters?: AdminDispatchFilters;
   /** 1 回の件数(既定 50、最大 100) */
   limit?: number;
-  /** 「新規送信」を一覧の上に出すか(既定 true)。ページのヘッダーに置く画面は false にして AdminDispatchSendButton を置く */
+  /** 「新規送信」を絞り込みの枠の右に出すか(既定 true)。ページのヘッダーなど別の所に置く画面は false にして AdminDispatchSendButton を置く */
   showSendButton?: boolean;
 };
 
@@ -68,92 +71,97 @@ export function AdminDispatchList({ initialFilters = {}, limit, showSendButton =
   const { filters, apply, clear, fields } = useAdminDispatchFilters(initialFilters);
   const categories = useAdminDispatchCategories();
   const query = useAdminDispatches({ filters, limit, observerOptions: OBSERVER_OPTIONS });
+  // 回の詳細のモーダルの開き先(URL の ?dispatch)
+  const detailParam = useDispatchDetailParam();
 
   return (
     <Stack space={4}>
-      {showSendButton && canSend ? (
-        <Flex justify="end">
-          <MessageSendModal mode={NEW_MODE} triggerVariant="primary" />
-        </Flex>
-      ) : null}
-      {/* 絞り込みは格子で幅を決める(選んだ値の長さで欄の幅が変わり、後ろの欄が動かないように)。
-          広い画面 = 6 欄 + ボタンを 1 行、中 = 3 列、狭い = 2 列 */}
-      <Grid
-        gap="sm"
-        className="items-end rounded-md border border-border bg-card p-3 grid-cols-2 sm:grid-cols-3 lg:grid-cols-[repeat(6,minmax(0,1fr))_auto]"
-        data-slot="dispatch-filters"
-      >
-        <Stack space={1} className="min-w-0">
-          <Label htmlFor="dispatch-filter-from" className="text-xs">
-            期間(開始)
-          </Label>
-          <DateInput id="dispatch-filter-from" className="w-full" value={fields.fromDate} onValueChange={fields.setFromDate} />
-        </Stack>
-        <Stack space={1} className="min-w-0">
-          <Label htmlFor="dispatch-filter-to" className="text-xs">
-            期間(終了)
-          </Label>
-          <DateInput id="dispatch-filter-to" className="w-full" value={fields.toDate} onValueChange={fields.setToDate} />
-        </Stack>
-        <Stack space={1} className="min-w-0">
-          <Label htmlFor="dispatch-filter-kind" className="text-xs">
-            種類
-          </Label>
-          <SelectInput
-            id="dispatch-filter-kind"
-            value={fields.kind}
-            onChange={(v) => fields.setKind(v ? String(v) : "")}
-            options={KIND_OPTIONS}
-            placeholder="すべて"
-          />
-        </Stack>
-        <Stack space={1} className="min-w-0">
-          <Label htmlFor="dispatch-filter-category" className="text-xs">
-            カテゴリー
-          </Label>
-          <SelectInput
-            id="dispatch-filter-category"
-            value={fields.category}
-            onChange={(v) => fields.setCategory(v ? String(v) : "")}
-            options={categories.optionsOf(fields.kind)}
-            disabled={!fields.kind}
-            placeholder={fields.kind ? "すべて" : "種類を選択してください"}
-          />
-        </Stack>
-        <Stack space={1} className="min-w-0">
-          <Label htmlFor="dispatch-filter-channel" className="text-xs">
-            送信方法
-          </Label>
-          <SelectInput
-            id="dispatch-filter-channel"
-            value={fields.channel}
-            onChange={(v) => fields.setChannel(v ? String(v) : "")}
-            options={ADMIN_CHANNEL_FILTER_OPTIONS}
-            placeholder="すべて"
-          />
-        </Stack>
-        <Stack space={1} className="min-w-0">
-          <Label htmlFor="dispatch-filter-status" className="text-xs">
-            状態
-          </Label>
-          <SelectInput
-            id="dispatch-filter-status"
-            value={fields.status}
-            onChange={(v) => fields.setStatus(v ? String(v) : "")}
-            options={STATUS_OPTIONS}
-            placeholder="すべて"
-          />
-        </Stack>
-        {/* ボタンは選択欄(トリガーは h-auto + py-3)と同じ高さに */}
-        <Flex gap="xs" justify="end" className="col-span-full lg:col-span-1">
-          <Button type="button" size="sm" variant="primary" className="h-auto py-3" onClick={apply}>
-            絞り込み
-          </Button>
-          <Button type="button" size="sm" variant="outline" className="h-auto py-3" onClick={clear}>
-            クリア
-          </Button>
-        </Flex>
-      </Grid>
+      {/* 上の段 = 左に絞り込みの枠(広い画面は横幅の 4/5)、右に「新規送信」(枠の下の端に揃える。狭い画面は枠の下で右寄せ) */}
+      <Flex align="end" gap="md" wrap="wrap" data-slot="dispatch-toolbar">
+        {/* 絞り込みは格子で幅を決める(選んだ値の長さで欄の幅が変わり、後ろの欄が動かないように)。
+            広い画面 = 6 欄 + ボタンを 1 行、中 = 3 列、狭い = 2 列 */}
+        <Grid
+          gap="sm"
+          className="w-full items-end rounded-md border border-border bg-card p-3 grid-cols-2 sm:grid-cols-3 lg:w-4/5 lg:grid-cols-[repeat(6,minmax(0,1fr))_auto]"
+          data-slot="dispatch-filters"
+        >
+          <Stack space={1} className="min-w-0">
+            <Label htmlFor="dispatch-filter-from" className="text-xs">
+              期間(開始)
+            </Label>
+            <DateInput id="dispatch-filter-from" className="w-full" value={fields.fromDate} onValueChange={fields.setFromDate} />
+          </Stack>
+          <Stack space={1} className="min-w-0">
+            <Label htmlFor="dispatch-filter-to" className="text-xs">
+              期間(終了)
+            </Label>
+            <DateInput id="dispatch-filter-to" className="w-full" value={fields.toDate} onValueChange={fields.setToDate} />
+          </Stack>
+          <Stack space={1} className="min-w-0">
+            <Label htmlFor="dispatch-filter-kind" className="text-xs">
+              種類
+            </Label>
+            <SelectInput
+              id="dispatch-filter-kind"
+              value={fields.kind}
+              onChange={(v) => fields.setKind(v ? String(v) : "")}
+              options={KIND_OPTIONS}
+              placeholder="すべて"
+            />
+          </Stack>
+          <Stack space={1} className="min-w-0">
+            <Label htmlFor="dispatch-filter-category" className="text-xs">
+              カテゴリー
+            </Label>
+            <SelectInput
+              id="dispatch-filter-category"
+              value={fields.category}
+              onChange={(v) => fields.setCategory(v ? String(v) : "")}
+              options={categories.optionsOf(fields.kind)}
+              disabled={!fields.kind}
+              placeholder={fields.kind ? "すべて" : "種類を選択してください"}
+            />
+          </Stack>
+          <Stack space={1} className="min-w-0">
+            <Label htmlFor="dispatch-filter-channel" className="text-xs">
+              送信方法
+            </Label>
+            <SelectInput
+              id="dispatch-filter-channel"
+              value={fields.channel}
+              onChange={(v) => fields.setChannel(v ? String(v) : "")}
+              options={ADMIN_CHANNEL_FILTER_OPTIONS}
+              placeholder="すべて"
+            />
+          </Stack>
+          <Stack space={1} className="min-w-0">
+            <Label htmlFor="dispatch-filter-status" className="text-xs">
+              状態
+            </Label>
+            <SelectInput
+              id="dispatch-filter-status"
+              value={fields.status}
+              onChange={(v) => fields.setStatus(v ? String(v) : "")}
+              options={STATUS_OPTIONS}
+              placeholder="すべて"
+            />
+          </Stack>
+          {/* ボタンは選択欄(トリガーは h-auto + py-3)と同じ高さに */}
+          <Flex gap="xs" justify="end" className="col-span-full lg:col-span-1">
+            <Button type="button" size="sm" variant="primary" className="h-auto py-3" onClick={apply}>
+              絞り込み
+            </Button>
+            <Button type="button" size="sm" variant="outline" className="h-auto py-3" onClick={clear}>
+              クリア
+            </Button>
+          </Flex>
+        </Grid>
+        {showSendButton && canSend ? (
+          <Flex justify="end" className="min-w-0 flex-1 lg:pb-3" data-slot="dispatch-send">
+            <MessageSendModal mode={NEW_MODE} triggerVariant="primary" />
+          </Flex>
+        ) : null}
+      </Flex>
 
       <InfiniteScrollList
         items={query.items}
@@ -178,10 +186,15 @@ export function AdminDispatchList({ initialFilters = {}, limit, showSendButton =
             selectionMode="toggle"
             selectLabel="送信を選ぶ"
             bulkActions={(selection) => <BulkActionItems items={BULK_ACTIONS} selection={selection} onDone={query.revalidate} />}
-            renderItem={(dispatch) => <DispatchRow dispatch={dispatch} categoryLabel={categories.labelOf(dispatch.category)} />}
+            renderItem={(dispatch) => (
+              <Block onClickCapture={detailParam.markOpened}>
+                <DispatchRow dispatch={dispatch} href={detailParam.hrefOf(dispatch.id)} categoryLabel={categories.labelOf(dispatch.category)} />
+              </Block>
+            )}
           />
         )}
       </InfiniteScrollList>
+      <AdminDispatchDetailModal dispatchId={detailParam.dispatchId} onClose={detailParam.close} onDeleted={query.revalidate} />
     </Stack>
   );
 }

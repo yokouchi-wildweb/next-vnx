@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 
 import { z } from "zod";
 
-import { createDefineMessage, type MessageRegistry } from "@/lib/messaging";
+import { defineMessage, type MessageRegistry } from "@/lib/messaging";
 
 import { createMessageSender } from "../sendMessage/sender";
 import { createTestChannel, testConfig } from "../sendMessage/testHelpers";
@@ -18,14 +18,13 @@ import { sweepMessages } from "../sweep/sweep";
 import { createMemoryWorld, createSweepDeps } from "../sweep/testHelpers";
 import { INTERNAL_EVENT_PROVIDER, INTERNAL_EVENT_TYPES, subscribedEventTypes } from "./internalEvents";
 
-const fields = { test: z.object({ title: z.string(), body: z.string().optional() }).strict() };
-const defineTestMessage = createDefineMessage<typeof fields>();
-const notice = defineTestMessage({
+const notice = defineMessage({
   key: "shop.notice",
   label: "テストの連絡",
   category: "news",
   vars: z.object({ item: z.string() }),
-  content: { test: { title: "{{item}}" } },
+  varNames: { item: { alias: "品名", description: "テストの品名" } },
+  layout: "card", values: { title: "{{item}}" },
 });
 const registry: MessageRegistry = { "shop.notice": { key: "shop.notice", definition: async () => ({ message: notice }) } };
 const deadline = () => ({ deadline: new Date(Date.now() + 60_000) });

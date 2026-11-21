@@ -2,14 +2,14 @@
 
 ## Overview
 
-連絡の定義（`defineMessage`）を受けて回と配達を書き、経路の項目で送る口。公開の入口は `messagingService`（`../messagingService.ts`）の `sendMessage` / `sendMessageToMany` / `sendAuthored` / `previewMessage` / `estimateRecipients`。使い方と宛先の線はドメインの README（../../../README.md）。
+連絡の定義（`defineMessage`）を受けて回と配達を書き、経路の項目で送る口。公開の入口は `messagingService`（`../messagingService.ts`）の `sendMessage` / `sendMessageToMany` / `sendTemplateMessage` / `previewMessage` / `estimateRecipients`。使い方と宛先の線はドメインの README（../../../README.md）。
 
 ## API
 
 - `sendMessage(definition, { recipient, vars, idempotencyKey?, scheduledAt?, source?, … })`: 1 人（`{ userId }` か `{ channel, address }`）
 - `sendMessageToMany(definition, { target | recipients, vars, … })`: `target` = `MessageTargetSpec`（`{ type: "all" }` / `{ type: "role", roles }` / `{ type: "group", groupId }`）か `recipients: [{ userId }, …]`
-- `sendAuthored({ content, category, template?: { templateId, version }, vars?, recipients | target, channels?, scheduledAt?, … })`: 管理者が書いた文面で送る（その場で書いた文面もテンプレートを読み込んで直した文面も同じ口、`template` の有無だけが違う）
-- `previewMessage`（経路ごとの差し込み済みの欄と描いた結果）・`estimateRecipients({ target })` → `{ count, fixedAtSend: true, memberLimit?, overLimit? }`（グループは一員の数と人数の上限、利用できない人を外す前の数。送る時に展開で数え直す）
+- `sendTemplateMessage({ template: { system } | { id, version }, values, edited?, category, embedded?, recipients | target, channels?, scheduledAt?, … })`: テンプレート + 欄の中身で送る（管理の送信、D117・D125）。管理の送る画面・一括送信も fork のコードからの管理の送信も同じ口（下の「fork のコードから管理の送信」）
+- `previewMessage`（経路ごとの組んだ中身 `fields` と描いた結果）・`estimateRecipients({ target })` → `{ count, fixedAtSend: true, memberLimit?, overLimit? }`（グループは一員の数と人数の上限、利用できない人を外す前の数。送る時に展開で数え直す）
 - 戻り値は回の id・状態・数。選んだ宛先で宛先の無い受信者・止めた受信者は理由つきで返る
 - 定義の誤りは 500、`enabled: false` は回を作らず `status: "disabled"`、vars の誤り・知らない鍵は 400、冪等の鍵の重複は 409
 - 連絡はその定義のフォルダのドメインに属する（生成の一覧の鍵 `<ドメインのフォルダ名>.<ファイル名>`）。ドメインが門で閉じていれば（そのフォルダを載せた機能が全部閉、`gate.domainOpen`）、送る口は回も配達も作らず `status: "disabled"` を返す（投げない = 呼び手の業務は止めない、警告を 1 行）。上流のドメインも fork のドメインも同じで、fork は自分の規則の入切で自分の連絡を止められる（`domainGate.ts`、D77）
@@ -20,21 +20,56 @@
 
 ### 流れ
 
-1. 生成の一覧（`messageRegistry`）の定義に上書きを `applyMessageOverride` で重ね、`validateMessageDefinition` で検査。管理画面の文言（門 `messagingOverrides` が開）は `resolveDefinition` の 1 か所で重ねる（定義ごとに 1 回、宛先ごとには読まない）
+1. 生成の一覧（`messageRegistry`）の定義に上書きを `applyMessageOverride` で重ね、`validateMessageDefinition` で検査（ひな形・欄の中身・`{{鍵}}`）。最後に管理画面の文言（門 `messagingOverrides` が開の時、欄の道 = ひな形の欄の鍵、../overrides/README.md）を欄ごとに重ねる（`resolveDefinition` の 1 か所。版を移せない・検査を通らない行はコードの値、警告 1 行）。重ねた値は回の `values` に入るので、組み直しは送った時の文言のまま
+   - 専用の日付・日時の値は差し込む時に人が読む字にする（型の印 `<鍵>@type` から、lib `displayEmbeddedValues`。回に残す値は ISO）。共通の値 `serviceName`・`serviceNameShort`・`appBaseUrl` は `deps.context()`
+   - 差し込みの表には共通の埋め込み情報と当たる enrichers の日本語の別名の行も入る（vars のうち enricher と同じ鍵の値もその別名で書ける。例 wallet の `displayName` = `{{表示名}}`）（`{{受信者名}}` = `{{recipientName}}`、D126。`content.ts` が `embeddedVariableMap` で足す）。定義の検査も別名を通す
+   - 中身の組み立ては `content.ts` の 1 つ（`buildContent` / `buildContents`）: 定義の欄の中身に差し込む → 経路ごとに描き方の 3 段（lib/messaging `buildChannelContent`: ひな形の描き方 > 経路の汎用 > 要約）→ 中身と見出し（要約の題）。email = `MessageLayoutContent`（経路が宛先ごとに描く）、inApp = `MessageLayoutContent` + ひな形の版（経路が受け取り箱の行に要約の列とひな形・欄の中身を書く、`buildRowContent` が記録の段と秘密の決まりを当てる）、line = 要約から。どの段でも描けない経路は回を書く前に 500（経路と理由）
+   - 組み立てを通る所: 回の見出し（秘密の鍵は差し込まない）・全員同文の描画（`rendered`）・その場の行・プレビュー・まとめ送りの描き直し・cron の共有のお知らせの行・cron の送る行・上書きのプレビュー
+   - enrichers は当て先（連絡の鍵・種類・種別・全部、D127）で選ぶ。使える鍵の検査（`enricherKeysFor`）と実行（`context.ts`）が同じ `enrichersFor`
 2. 冪等の鍵を `message_dispatches` と `message_idempotency_keys` の両方で確かめる（重複・INSERT の UNIQUE 違反は 409）
 3. 回を 1 行書く（`message_key`・`kind`・`category`・`target`・`record`・`headings`・`channel_counts` など）
 4. 小さな送信（選んだ宛先が `smallSendMaxRecipients` 人以下）: 受信者 × 経路に展開して配達の行を作り、最初の束（`inRequestBatchSize`）を経路の `send(targets)` へ。残りは `queued` + `next_attempt_at` で cron が送る
 5. 大きな送信と `target`（全員・ロール・グループ）: 回だけを書き（`processing`）、展開と送信は cron が束ごとに行う（`expand.ts` の `expandBroadcastChunk`・`resolveTargetChunk`、グループの固定は ../sweep/README.md）
 6. 予約（`scheduledAt`）: 回だけを `scheduled` + `scheduled_at` で書く（選んだ宛先の一覧も回の `target` に）。cron が時刻に `processing` にして 5 と同じく送る。粒度は cron の周期
 
-### 管理者が書いた文面（authoredDefinition.ts・dispatchDefinition.ts）
+### 回の記録と組み直し（dispatchResolved.ts、D128）
 
-- 定義の鍵 = 送るカテゴリーの種別の authored の定義（`messaging.adminAnnouncement` / `adminDirect` / `adminPromotion`）。種別が announcement・direct・promotion でないカテゴリーは 400（送る時も cron の組み直しも）
-- **経路 = 種類の経路 ∩ その回の絞り（`channels`）。その中に文面の無い経路が 1 つでもあれば 400**（黙って落とさない）。欄は経路の受け口の zod で検査。`{{鍵}}` = 当たる enrichers の鍵 + テンプレートの版の変数、知らない鍵は 400。authored の定義は上書きと管理画面の文言を重ねない
-- 文面は回の `authored_content` に残し、予約・cron の組み直し・再送はその文面で組む（後でテンプレートを直しても送った文面のまま）
-- テンプレートを読み込んだ時: 今の公開版を回の `template_id`・`template_version` に固定（今の公開版でない・取り下げ済み・未公開は 409、無いテンプレートは 404）。版から直したかを `template_edited` に残す
-- 変数の値 `vars`（回に 1 組、`template` がある時だけ。無いのに渡すと 400）は版の変数で検査（必須の欠け・型の違いは 400）。cron は送る時にもう一度検査し、合わなければ配達を `failed`（`template_vars_invalid`、版が消えた = `template_missing`、文面の無い前の回 = `authored_missing`）。受信者ごとの変数（`source: recipient`）は既定値を全員に使う（既定値が無いテンプレートは 400）
+- 回に残す物: 出どころ（コードの連絡の鍵 `message_key` / システムテンプレートの鍵 `system_template` / DB のテンプレートの `template_id`・`template_version`）・直した印（`template_edited`）・カテゴリー・種別・経路・ひな形の鍵と送った版（`layout`・`layout_version`）・欄の中身（`values`、差し込む前の字）
+- `values` の残し方は `vars` と同じ: record `vars` / `full` は残す、`meta` は送り残しの間だけ（回を閉じる時に消す）、required と秘密を差し込む連絡は残さない
+- お知らせの行（`message_inbox_items`）は記録ではなく届けた中身: 記録の段・required に依らずひな形の鍵・版・欄の中身を残す（秘密の欄は空の字で差し込む、D120・D130）。書き手 = その場の行・cron の送る行・間引き（どれも `buildRowContent`）と cron の共有の行
+- 組み直し（cron の送る行・全員宛ての共有のお知らせの行・失敗の再送・回の詳細の「同じ内容で送る」）は回の物と `vars` だけで描く（`resolvedOfDispatch`）。定義・テンプレート・上書きは引き直さないので、送った後に直しても予約・後回しの中身は変わらない
+  - 送った版から今の版へひな形の改版の対応（`revisions[版]`）で読み替える。段の対応が無い・今より新しい版 = `layout_unreadable`、ひな形が無い = `layout_missing`、欄の中身が無い = `values_missing`（cron は配達を `failed`）
+  - 描かない振る舞い（間引き `throttle`・required・vars の zod の秘密の印）だけはコードの定義（`message_key` の生成の一覧の定義 + fork の上書き）から読む。定義が無ければ間引かない
+
+### テンプレート + 欄の中身（templateDefinition.ts・systemTemplates.ts、D117・D125）
+
+- 出どころ = 白紙のシステムテンプレート `{ system: 鍵 }`（受け口 `messaging/templates`、種別ごとに 1 つ）か DB のテンプレート `{ id, version }`。管理用の連絡の定義は持たない
+- 回: `message_key` は null（定義の鍵は `TEMPLATE_MESSAGE_KEY` = `messaging.template`。回にも事件にも書かない）。出どころは `system_template` か `template_id`・`template_version`
+- カテゴリー（必須）の種別は管理者がその場で送れる種別（性質 `adminFreeText` がある announcement・direct・promotion、`adminSendableKinds`）。白紙はカテゴリーと同じ種別の物だけ。誤りは 400
+- **経路 = 種類の経路 ∩ その回の絞り（`channels`）**。種類の外・空の絞りは 400
+- `values` = ひな形の欄の中身（白紙のひな形、DB のテンプレートは版のひな形）。ひな形の欄の zod で検査し、`{{鍵}}`・`{{別名}}` = 埋め込み情報の一覧（共通 + 当たる enrichers + 版の専用の宣言）の中だけ（知らない名前・名前の重なりは 400）。上書きは重ねない
+- 専用の別名（`{{開始日時}}`）は定義にする前に `{{鍵}}` へ書き換える（回の `values` は鍵だけ: cron の組み直しは宣言を引き直さない）
+- 直した印 `template_edited` = 入力の `edited: true` か、送る中身（書き換えの前）が版の中身（今のひな形の版へ読み替えた物）と違う（false は信じない。白紙の送りはいつも false）
+- DB のテンプレート: 今の公開版を回に固定（今の公開版でない・取り下げ済み・未公開は 409、無いテンプレートは 404）。専用の値 `embedded`（`{ 鍵: 値 }`、回に 1 組、白紙では 400）は版の宣言の型で検査（必須の欠け・型の違いは 400、空は既定値）。値は回の `embedded_values` にだけ残り（テンプレートの回の `vars` は `{}`）、残し方・消し方は `vars` と同じ。cron・再送の差し込みの表 = `vars` ∪ `embedded_values`（検査し直さない）
+- 白紙の受け口は送る時に `checkSystemTemplates` で確かめる（送れない種別・同じ種別の 2 つ目・無いひな形は 500）。無い鍵は 400
+- 回には欄の中身（`values`）を残し、予約・cron の組み直し・再送はその中身で描く（後でテンプレートを直しても送った中身のまま。再送は同じ出どころを残す）
 - 画像（`storage://`）: お知らせの行を書く時に回へ結ぶ（../inbox/README.md「画像」）。テンプレートの画像も回ごとに複製して回が持つ
+
+### fork のコードから管理の送信
+
+管理者が画面で送るのと同じ形を、fork のサーバーのコード（service・cron・route）から送る。管理者の確かめは呼び手の責任（送る口は管理者を見ない）。
+
+```ts
+import { messagingService } from "@/features/core/messaging/services/server";
+
+await messagingService.sendTemplateMessage({
+  template: { system: "announcement" }, // 白紙(種別ごとに 1 つ)。DB のテンプレートなら { id, version }(今の公開版)
+  values: { subject: "メンテナンスのお知らせ", blocks: [{ type: "paragraph", text: "{{displayName}} 様、…" }] },
+  category: "announcement", // 白紙と同じ種別のカテゴリー
+  target: { type: "all" }, // か recipients: [{ userId }]
+  source: "myFeature.maintenance",
+});
+```
 
 ### 宛先の引き方
 
@@ -77,6 +112,6 @@
 
 ## Verification
 
-- `pnpm test src/features/core/messaging/services/server/sendMessage`（`sender` / `stops` / `throttle` / `authoredSend` / `schedule` / `adminOverrides`）
-- `messageRegistry.test.ts`: 生成の一覧の全件を上書きを重ねた後に検査（`checkMessageRegistry`、鍵の一致・`EmailView`）。出荷の前に通す
+- `pnpm test src/features/core/messaging/services/server/sendMessage`（`sender` / `content` / `stops` / `throttle` / `authoredSend` / `schedule`）
+- `messageRegistry.test.ts`: 生成の一覧の全件を上書きを重ねた後に検査（`checkMessageRegistry`、鍵の一致・種類の経路の全部で描けるか）。出荷の前に通す
 - `store.db.test.ts` は `DATABASE_URL` がある時だけ

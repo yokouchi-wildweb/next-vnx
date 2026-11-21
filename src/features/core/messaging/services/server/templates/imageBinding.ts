@@ -1,13 +1,14 @@
 // src/features/core/messaging/services/server/templates/imageBinding.ts
 //
-// テンプレートの画像(content の中の storage:// の参照。inApp.image など)を保存の台帳でテンプレートの行に結ぶ。
-// 持ち主 = テンプレートの行(record messaging.template / <テンプレートの id> / content)。storage の照合は行の有無で残す・外す。
+// テンプレートの画像(欄の中身 values の中の storage:// の参照。お知らせの画像のブロックなど)を保存の台帳でテンプレートの行に結ぶ。
+// 持ち主 = テンプレートの行(record messaging.template / <テンプレートの id> / values)。storage の照合は行の有無で残す・外す。
 // 結び方(1 つの参照について。テンプレートを作る・直す取引の中):
 // - storage:// の参照でない値(固定の URL など)はそのまま
 // - 既にこのテンプレートに結ばれている → そのまま
 // - ready・未紐付け・用途 notification.image・持ち主 = 操作した管理者 → このテンプレートに attach
 // - それ以外(他の業務行に結ばれている・別の人が上げた・用途が違う)→ 1 回だけ複製して複製を attach し、参照を書き換える
-// 下書きを直して画像を外しても台帳からは外さない(公開した版がまだ使うことがある)。テンプレートの行が消えれば照合が外す。
+// 直して画像を外しても台帳からは外さない(前の版がまだ使うことがある)。テンプレートの行が消えれば照合が外す
+// (消す時に、欄の中身を残している回が使う画像はその回へ結び直す: templateService.deleteTemplate、D137)。
 // 送る時の回ごとの複製(回が自分の写しを持つ)は送る口の仕事
 
 import { isStorageRef } from "@/lib/storage";
@@ -17,7 +18,7 @@ import type { InboxImageObject } from "../inbox/imageBinding";
 /** テンプレートの画像の持ち主の種類(台帳の record_type) */
 export const TEMPLATE_IMAGE_RECORD_TYPE = "messaging.template";
 /** 台帳の record_field */
-export const TEMPLATE_IMAGE_RECORD_FIELD = "content";
+export const TEMPLATE_IMAGE_RECORD_FIELD = "values";
 /** 画像の用途(お知らせの画像と同じ) */
 export const TEMPLATE_IMAGE_PURPOSE = "notification.image";
 
@@ -57,10 +58,10 @@ export function collectRefs(value: unknown, out: Set<string>): Set<string> {
 export async function bindTemplateImages<Tx>(
   ledger: TemplateImageLedger<Tx>,
   tx: Tx,
-  input: { templateId: string; actorUserId: string | null; content: Record<string, unknown> },
+  input: { templateId: string; actorUserId: string | null; values: Record<string, unknown> },
 ): Promise<Record<string, unknown>> {
   const replaced = new Map<string, string>();
-  for (const ref of collectRefs(input.content, new Set())) {
+  for (const ref of collectRefs(input.values, new Set())) {
     const object = await ledger.find(ref);
     if (object && object.recordType === TEMPLATE_IMAGE_RECORD_TYPE && object.recordId === input.templateId) continue;
     const attachable =
@@ -74,6 +75,6 @@ export async function bindTemplateImages<Tx>(
     await ledger.attach(tx, { ref: bound, actorUserId: input.actorUserId, templateId: input.templateId });
     if (bound !== ref) replaced.set(ref, bound);
   }
-  if (replaced.size === 0) return input.content;
-  return mapStrings(input.content, (text) => replaced.get(text) ?? text) as Record<string, unknown>;
+  if (replaced.size === 0) return input.values;
+  return mapStrings(input.values, (text) => replaced.get(text) ?? text) as Record<string, unknown>;
 }

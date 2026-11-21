@@ -14,24 +14,23 @@ import assert from "node:assert/strict";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
 
-import { createDefineMessage, type ChannelSendResult, type MessageRegistry } from "@/lib/messaging";
+import { defineMessage, type ChannelSendResult, type MessageLayout, type MessageRegistry } from "@/lib/messaging";
 import { DomainError } from "@/lib/errors";
 
 import { MESSAGE_EXPAND_DONE } from "../../../entities/schema";
 import { createMessageSender } from "../sendMessage/sender";
-import { createTestChannel, testConfig } from "../sendMessage/testHelpers";
+import { TEST_LAYOUTS, createTestChannel, testConfig } from "../sendMessage/testHelpers";
 import { pruneMessaging } from "./retention";
 import { continueDispatch, sweepMessages } from "./sweep";
 import { createMemoryWorld, createSweepDeps } from "./testHelpers";
 
-const fields = { test: z.object({ title: z.string(), body: z.string().optional() }).strict() };
-const defineTestMessage = createDefineMessage<typeof fields>();
-const notice = defineTestMessage({
+const notice = defineMessage({
   key: "shop.notice",
   label: "テストの連絡",
   category: "news",
   vars: z.object({ item: z.string() }),
-  content: { test: { title: "{{item}}", body: "{{recipientName}} {{item}}" } },
+  varNames: { item: { alias: "品名", description: "テストの品名" } },
+  layout: "card", values: { title: "{{item}}", body: "{{recipientName}} {{item}}" },
 });
 const registry: MessageRegistry = {
   "shop.notice": { key: "shop.notice", definition: async () => ({ message: notice }) },
@@ -173,12 +172,49 @@ test("d2: 複数の宛先は一時の失敗の宛先だけ送り直し、行は 
   assert.equal(world.store.dispatches[0].status, "completed");
 });
 
-test("d2: 定義が一覧に無い回の行は failed(definition_missing)", async () => {
-  const { world, deps, sender } = setup({ users: 3 });
+test("組み直し(D128): 送った後に定義を直しても・一覧から消えても、回のひな形と欄の中身で描く", async () => {
+  const { world, deps, sender, channel } = setup({ users: 3 });
   await sender.sendMessageToMany(notice, { recipients: ["u1", "u2", "u3"].map((userId) => ({ userId })), vars: { item: "x" } });
-  const swept = await sweepMessages({ ...deps, registry: {} }, { deadline: farFuture() });
-  assert.equal(swept.failed, 1);
-  assert.equal(world.store.deliveries.find((row) => row.last_error === "definition_missing")?.status, "failed");
+  const dispatch = world.store.dispatches[0];
+  assert.deepEqual([dispatch.layout, dispatch.layout_version, dispatch.values], ["card", 1, notice.values]);
+  // 定義を直した(上書き)・一覧から消えた: cron は回の物だけで描く
+  const changed: MessageRegistry = {
+    "shop.notice": { key: "shop.notice", definition: async () => ({ message: { ...notice, values: { title: "直した定義" } } }) },
+  };
+  await sweepMessages({ ...deps, registry: changed }, { deadline: farFuture() });
+  await sweepMessages({ ...deps, registry: {} }, { deadline: farFuture() });
+  assert.deepEqual(
+    channel.calls.flat().map((target) => target.content.title),
+    ["x", "x", "x"],
+  );
+  assert.ok(world.store.deliveries.every((row) => row.status === "sent"));
+});
+
+test("組み直し(D128): 送った版から今の版へ改版の対応で読み替え、読めない版・欄の中身の無い回は止める", async () => {
+  const card = TEST_LAYOUTS.card!;
+  const v2 = {
+    ...card,
+    version: 2,
+    fields: { headline: { type: "line" as const, label: "題", required: true }, body: card.fields.body! },
+    revisions: { 1: { title: "headline" } },
+    summary: (values: Record<string, unknown>) => ({ title: String(values.headline ?? ""), body: String(values.body ?? "") }),
+  } as unknown as MessageLayout;
+  const run = async (layouts: Record<string, MessageLayout>, drop?: "values") => {
+    const { world, deps, sender, channel } = setup({ users: 3 });
+    await sender.sendMessageToMany(notice, { recipients: ["u1", "u2", "u3"].map((userId) => ({ userId })), vars: { item: "x" } });
+    if (drop) world.store.dispatches[0].values = null;
+    const before = channel.calls.flat().length;
+    await sweepMessages({ ...deps, layouts }, { deadline: farFuture() });
+    return { world, sent: channel.calls.flat().slice(before) };
+  };
+  const upgraded = await run({ ...TEST_LAYOUTS, card: v2 });
+  assert.deepEqual(upgraded.sent.map((target) => target.content.title), ["x"]);
+  const unreadable = await run({ ...TEST_LAYOUTS, card: { ...v2, revisions: undefined } });
+  assert.equal(unreadable.sent.length, 0);
+  assert.equal(unreadable.world.store.deliveries.find((row) => row.status === "failed")?.last_error, "layout_unreadable");
+  const missing = await run(TEST_LAYOUTS, "values");
+  assert.equal(missing.sent.length, 0);
+  assert.equal(missing.world.store.deliveries.find((row) => row.status === "failed")?.last_error, "values_missing");
 });
 
 test("d3: target を再開の位置から束ごとに展開し、終えたら数と状態を確定する", async () => {
@@ -316,22 +352,16 @@ test("d5: 保持の日数で消し、お知らせが参照する回と送って�
   assert.equal(expiring.idempotencyKeys, 1);
 });
 
-const inAppFields = {
-  test: fields.test,
-  inApp: z.object({ title: z.string(), body: z.string(), link: z.string().optional(), image: z.string().optional() }).strict(),
-};
-const defineWithInApp = createDefineMessage<typeof inAppFields>();
-
 function setupInApp(inAppBody: string) {
-  const news = defineWithInApp({
+  const news = defineMessage({
     key: "shop.news",
     label: "テストの連絡",
     category: "newsInApp",
     vars: z.object({ item: z.string() }),
-    content: {
-      test: { title: "{{item}}", body: "{{recipientName}} {{item}}" },
-      inApp: { title: "{{serviceName}} {{item}}", body: inAppBody, link: "/news" },
-    },
+    varNames: { item: { alias: "品名", description: "テストの品名" } },
+    // 経路ごとの中身は持たない: 両方の経路が同じひな形の要約から描く
+    layout: "card",
+    values: { title: "{{serviceName}} {{item}}", body: inAppBody, link: "/news" },
   });
   const world = createMemoryWorld();
   for (let i = 1; i <= 3; i += 1) {
@@ -340,7 +370,6 @@ function setupInApp(inAppBody: string) {
   }
   const test = createTestChannel("test");
   const inApp = createTestChannel("inApp");
-  inApp.fields = inAppFields.inApp;
   inApp.resolveAddresses = async (ids) => ids.map((userId) => ({ userId, address: userId }));
   const deps = createSweepDeps(world, {
     channels: { test, inApp },
@@ -361,6 +390,10 @@ test("d3(D32): 全員・ロール宛てのお知らせは回に 1 行の共有�
       dispatch_id: dispatch.id,
       user_id: null,
       target_roles: ["user"],
+      // テストの経路は要約から描く(送る時に描く経路ではない)ので、行はひな形の列を持たない(要約のカード)
+      layout: null,
+      layout_version: null,
+      values: null,
       title: "テストサービス 靴",
       body: "靴 が入荷しました",
       link: "/news",
