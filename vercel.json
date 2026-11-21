@@ -14,16 +14,8 @@
       "schedule": "0 19 * * *"
     },
     {
-      "path": "/api/cron/device-fingerprint-prune",
-      "schedule": "10 18 * * *"
-    },
-    {
       "path": "/api/cron/expire-pending-purchases",
       "schedule": "5 19 * * *"
-    },
-    {
-      "path": "/api/cron/fingerprint-challenge-access-prune",
-      "schedule": "15 18 * * *"
     },
     {
       "path": "/api/cron/interaction-event-prune",
