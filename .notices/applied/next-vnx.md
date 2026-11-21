@@ -448,3 +448,5 @@
 - id:20261111-051718-quest-skill-caravan-route | date:2026-11-21T08:28:36Z | commit:2c68a575b | upstream:e72ec0799acd181add5b1bda127e7fc044014d9e | notes:/ship in a linked worktree now pushes HEAD:main when branch has no own upstream
 - id:20261111-054517-e2e-sidebar-label | date:2026-11-21T08:28:36Z | commit:e21538bfb | upstream:7f80d30a2505991a9257d148fa6f878db67918b0 | notes:-
 - id:20261111-060737-heading-slots | date:2026-11-21T08:28:36Z | commit:058b2fb8a | upstream:b693c232e695b3f488201aa37b0aea37ab3b30d9 | notes:-
+- id:20261111-072306-ship-kinds-safe-point-proposal | date:2026-11-21T08:28:37Z | commit:9c14ca814 | upstream:caca07d4127f8c55974a8e2489fdbee5fe2d0b05 | notes:-
+- id:20261111-073037-picked-notice-without-index-row | date:2026-11-21T08:28:37Z | commit:6e958ae64 | upstream:0b9a6784e81e94b22137d89e4f4ed9e5500f415e | notes:the #44 deferral (D17) to #347 still stands; this segment only relaxes pnpm check notices for picked bodies
