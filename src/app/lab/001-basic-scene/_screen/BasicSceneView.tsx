@@ -27,7 +27,7 @@ import { motion, AnimatePresence } from "framer-motion"
 import { Application, extend, useApplication } from "@pixi/react"
 import { Container, Sprite, Texture, Assets } from "pixi.js"
 import FullScreen from "@/components/Layout/FullScreen"
-import { useViewportSizeStore } from "@/stores/viewportSize"
+import { useViewportSize } from "@/lib/viewport"
 import GameContainer, { type GameSize } from "../components/GameContainer"
 import MessageBubble from "../components/MessageBubble"
 import CharacterSprite from "../components/CharacterSprite"
@@ -222,7 +222,7 @@ export function BasicSceneView() {
   const [gameSize, setGameSize] = useState<GameSize>({ width: 0, height: 0, scale: 1 })
 
   // ビューポートサイズを取得（FullScreenが更新する）
-  const { width: viewportWidth, height: viewportHeight } = useViewportSizeStore()
+  const { width: viewportWidth, height: viewportHeight } = useViewportSize()
 
   // ゲームサイズ変更時のコールバック
   const handleGameSizeChange = useCallback((size: GameSize) => {
