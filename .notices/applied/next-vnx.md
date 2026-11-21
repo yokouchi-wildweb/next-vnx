@@ -429,3 +429,5 @@
 - id:20261110-153751-purchase-complete-no-milestone-ui | date:2026-11-21T08:15:08Z | commit:168a42786 | upstream:7ddc9fd30840d73105526a6b235dbb35ba152783 | notes:-
 - id:20261110-153659-user-layout-readme-config-path | date:2026-11-21T08:15:09Z | commit:ef0be060d | upstream:7f23af6c662641ae791cef707e03ca26f4c6e0a1 | notes:-
 - id:20261110-154000-user-frame-test-tier1-only | date:2026-11-21T08:15:09Z | commit:b74300822 | upstream:9ea8195efc817a2d4cfecd92fe2b643d9ac7a925 | notes:-
+- id:20261110-164152-fork-providers-test-replace | date:2026-11-21T08:15:11Z | commit:5d54611ed | upstream:9dd88900a27388ec57fe3df557c6c3adbc2cd8e5 | notes:-
+- id:20261110-153453-feature-config-tests-fork-values | date:2026-11-21T08:15:11Z | commit:3f0c9dbef | upstream:b96d25495acac4e0be29ef12475267189a6bde1b | notes:-
