@@ -110,8 +110,7 @@ export function UserLayout({
         ) : (
           bottomNav
         )}
-        {/* 未読のお知らせのモーダル(slot ではない)。出すかは messagingConfig.inbox.showUnreadModal(既定 切)、
-            出す住所は inbox.unreadModalPaths。門は見ない(受け取り箱の API は常に開)。自前のモーダルは UserLayout.replace で */}
+        {/* 未読のお知らせのモーダル(slot ではない)。門 messagingInbox が閉・showUnreadModal が切なら何も描かず取りに行かない */}
         <InboxUnreadModal />
       </Flex>
     </>

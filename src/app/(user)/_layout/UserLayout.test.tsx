@@ -35,7 +35,7 @@ mock.module("@/featureGate/client", {
     }),
   },
 });
-// 未読のお知らせのモーダル(messaging の受け取り箱の部品。出すかは部品が config で決める)
+// 未読のお知らせのモーダル(messaging の受け取り箱の部品。出すかは部品の hook が門 messagingInbox と config で決める)
 mock.module("@/features/core/messaging/components/InboxUnreadModal", { namedExports: { InboxUnreadModal: marker("modal") } });
 mock.module(here("./BottomNav/index.tsx"), { namedExports: { UserBottomNav: marker("bottomnav") } });
 mock.module(here("./BottomNav/BottomNavSpacer.tsx"), { namedExports: { BottomNavSpacer: marker("spacer") } });
@@ -254,7 +254,7 @@ test("banner なしの HTML に帯とスペーサーと変数を足しただけ(
   );
 });
 
-test("未読のモーダル(受け取り箱の部品)は門を見ずに外枠の末尾に置く", () => {
+test("未読のモーダル(受け取り箱の部品)を外枠の末尾に置く。枠は門を読まない(門 messagingInbox は部品の hook が見る)", () => {
   gateReads.length = 0;
   const html = render(<UserLayout>CHILD</UserLayout>);
   assert.ok(html.includes("<x-bottomnav></x-bottomnav><x-modal></x-modal></div>"));
