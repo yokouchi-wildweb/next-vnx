@@ -2,7 +2,6 @@ import nextConfig from "eslint-config-next";
 
 import auditPlugin from "./eslint-rules/audit-action-naming.mjs";
 import clientServiceBoundaryPlugin from "./eslint-rules/client-service-boundary.mjs";
-import coreUiEntryPlugin from "./eslint-rules/core-ui-entry.mjs";
 import coreUiGuardsPlugin from "./eslint-rules/core-ui-guards.mjs";
 import { CORE_UI_GUARDS_ALLOW } from "./eslint-rules/core-ui-guards.allow.mjs";
 import noServerActionPlugin from "./eslint-rules/no-server-action.mjs";
@@ -18,6 +17,7 @@ import hiddenColumnsPlugin, { collectHiddenColumns } from "./eslint-rules/hidden
 import pageAuthzPlugin from "./eslint-rules/page-authz.mjs";
 import rawSqlDatePlugin from "./eslint-rules/raw-sql-date.mjs";
 import realtimeRoomPlugin from "./eslint-rules/realtime-room-purity.mjs";
+import entryPlugin from "./eslint-rules/entry.mjs";
 import importBoundariesPlugin from "./eslint-rules/import-boundaries.mjs";
 import routeHttpExportPlugin from "./eslint-rules/route-http-export.mjs";
 import styleTokensPlugin from "./eslint-rules/style-tokens.mjs";
@@ -39,6 +39,8 @@ const SHADCN_REMOVED = "checkpoint shadcn-close で削除済み";
 const FUNCTIONAL_RENAMED = "checkpoint context-after-v2 で削除済み";
 /** 部品の棚の場所の整理(入口の廃止・spacing を lib へ・Kiosk / BodyPortal / useHeaderHeight / Elements の移動)の旧パスの削除の区切り(deprecated-imports の until) */
 const SHELF_S1_MOVED = "checkpoint shelf-s1 で削除済み";
+/** 部品の棚の Form をほどく移行(Button・Input の単位、入力の型と関数を Input/options へ)の旧パスの削除の区切り(deprecated-imports の until) */
+const SHELF_S2_MOVED = "checkpoint shelf-s2 で削除済み";
 
 const config = [
   ...nextConfig,
@@ -132,15 +134,16 @@ const config = [
       "import-boundaries/seed-reader": "error",
     },
   },
-  // lib の入口(全 Tier error、package.json を持つ lib にだけ効く。L1.21。宣言の読み手 src/lib/libPackage):
-  // - lib-entry: 外からは exports の入口だけ、宣言済みの lib は "libs" の lib の入口・"peers" の棚・@lib-config/<自分> だけを読む(D80・D83・D84)
+  // 入口(全 Tier error。D85):
+  // - entry/only-entries: 棚の単位・core の部品・宣言済みの lib は入口からだけ読む(値も型も)。宣言済みの lib は
+  //   "libs" の lib の入口・"peers" の棚・@lib-config/<自分> だけを読む(D80・D83・D84。詳細: eslint-rules/entry.mjs)
   // - lib-self-relative: 宣言済みの lib の中で自分を @/lib/<自分> で読まない(相対パスで読む。D100)
   // scripts・テスト・.notices・eslint 設定からの読みも対象(D84)
   {
     files: ["**/*.{ts,tsx,mts,mjs,js,cjs}"],
-    plugins: { "import-boundaries": importBoundariesPlugin },
+    plugins: { entry: entryPlugin, "import-boundaries": importBoundariesPlugin },
     rules: {
-      "import-boundaries/lib-entry": "error",
+      "entry/only-entries": "error",
       "import-boundaries/lib-self-relative": "error",
     },
   },
@@ -169,6 +172,16 @@ const config = [
       // ui-libs-in-primitives: radix-ui・@radix-ui/*・cmdk・react-day-picker(/*)・embla-carousel* を値で読むのは src/components/Primitives の中だけ
       // (D233、例外なし。テストも lib も対象、上流も fork も error)。Primitives の外の @radix-ui/* の値の import もここが報告する
       "import-boundaries/ui-libs-in-primitives": "error",
+    },
+  },
+  // shelf-purity: 棚(src/components)は features・app・wiring・registry・stores・services・フォームとデータの lib・SDK と SDK を包む lib・
+  // 棚を値で読む lib(src/lib の実際の import から求める)を値で読まず、fetch を呼ばない(D50)。型だけは可、テストは対象外。上流も fork も error
+  {
+    files: ["src/components/**/*.{ts,tsx,mts,mjs}"],
+    ignores: ["src/components/**/*.test.{ts,tsx,mts,mjs}"],
+    plugins: { "import-boundaries": importBoundariesPlugin },
+    rules: {
+      "import-boundaries/shelf-purity": "error",
     },
   },
   {
@@ -284,8 +297,9 @@ const config = [
   // stores の廃止で閉じた lib へ移した物(checkpoint stores-removal、同じく shim なし。
   // 旧パスの import は tsc も止めるので、ここは置き換え先の案内だけ)と、棚の場所の整理で消した入口・動かした物(checkpoint shelf-s1、
   // 同じく shim なし。入口の行は exact: 配下の部品のファイル @/components/<Category>/<Unit> は検出しない。直し方は
-  // .notices/20261120-150000-shelf-s1.places.mjs が名前ごとに分ける)。
-  // 書式: { from: "@/features/...", to: "@/features/...", until: "checkpoint <label> の次"[, exact: true] }
+  // .notices/20261120-150000-shelf-s1.places.mjs が名前ごとに分ける)と、Form をほどいて Button・Input の単位へ移した物(checkpoint shelf-s2、
+  // 同じく shim なし。直し方は .notices/20261120-160000-shelf-s2.shelf.mjs)。
+  // 書式: { from: "@/features/...", to: "@/features/...", until: "checkpoint <label> の次"[, exact: true | collapse: true] }
   {
     files: ["src/**/*.{ts,tsx}"],
     plugins: { "deprecated-imports": deprecatedImportsPlugin },
@@ -344,6 +358,42 @@ const config = [
             { from: "@/components/Functional/BodyPortal", to: "@/components/Overlays/BodyPortal", until: SHELF_S1_MOVED, exact: true },
             { from: "@/hooks/useHeaderHeight", to: "@/app/_layout/useHeaderHeight", until: SHELF_S1_MOVED, exact: true },
             { from: "@/components/AppFrames/Admin/Elements", to: "@/components/Admin", until: SHELF_S1_MOVED },
+            // shelf-s2: 入口と名前ごとに行き先が分かれた物は exact を先に(後ろの prefix の行より先に当たる)
+            { from: "@/components/Form/Button", to: "@/components/Button/<Unit>", until: SHELF_S2_MOVED, exact: true },
+            { from: "@/components/Form/Button/button-variants", to: "@/components/Button/variants", until: SHELF_S2_MOVED, exact: true },
+            { from: "@/components/Form/Button/tablet-button-variants", to: "@/components/Button/variants", until: SHELF_S2_MOVED, exact: true },
+            { from: "@/components/Form/Button", to: "@/components/Button", until: SHELF_S2_MOVED },
+            { from: "@/components/Form/Input/Manual", to: "@/components/Input/<Unit>", until: SHELF_S2_MOVED, exact: true },
+            { from: "@/components/Form/Input/Manual", to: "@/components/Input", until: SHELF_S2_MOVED },
+            { from: "@/components/Form/Label", to: "@/components/Input/Label", until: SHELF_S2_MOVED, exact: true },
+            { from: "@/components/Form/FilePickButton", to: "@/components/Input/FilePickButton", until: SHELF_S2_MOVED },
+            { from: "@/components/Form/utils", to: "@/components/Input/options", until: SHELF_S2_MOVED, exact: true },
+            // 注文 09: Form の残りは閉じた lib formSuite の入口 1 本、MediaHandler は mediaInputSuite(上の行より後 = 先に上の行が当たる)
+            { from: "@/components/Form/MediaHandler", to: "@/lib/mediaInputSuite", until: SHELF_S2_MOVED, collapse: true },
+            { from: "@/components/Form", to: "@/lib/formSuite", until: SHELF_S2_MOVED, collapse: true },
+            // 注文 10: useRelationOptions は formSuite へ(残る入口の中で動いた名前は tsc が挙げる)
+            { from: "@/lib/domain/hooks/useRelationOptions", to: "@/lib/formSuite", until: SHELF_S2_MOVED, exact: true },
+            // 注文 11: 棚の単位の中のファイルの道は単位の入口へ(lint entry/only-entries も止める)。Widgets/_shared は SliderParts
+            { from: "@/components/Overlays/Loading/InlineLoader", to: "@/components/Overlays/Loading", until: SHELF_S2_MOVED, exact: true },
+            { from: "@/components/Overlays/Loading/ScreenLoader", to: "@/components/Overlays/Loading", until: SHELF_S2_MOVED, exact: true },
+            { from: "@/components/Overlays/Loading/Spinner", to: "@/components/Overlays/Loading", until: SHELF_S2_MOVED, exact: true },
+            { from: "@/components/Overlays/DetailModal/DetailModal", to: "@/components/Overlays/DetailModal", until: SHELF_S2_MOVED, exact: true },
+            { from: "@/components/Overlays/DetailModal/types", to: "@/components/Overlays/DetailModal", until: SHELF_S2_MOVED, exact: true },
+            { from: "@/components/Overlays/Popover/Popover", to: "@/components/Overlays/Popover", until: SHELF_S2_MOVED, exact: true },
+            { from: "@/components/Overlays/Popover/ConfirmPopover", to: "@/components/Overlays/Popover", until: SHELF_S2_MOVED, exact: true },
+            { from: "@/components/Overlays/Popover/PromptPopover", to: "@/components/Overlays/Popover", until: SHELF_S2_MOVED, exact: true },
+            { from: "@/components/Overlays/Popover/ActionPopover", to: "@/components/Overlays/Popover", until: SHELF_S2_MOVED, exact: true },
+            { from: "@/components/Overlays/Popover/InfoPopover", to: "@/components/Overlays/Popover", until: SHELF_S2_MOVED, exact: true },
+            { from: "@/components/Overlays/Popover/ChecklistPopover", to: "@/components/Overlays/Popover", until: SHELF_S2_MOVED, exact: true },
+            { from: "@/components/Overlays/Popover/SelectPopover", to: "@/components/Overlays/Popover", until: SHELF_S2_MOVED, exact: true },
+            { from: "@/components/Overlays/Popover/PopoverAsyncContent", to: "@/components/Overlays/Popover", until: SHELF_S2_MOVED, exact: true },
+            { from: "@/components/Overlays/ImageViewer/Provider", to: "@/components/Overlays/ImageViewer", until: SHELF_S2_MOVED, exact: true },
+            { from: "@/components/Overlays/ImageViewer/ZoomableImage", to: "@/components/Overlays/ImageViewer", until: SHELF_S2_MOVED, exact: true },
+            { from: "@/components/Overlays/ImageViewer/context", to: "@/components/Overlays/ImageViewer", until: SHELF_S2_MOVED, exact: true },
+            { from: "@/components/Primitives/Carousel/Carousel", to: "@/components/Primitives/Carousel", until: SHELF_S2_MOVED, exact: true },
+            { from: "@/components/Input/AsyncOptionSource/AsyncOptionListStates", to: "@/components/Input/AsyncOptionSource", until: SHELF_S2_MOVED, exact: true },
+            { from: "@/components/Widgets/_shared", to: "@/components/Widgets/SliderParts", until: SHELF_S2_MOVED, collapse: true },
+            { from: "@/components/Functional/FirebaseAnalytics", to: "@/app/_mounts/FirebaseAnalytics", until: SHELF_S2_MOVED, exact: true },
           ],
         },
       ],
@@ -377,13 +427,13 @@ const config = [
   },
   // 型の表の外で fieldType の名前を比べない（番人。詳細: eslint-rules/field-type-guard.mjs・src/lib/domain/README.md「番人」）。
   // 強さはリポジトリ単位: 上流リポ（目録の先頭の節）= error、fork = warn（fork に残る上流の旧版の写しで fork の lint を止めない）。
-  // 対象外: 表そのもの（src/lib/domain/fields/）・型名の union（Field/types.ts。表との突き合わせは pnpm test src/components/Form/FieldRenderer/defaultValueBuilder.test.ts）・テストだけ。
+  // 対象外: 表そのもの（src/lib/domain/fields/）・型名の union（Field/types.ts。表との突き合わせは pnpm test src/lib/formSuite/FieldRenderer/defaultValueBuilder.test.ts）・テストだけ。
   // 決め打ちの許可リストは無い（型の答えが要る所は表の属性・述語を足して引く）
   {
     files: ["src/**/*.{ts,tsx}", "scripts/structure/domain/**/*.mjs", "scripts/structure/role/**/*.mjs"],
     ignores: [
       "src/lib/domain/fields/**",
-      "src/components/Form/Field/types.ts",
+      "src/lib/formSuite/Field/types.ts",
       "**/*.test.{ts,tsx,mjs,mts}",
       "scripts/structure/domain/tests/**",
     ],
@@ -538,14 +588,6 @@ const config = [
       "core-ui-guards/no-guard-in-part": libOwnership.isRoot ? ["error", { allow: CORE_UI_GUARDS_ALLOW }] : "off",
     },
   },
-  // core の部品は入口だけを読む(全 Tier で error。詳細: eslint-rules/core-ui-entry.mjs)
-  {
-    files: ["src/**/*.{ts,tsx}"],
-    plugins: { "core-ui-entry": coreUiEntryPlugin },
-    rules: {
-      "core-ui-entry/no-inner-import": "error",
-    },
-  },
   // ルームロジック (servers/room にバンドルされる) の純度制約。
   // Node/Next/DB import を静的に遮断する (詳細: eslint-rules/realtime-room-purity.mjs)。
   {
@@ -558,7 +600,7 @@ const config = [
   // 上書きファイル(src/config/{lib,features,layout,proxies} と基盤の上書き featureGate)の 2 規則(設定 D34・D35・D38・D91・L1.19・L1.31。詳細: eslint-rules/config-overrides.mjs, src/config/README.md)。
   // 新しいフォルダだけが対象なので全 Tier error(縮む表なし)。fork に残る古い src/config/app・ui・documents と直下のファイルには掛けない
   // - literal-only: 上書きは値のリテラル。読めるのは型・process.env・@/business・持ち主が overrideImports で宣言した指定子だけ
-  // - owner-reads-only: 上書きを読めるのは持ち主の config.ts(描画用は config.ui.ts)だけ。lib の中は lib-entry の持ち分
+  // - owner-reads-only: 上書きを読めるのは持ち主の config.ts(描画用は config.ui.ts)だけ。lib の中は entry/only-entries の持ち分
   {
     files: ["src/config/{lib,features,layout,proxies,featureGate}/*.config.ts"],
     plugins: { "config-overrides": configOverridesPlugin },

@@ -12,12 +12,14 @@
 
 import { useMemo } from "react";
 
-import { Button } from "@/components/Form/Button";
-import { Input, SelectInput, Textarea } from "@/components/Form/Input/Manual";
-import { Label } from "@/components/Form/Label";
+import { Button } from "@/components/Button/Button";
+import { Input } from "@/components/Input/Input";
+import { SelectInput } from "@/components/Input/Select";
+import { Textarea } from "@/components/Input/Textarea";
+import { Label } from "@/components/Input/Label";
 import { Flex } from "@/components/Layout/Flex";
 import { Stack } from "@/components/Layout/Stack";
-import { InlineLoader } from "@/components/Overlays/Loading/InlineLoader";
+import { InlineLoader } from "@/components/Overlays/Loading";
 import Modal from "@/components/Overlays/Modal";
 import { ConfirmPopover, PromptPopover } from "@/components/Overlays/Popover";
 import TabbedModal from "@/components/Overlays/TabbedModal";

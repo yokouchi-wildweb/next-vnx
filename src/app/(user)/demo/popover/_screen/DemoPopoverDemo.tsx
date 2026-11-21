@@ -6,7 +6,7 @@
 import { useState, useCallback } from "react";
 import { Edit, Copy, Trash, MoreVertical, Settings, Send, Archive, Star } from "lucide-react";
 
-import { Button } from "@/components/Form/Button/Button";
+import { Button } from "@/components/Button/Button";
 import { Section } from "@/components/Layout/Section";
 import { Block } from "@/components/Layout/Block";
 import { Stack } from "@/components/Layout/Stack";
@@ -32,7 +32,7 @@ import useSWR from "swr";
 import { sampleClient } from "@/features/sample/services/client/sampleClient";
 import type { SampleWithRelations } from "@/features/sample/entities/model";
 import { Flex } from "@/components/Layout/Flex";
-import { InlineLoader } from "@/components/Overlays/Loading/InlineLoader";
+import { InlineLoader } from "@/components/Overlays/Loading";
 import { Tooltip } from "@/components/Overlays/Tooltip";
 import { HoverCard } from "@/components/Overlays/HoverCard";
 import { domainDisplay as sampleDisplay } from "@/features/sample/entities/display";
