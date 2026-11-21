@@ -518,3 +518,5 @@
 - id:20261117-100120-control-height | date:2026-11-21T10:18:07Z | commit:e13bb166d | upstream:292b35715ca50bf9a5d4ffc96fcb335dede41aa5 | notes:visual: md buttons 44px below 640px (was 40), inputs 44/40px (was 50/46) — upstream look change, nothing for the fork to set
 - id:20261117-163825-form-text-color | date:2026-11-21T10:23:52Z | commit:f9bf90a5b | upstream:cb4cf43d00bbf99d3d18a1b8a7bbbd487d7c9435 | notes:-
 - id:20261117-173914-test-file-time-limit | date:2026-11-21T10:23:52Z | commit:a3f7a4d14 | upstream:e1728fbbc9fd146b03b210ad0a50b98b1e373066 | notes:this segment holds the upstream fix the tool named for J414's deferred typecheck (clears:113)
+- id:20261117-181158-test-force-exit | date:2026-11-21T10:23:54Z | commit:507cc075c | upstream:d59dcba44d73c580b4b556172def144f09feaa02 | notes:-
+- id:20261117-060703-loading-parts | date:2026-11-21T10:23:54Z | commit:a95e155d2 | upstream:bc36839cbf2a43c0422e8e01a8d75257316ba42a | notes:-
