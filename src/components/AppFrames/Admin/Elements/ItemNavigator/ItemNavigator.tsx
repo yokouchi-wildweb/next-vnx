@@ -27,8 +27,10 @@ export function ItemNavigator<T extends { id: string }>({
   isLoading = false,
   disabled = false,
   label = "切り替え",
+  labelClassName,
   placeholder,
   className,
+  selectClassName,
 }: ItemNavigatorProps<T>) {
   const router = useRouter();
 
@@ -46,7 +48,7 @@ export function ItemNavigator<T extends { id: string }>({
 
   return (
     <Flex align="center" gap="xs" className={cn("min-w-0", className)}>
-      <span className="shrink-0 text-sm text-muted-foreground">{label}</span>
+      <span className={cn("shrink-0 text-sm text-muted-foreground", labelClassName)}>{label}</span>
       <SelectInput
         value={currentId}
         onChange={handleChange}
@@ -54,7 +56,7 @@ export function ItemNavigator<T extends { id: string }>({
         disabled={disabled || isLoading}
         showPlaceholderOption={false}
         placeholder={placeholder}
-        className="min-w-[160px] max-w-[240px]"
+        className={cn("min-w-[160px] max-w-[240px]", selectClassName)}
       />
     </Flex>
   );
