@@ -296,3 +296,5 @@
 - id:20261105-131310-cron-task-override-rename | date:2026-11-21T05:21:40Z | commit:c15ac2593 | upstream:1950e06d4817ab83ae85258ae63db4f6546dbc7f | notes:-
 - id:20261105-132947-standalone-upload-failure | date:2026-11-21T05:21:41Z | commit:42b890787 | upstream:f13db31422083cec4491f5effd598b378b8ca7c0 | notes:-
 - id:20261105-140526-admin-bulk-action-receptacle | date:2026-11-21T05:21:41Z | commit:2e36c2da2 | upstream:450c7e0613eff31e86b8ee55213d5b1b51b8f766 | notes:ra2 bulkActions= hits are upstream screens (demo/popover, bank-transfer-reviews) and generated tables only, no hand-written fork bulk action; ra3/ra4 n/a; sample* / _template untouched by the run (already upstream form)
+- id:20261105-182611-extension-items-coin-sources | date:2026-11-21T05:21:41Z | commit:d27a1e6a6 | upstream:3f3cc13362f72ccf7e854a65f6235b1dc1738148 | notes:fixes commit:1324eedb (#80)
+- id:20261105-183808-pick-check-stacks-clean-fixes | date:2026-11-21T05:21:42Z | commit:ad487cb5e | upstream:10531c8a532bfbaf158183f5f89ddec2425dea28 | notes:shortcuts.md has no fork entries below the marker
