@@ -45,6 +45,9 @@ import { RecordSelectionTable } from "@/lib/tableSuite";
 />
 ```
 
+- `canSelectRow?: (item, index) => boolean`: 選べない行はチェックが押せず(disabled)、ヘッダーの全部の選択にも入らない(未指定 = 全部選べる)
+- `rangeSelect?: boolean`: shift を押した行 / チェックのクリックで、前に切り替えた行から今の行までを同じ値にする(既定 false)
+
 #### 選択の出し方（selectionMode）
 
 `selectionMode`（既定 `"onSelect"`）はチェックと一括操作バーをいつ出すか。RecordSelectionTable と RecordSelectionList で同じ。
@@ -80,6 +83,41 @@ import { BulkActionItems, RecordSelectionList, selectBulkActions } from "@/lib/t
   )}
 </InfiniteScrollList>
 ```
+
+### 選択のフックと一括操作のバー（表の外で使う）
+
+カードの一覧など表でない所の選択は、RecordSelectionTable と同じ状態のフック `useRecordSelection` と一括操作のバー `BulkActionBar` を入口から使う(見た目は呼び手が持つ)。選択の状態を自前の `Set` で組まない。
+
+```tsx
+import { BulkActionBar, useRecordSelection } from "@/lib/tableSuite";
+
+const selection = useRecordSelection({
+  items,
+  getKey: (item) => item.id,
+  canSelect: (item) => item.status !== "locked", // 任意
+  rangeSelect: true, // 任意: shift で範囲
+});
+
+<BulkActionBar selection={selection.bulkSelection} bulkActions={(s) => <Button onClick={() => move(s.selectedIds)}>移す</Button>} />
+{items.map((item) => (
+  <Card
+    key={item.id}
+    selected={selection.selectedKeySet.has(item.id)}
+    disabled={!selection.isSelectable(item.id)}
+    onClick={(e) => selection.toggle(item.id, { shiftKey: e.shiftKey })}
+  />
+))}
+```
+
+| 戻り値 | 説明 |
+|---|---|
+| `selectedKeySet` / `selectedKeys` / `selectedRows` | 今の選択 |
+| `isAllSelected` / `isPartialSelection` | 選べる行を全部選んだか / 一部か |
+| `toggle(key, { checked?, shiftKey? })` / `toggleAll(checked)` / `clear()` | 切り替え(`checked` 未指定 = 今の逆) |
+| `isSelectable(key)` | `canSelect` で選べる行か |
+| `bulkSelection` | `BulkActionBar` の `selection` にそのまま渡す形 |
+
+制御するときは `selectedKeys` と `onSelectionChange`、非制御の初期値は `defaultSelectedKeys`(RecordSelectionTable と同じ)。
 
 ### 一括操作の受け口（管理一覧）
 
@@ -205,7 +243,19 @@ const sortedItems = useMemo(() => sortItems(items, sort), [items, sort]);
 ```
 
 `sortItems(items, sort)` は sort 未指定時は元の配列をそのまま返す（コピーしない）。
-null/undefined は末尾、文字列は `localeCompare("ja")` で比較。
+null/undefined は昇順で末尾・降順で先頭（比較を反転するため）、文字列は `localeCompare("ja")` で比較。
+
+3 つ目の引数 `options`（任意）:
+
+- `getValue: (item, field) => unknown`: 並べる値の取り出し（未指定 = `item[field]`）。入れ子の値・派生の値で並べるとき。数字の形の文字列を数として並べるなら `Number(…)` を返す
+- `nulls: "last" | "first"`: null / undefined を向きによらず末尾 / 先頭に置く
+
+```tsx
+const sorted = useMemo(
+  () => sortItems(items, sort, { getValue: (row, field) => (field === "hp" ? row.stats.hp : row[field]), nulls: "last" }),
+  [items, sort],
+);
+```
 
 ### サーバーサイドソート（ページネーション対応）
 
@@ -270,7 +320,7 @@ const columns = buildDomainColumns<Sample>({
 
 | 関数 | 用途 |
 |---|---|
-| `sortItems(items, sort?)` | クライアントサイドソート |
+| `sortItems(items, sort?, options?)` | クライアントサイドソート（options: `getValue`・`nulls`） |
 | `serializeSortState(sort)` | SortState → URL文字列（例: `"name.asc"`） |
 | `parseSortState(value?)` | URL文字列 → SortState |
 | `toOrderBySpec(sort)` | SortState → CRUD の OrderBySpec |
@@ -364,6 +414,8 @@ reorderable={{
 | `cellPaddingX` | `PaddingSize` | `"sm"` | セルの水平パディング |
 | `cellPaddingY` | `PaddingSize` | `"none"` | セルの垂直パディング |
 | `disableRowHover` | `boolean` | `false` | 行ホバー時の背景色変更を無効化 |
+| `scrollContainerRef` / `bottomSentinelRef` | `Ref<HTMLDivElement>` | - | スクロール領域の div / 最下部の sentinel(無限スクロールの IntersectionObserver の root / target) |
+| `infiniteFooter` | `InfiniteTableFooterProps` | - | 表の中の無限スクロールの足元(下の「無限スクロールの足元」) |
 
 ### カラム幅
 
@@ -441,6 +493,40 @@ const fullWidthRows: FullWidthRow[] = [
 - `afterIndex` が items の範囲を超える場合は末尾に丸められる。items が空のときはすべて先頭に描画される
 - セルは `p-0` で描画されるため、パディングは `render` 内で自分で付ける
 - **`afterIndex` は現在の items に対する位置**。ソート・ページ変更などで items が変わる際は使用側が再計算する責任を持つ（ページネーション環境ではサーバー側で位置を算出して渡すことを推奨）
+
+### 印刷の表（variant="print"）
+
+DataTable に `variant="print"` を渡すと印刷の表になる: スクロールの箱を付けない（`maxHeight` / `scrollContainerRef` は効かない）、小さな文字（text-xs）、セルに素の罫線、行の hover と縞なし。印刷の場所（portal・印刷用の CSS）と `window.print()` は呼び手が持つ。選択・編集の表には無い。
+
+```tsx
+<DataTable items={rows} columns={columns} variant="print" className="print-area" />
+```
+
+鍵と値の表（行ごとにセルの数が違う「項目名: 値」）は DataTable でなく `DetailTable`（`@/components/Overlays/DetailModal`、src/components/Overlays/README.md「DetailModal」）。
+
+### 無限スクロールの足元（infiniteFooter）
+
+表のスクロール領域の中で続きを読むとき(`maxHeight` で表が自分でスクロールする)、フックの `sentinelRef` を `bottomSentinelRef` に、`isFetchingMore` / `hasMore` / `total` を `infiniteFooter` に渡す。スクロール領域の中・表の下・sentinel の直前に、読み込み中(Spinner +「読み込み中...」)と、続きが無くなったときの終端(`total` があれば「全 N 件を表示しました」、無ければ `completedText`)が出る。待機中は何も出さない。DataTable・RecordSelectionTable・EditableGridTable で同じ。表をページ全体のスクロールで読む(`maxHeight="none"`)なら、表を `InfiniteScrollList` で包む方(`src/components/Widgets/InfiniteScrollList/README.md`)。
+
+```tsx
+const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
+const { items, total, isFetchingMore, hasMore, sentinelRef } = useMyRows({ observerOptions: { root: scrollEl } });
+
+<DataTable
+  items={items}
+  columns={columns}
+  scrollContainerRef={setScrollEl}
+  bottomSentinelRef={sentinelRef}
+  infiniteFooter={{ isFetchingMore, hasMore, total }}
+/>
+```
+
+| key | 型 | 説明 |
+|---|---|---|
+| `isFetchingMore` / `hasMore` | `boolean` | フックの値 |
+| `total` | `number \| null` | 全件数(任意)。あれば終端が「全 N 件を表示しました」 |
+| `completedText` | `ReactNode` | `total` が無いときの終端の文(既定「すべて表示しました」) |
+| `fetchingMoreNode` / `completedNode` | `ReactNode` | 読み込み中 / 終端の差し替え(`completedNode={null}` で終端を出さない) |
 
 ## ディレクトリ構造
 
