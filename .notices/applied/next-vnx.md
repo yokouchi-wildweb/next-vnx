@@ -292,3 +292,5 @@
 - id:20261105-140927-config-pre-shelf | date:2026-11-21T05:18:56Z | commit:a23e10b81 | upstream:1d3aa6965f4136206c532fbf77a18cf283afc028 | notes:step-2 greps (old paths, deep relative ../config) 0 hits after the fix; no fork side-effect import of coupon/registerHandler, no fork copy of CouponInput / CurrencyPurchase; test:feature-gate 19/19; job check ok on 3516a7d6f + b323d196c
 - id:20261105-125331-infinite-list-initial-retry | date:2026-11-21T05:20:27Z | commit:5a5d0dfb0 | upstream:28f063f5af7b86af9e4ae9587da4444a98aa9633 | notes:-
 - id:20261105-125909-remove-unused-core-ui-parts | date:2026-11-21T05:20:27Z | commit:b93cd7ccd | upstream:73e10568e44fb2a095a729bcf79b9d13173e3e0c | notes:-
+- id:20261105-130613-use-in-view-only-observer | date:2026-11-21T05:21:40Z | commit:a08b84eaa | upstream:0edfc300073c03d7befba13e36b167fc8d0ebbfe | notes:-
+- id:20261105-131310-cron-task-override-rename | date:2026-11-21T05:21:40Z | commit:c15ac2593 | upstream:1950e06d4817ab83ae85258ae63db4f6546dbc7f | notes:-
