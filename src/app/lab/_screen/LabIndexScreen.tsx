@@ -3,7 +3,7 @@
  * Lab - 実験場一覧
  * 画面モックを作成し、engine/ への汎用化を検討する場所
  */
-import type { ScreenProps } from "@/lib/screens/types";
+import type { ScreenProps } from "@/lib/screens";
 import Link from 'next/link'
 import { loadLabIndexScreen } from './loader'
 

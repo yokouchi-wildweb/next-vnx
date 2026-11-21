@@ -6,7 +6,7 @@
  */
 import { NextRequest, NextResponse } from "next/server"
 import { createApiRoute } from "@/wiring/apiRoute"
-import { ADMIN_OR_DEBUGGER_RULE } from "@/config/app/domain-api-access.config"
+import { ADMIN_OR_DEBUGGER_RULE } from "@/lib/domainAccess"
 import Anthropic from "@anthropic-ai/sdk"
 import {
   NPCDialogueRequest,
