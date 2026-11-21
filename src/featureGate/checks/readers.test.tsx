@@ -9,17 +9,27 @@ import { test } from "node:test";
 
 import { demoHref, groupDemoPagesByCategory } from "@/app/(user)/demo/_data/demoPages";
 import { demoPages } from "@/app/(user)/demo/extensions/demoPages";
-import { gate, type FeatureName, type GatedFeatureRule } from "@/featureGate";
-import { rules } from "@/featureGate/node";
+import { gate, type FeatureName, type GatedFeatureRule, type GeneratedFeatureRule } from "@/featureGate";
+import { rules as generatedRules } from "@/featureGate/extensions/rules";
+import { derivedPaths, rules } from "@/featureGate/node";
+import { coveredPatternsOf, overrideSwitches } from "@/featureGate/ruleList";
+import type { DerivedPath } from "@/featureGate/ruleList";
 import { menuItems } from "@/features/core/admin/extensions/menuItems";
 import { matchesPath } from "@/lib/pathPattern/index.mjs";
 
 import { adminSidebar, adminSidebarHrefs } from "./adminSidebar";
 
 function withRules<T>(states: Partial<Record<FeatureName, boolean>>, fn: () => T): T {
-  const saved = new Map<GatedFeatureRule, GatedFeatureRule["enabled"]>();
-  for (const rule of rules) {
+  // 生成一覧の規則の値(自分の値)を差し替える: 判定は依存先(dependsOn)まで解くので、親を閉じれば子も閉じる
+  const saved = new Map<GeneratedFeatureRule, GeneratedFeatureRule["enabled"]>();
+  const savedDefaults = new Map<GeneratedFeatureRule, boolean | undefined>();
+  // fork の switches.config.ts の値も外す(規則の値を作り物だけで決める)
+  const restoreSwitches = overrideSwitches();
+  for (const rule of generatedRules) {
     saved.set(rule, rule.enabled);
+    // 入切の既定(defaultEnabled)も外し、開閉は enabled の差し替えだけで決める
+    savedDefaults.set(rule, rule.defaultEnabled);
+    rule.defaultEnabled = undefined;
     const state = states[rule.name];
     rule.enabled = () => state ?? true;
   }
@@ -27,10 +37,13 @@ function withRules<T>(states: Partial<Record<FeatureName, boolean>>, fn: () => T
     return fn();
   } finally {
     for (const [rule, enabled] of saved) rule.enabled = enabled;
+    for (const [rule, value] of savedDefaults) rule.defaultEnabled = value;
+    restoreSwitches();
   }
 }
 
-const closedBy = (rule: GatedFeatureRule, href: string) => rule.pathPatterns.some((p) => matchesPath(href.split(/[?#]/)[0], p));
+// 規則を閉じれば閉じる住所 = 自分の住所 + ドメインの導出の住所 + 依存元の住所(coveredPatternsOf)
+const closedBy = (rule: GatedFeatureRule, href: string) => coveredPatternsOf(rule).some((p) => matchesPath(href.split(/[?#]/)[0], p));
 
 test("サイドバー: 規則を 1 つずつ閉じ、その住所の行が無く(redirectTo 付きも)、他の行は全部開いたときと同じ。行の無いカテゴリーは描かない", () => {
   const allHrefs = withRules({}, () => adminSidebarHrefs());
@@ -47,7 +60,7 @@ test("サイドバー: 規則を 1 つずつ閉じ、その住所の行が無く
 test("サイドバー: sampleDomain を閉じると sample の行が無く、行の無くなった「データ管理」も描かない", () => {
   const sample = rules.find((r) => r.name === "sampleDomain");
   assert.ok(sample);
-  const isSample = (href: string) => sample.pathPatterns.some((p) => matchesPath(href, p));
+  const isSample = (href: string) => coveredPatternsOf(sample).some((p) => matchesPath(href, p));
   assert.ok(withRules({}, () => adminSidebarHrefs()).some(isSample), "メニューに sample の行がある前提");
   withRules({ sampleDomain: false }, () => {
     assert.equal(adminSidebarHrefs().filter(isSample).length, 0);
@@ -65,7 +78,8 @@ test("サイドバー: 銀行振込レビューを閉じると「リクエスト
 test("/demo: sampleDomain を閉じると sample のデモが一覧と数から消える。どの規則を閉じても一覧に閉じた住所が無く、数は一覧と同じ", () => {
   const sample = rules.find((r) => r.name === "sampleDomain");
   assert.ok(sample);
-  const sampleDemos = demoPages.filter((page) => sample.pathPatterns.some((p) => matchesPath(demoHref(page), p)));
+  // サンプルを読むデモ画面は小さな機能 demoSampleDomain(sampleDomain に dependsOn)の住所 = sampleDomain を閉じれば閉じる住所
+  const sampleDemos = demoPages.filter((page) => coveredPatternsOf(sample).some((p) => matchesPath(demoHref(page), p)));
   assert.ok(sampleDemos.length > 0, "sample のデモがある前提");
   withRules({ sampleDomain: false }, () => {
     const pages = gate.filter(demoPages, demoHref);
@@ -82,18 +96,18 @@ test("/demo: sampleDomain を閉じると sample のデモが一覧と数から�
   }
 });
 
-test("設定の節(L1.17): 規則の settingPaths(節の feature から導く /admin/settings/<key>)が閉じると、サイドバーの行が消え、既定の節は次の開いた節", async () => {
+test("設定の節(L1.17・D34 K4): 節の feature が名指す機能が閉じると節の住所(/admin/settings/<key>)が閉じ、サイドバーの行が消え、既定の節は次の開いた節", async () => {
   const { sections } = await import("@/features/core/setting/extensions/sections");
   const { firstOpenSection, settingSectionHref } = await import("@/features/core/setting/utils/sectionForm");
   const sample = rules.find((r) => r.name === "sampleDomain");
   assert.ok(sample);
-  // fixture: general 節が feature: "sampleDomain" を持つときの生成一覧の項目(生成器が settingPaths を pathPatterns の後ろに足す)
-  const savedPatterns = sample.pathPatterns;
-  const savedSettingPaths = sample.settingPaths;
+  // fixture: general 節が feature: "sampleDomain" を持つときの導出の住所(生成一覧の settingSections から ruleList が作る項目)を一時的に足す
   const href = settingSectionHref("general");
-  sample.pathPatterns = [...savedPatterns, href];
-  sample.settingPaths = [href];
+  const paths = derivedPaths as DerivedPath[];
+  const added: DerivedPath = { pattern: href, kind: "setting", folders: [], features: ["sampleDomain"] };
+  paths.push(added);
   try {
+    assert.ok(!sample.pathPatterns.includes(href), "節の住所は機能の pathPatterns に入れない");
     withRules({ sampleDomain: false }, () => {
       const hrefs = adminSidebarHrefs();
       assert.ok(!hrefs.includes(href));
@@ -105,7 +119,6 @@ test("設定の節(L1.17): 規則の settingPaths(節の feature から導く /a
       assert.ok(adminSidebarHrefs().includes(href));
     });
   } finally {
-    sample.pathPatterns = savedPatterns;
-    sample.settingPaths = savedSettingPaths;
+    paths.splice(paths.indexOf(added), 1);
   }
 });

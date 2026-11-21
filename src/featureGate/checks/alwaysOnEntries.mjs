@@ -4,7 +4,7 @@
 // 機能を閉じる規則(features を持つもの)の機能が無効なら、その表は db:push で作られない。それでも常に動く処理が
 // その機能のフォルダを import していたら、無効なときに無い表を読む。そこで常時実行の入口ごとに「閉じられるか」を見る:
 // - cron の task.ts(種類 cronTask): タスクの住所 /api/cron/<name> を、import した機能のフォルダを features に持つ規則の全部が
-//   pathPatterns で覆う(住所は生成器が task の import から cronPaths に導く。閉じた機能のタスクは route・pnpm task・pnpm generate cron が住所で飛ばす。enabled は見ない)
+//   pathPatterns で覆う(読み手は withCoveredPatterns で規則のドメインの導出の住所を足して渡す。住所は生成器が task の import から cronTasks・cronPaths に導く。閉じた機能のタスクは route・pnpm task・pnpm generate cron が住所で飛ばす。enabled は見ない)
 // - 宣言の alwaysOn: true の点の項目(後片付け・照合、種類 alwaysOnItem): enabled(config を読む同期関数)がある(式の中身までは見ない)
 // - fork の手書きの登録表: import した名前の使い所(import 行以外)が全部 `...(<条件> ? [ ... ] : [])` の内側
 // - それ以外(常に読み込まれる結線など): 理由付きの例外表にある
@@ -78,15 +78,15 @@ export function cronTaskPathOf(file) {
  * cron のタスクの住所を、import した機能のフォルダを持つ規則が全部閉じるか。覆わない規則の名前を返す
  * @param {string} taskPath /api/cron/<name>
  * @param {string[]} sources import 元(@/features/…)
- * @param {{ name: string, features?: string[], pathPatterns: string[] }[]} rules
+ * @param {{ name: string, domains?: string[], pathPatterns: string[] }[]} rules
  */
 export function rulesNotCoveringCronTask(taskPath, sources, rules) {
-  const owners = rules.filter((rule) => (rule.features ?? []).some((folder) => sources.some((source) => folderSourcePattern(folder).test(source))));
+  const owners = rules.filter((rule) => (rule.domains ?? []).some((folder) => sources.some((source) => folderSourcePattern(folder).test(source))));
   return owners.filter((rule) => !rule.pathPatterns.some((pattern) => matchesPath(taskPath, pattern))).map((rule) => rule.name);
 }
 
 // 規則のファイル(src/featureGate/rules/)が自分の機能のドメインの config(src/features/<d>/config.ts、入切の値だけ)を読むのは閉じ漏れでない
-// (L1.18: 入切の値は各機能のドメインの config。pnpm generate domain の closable のひな形がこの形を書く)。config が値以外に届くかは到達の検査
+// (入切でない条件の値、例 決済の自社振込が選べるか。入切そのものは規則の defaultEnabled と switches.config.ts、D35)。config が値以外に届くかは到達の検査
 // (pnpm test src/featureGate/checks/reachability.test.mjs: 入口から services・drizzle・server-only に届かない)が見る
 const RULE_FILE = /^src\/featureGate\/rules\//;
 const DOMAIN_CONFIG = /^@\/features\/(?:core\/)?[^/]+\/config$/;
@@ -95,12 +95,12 @@ export const isRuleConfigImport = (path, source) => RULE_FILE.test(path) && DOMA
 /**
  * 入口の判定
  * @param {{ path: string, text: string, kind: "cronTask" | "alwaysOnItem" | "registry" | "wiring" }[]} entries
- * @param {{ name: string, features?: string[], pathPatterns: string[] }[]} rules 規則(features を持つものが対象。cronTask の住所の判定にも使う)
+ * @param {{ name: string, domains?: string[], pathPatterns: string[] }[]} rules 規則(features を持つものが対象。cronTask の住所の判定にも使う)
  * @param {Record<string, string>} exceptions 結線の例外表(path → 理由)
  * @returns {{ problems: string[], hits: string[], usedExceptions: string[] }} hits = 該当した入口(path: 種類)
  */
 export function judgeAlwaysOnEntries(entries, rules, exceptions) {
-  const folders = [...new Set(rules.flatMap((rule) => rule.features ?? []))];
+  const folders = [...new Set(rules.flatMap((rule) => rule.domains ?? []))];
   const patterns = folders.map(folderSourcePattern);
   const problems = [];
   const hits = [];

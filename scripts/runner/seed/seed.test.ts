@@ -31,14 +31,20 @@ test("走査: core と業務のドメインの seed.ts をドメイン名で集�
   }
 });
 
-test("閉じた機能: そのフォルダを features に持つ閉じた規則の名前、開いていれば null", () => {
+test("閉じた機能: そのフォルダを domains に持つ閉じた規則の名前、開いていれば null", () => {
   const closedBy = closedByOf([
-    { name: "shopRule", features: ["shop"], enabled: () => false },
-    { name: "walletRule", features: ["core/wallet"], enabled: () => true },
+    { name: "shopRule", domains: ["shop"], enabled: () => false },
+    { name: "walletRule", domains: ["core/wallet"], enabled: () => true },
   ]);
   assert.equal(closedBy("shop"), "shopRule");
   assert.equal(closedBy("core/wallet"), null);
   assert.equal(closedBy("core/user"), null);
+});
+
+test("閉じたドメイン: 2 つの規則が持つドメインは片方が開なら開、両方閉なら一覧の順で最初の規則の名前", () => {
+  const rule = (name: string, open: boolean) => ({ name, domains: ["core/userTag"], enabled: () => open });
+  assert.equal(closedByOf([rule("users", false), rule("demoUsers", true)])("core/userTag"), null);
+  assert.equal(closedByOf([rule("users", false), rule("demoUsers", false)])("core/userTag"), "users");
 });
 
 const entry = (domain: string, seed: ReturnType<typeof defineSeed>, closedBy: string | null = null): SeedEntry => ({ domain, folder: domain, file: `src/features/${domain}/seed.ts`, seed, closedBy });
