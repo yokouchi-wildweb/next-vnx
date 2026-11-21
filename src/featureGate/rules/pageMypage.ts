@@ -1,22 +1,13 @@
 // src/featureGate/rules/pageMypage.ts
 // upstream の画面のスイッチ: マイページ全体(upstream の画面だけを完全一致で。fork が /mypage の下に足したページは止めない)
-
-import { APP_FEATURES } from "@/config/app/app-features.config";
+// マイページの画面の一部(アカウントの 5 画面・その他の操作)は各規則が pageMypage に dependsOn する(住所は子だけが持つ、D25・D34)。
+// 紹介・休会・退会の画面は機能がマイページに依存しないので、両方に依存する小さな機能 mypageInvite・mypagePause・mypageWithdraw が持つ(L3.2)
 
 import type { FeatureGateRule } from "@/featureGate";
 
 export const rule: FeatureGateRule = {
   pathPatterns: [
     "=/mypage",
-    "=/mypage/account",
-    "=/mypage/account/email",
-    "=/mypage/account/password",
-    "=/mypage/account/phone",
-    "=/mypage/account/profile",
-    "=/mypage/invite",
-    "=/mypage/other",
-    "=/mypage/pause",
-    "=/mypage/withdraw",
   ],
-  enabled: () => APP_FEATURES.pages.mypage,
+  defaultEnabled: true,
 };
