@@ -211,7 +211,8 @@ storage://<pub|priv>/<purposeId>/<ledgerId>.<ext>
 - sharp で描き直す。sharp（ネイティブ）は初回の呼び出しで読み込む（`@/lib/storage/server` を使うだけのルートの起動を重くしない）
 - メタデータを書く API（`withMetadata` / `keepExif` / `keepIccProfile` など）は呼ばない。EXIF（位置情報を含む）・XMP・IPTC・ICC を残さない
 - **ICC**: sRGB に変換してから落とす（sharp の既定）。P3 などの広色域は、P3 画面での鮮やかさが少し落ちる。標準プロファイルへの置き換え（P3 保持）は持たない
-- 出力は入力と同じ形式（jpeg → jpeg … avif → avif）。縮小はしない
+- 出力は入力と同じ形式（jpeg → jpeg … avif → avif）
+- **縮め直し**: 用途に `image`（画像の縮小の指定）があれば、静止画の長い辺が `maxDimension` を超えるとき縦横比を保って縮める（向きを直した後の寸法で。拡大はしない。拒否はしない: ブラウザで縮められずに届いた物の最後の守り）。`image.quality` があれば jpeg / webp / avif の画質に使う（省略 = `imageStrip.quality`）。アニメーション（GIF / WebP の複数フレーム）は縮めない。commit・`putFromServer`・`copy` の 3 か所とも同じ（`stripImageMetadata(body, type, options, image)`）。発行の `maxBytes` の検査は原本の大きさで行う（縮め直しは上限を緩めない）
 - **向き**
   - 静止画: EXIF の向きどおりに回転してから向きのタグを捨てる
   - アニメーション: 向き 2〜4（反転・180 度）だけ補正する。5〜8（90 / 270 度回転を含む）は、sharp が複数ページの回転に対応しないため、**回転せずに向きの情報を捨てる**（表示が横倒しになりうる）
@@ -300,12 +301,21 @@ type StoragePurpose = {
   maxPending?: number;               // 省略 = storage.config の defaultMaxPending
   attach?: false;                    // false = 業務行に紐付けない（チャット添付）
   metadata?: "strip" | "keep";       // 画像のメタデータの扱い。省略 = strip（「位置情報の約束」）
+  image?: { maxDimension: number; quality?: number }; // 画像の縮小の指定。省略 = 縮めない（下の「画像の縮小の指定」）
 };
 ```
 
+### 画像の縮小の指定: `image`（`StorageImageSpec`）
+
+- 縮小は**用途ごとに 1 か所**で宣言する（手書きの用途は `purposes/` の項目、生成の用途は domain.json の field.storage）。入力部品の欄（validationRule・FieldConfig）には持たない
+- `maxDimension` = 長い辺の上限（px、1 以上の整数）。超える画像だけを縦横比を保って縮める（小さい画像は描き直さない）。`quality` = 縮めて書き出すときの画質（1〜100 の整数）。省略 = `storage.config` の `imageStrip.quality`
+- 省略 = 縮めない（今までどおり）。上流の core の用途（`user.avatar` ほか）には指定を置かない: 値は fork の画面の都合で決まるので、fork は自分の用途（purposes/ の項目・domain.json）で宣言する。core の用途の値は fork から変えられない（用途の受け口に上書きの口は無く、同じ ID は例外）→ core の用途へ送る前に縮めたい fork は `shrinkImageFile(file, spec)` を直に呼ぶ（例: アバターの切り抜きの後）
+- strip（省略を含む）の画像の用途にだけ書ける。`metadata: "keep"` の用途・画像の型が無い用途に書くと `listStoragePurposeProblems` のエラー（keep はサーバーが描き直さないので、縮小を守らせられない）
+- 守り方: ブラウザが送る前にこの指定で縮め（「送る前の縮小」）、サーバーは描き直しで同じ指定を守らせる（「描き直し」の縮め直し。最後の守り）。どちらも用途の方針（`GET /api/storage/purposes/[purpose]` の `image`）と用途表の同じ値を読む
+
 - allow（既存の DomainApiAccessRule の語彙）と check（任意の判定関数）は AND。暗黙に判定を通る道（admin・system の素通し）は無い
 - `resolveStoragePurpose(map, id)` は、未登録なら `StoragePurposeNotFoundError`（400）を投げる。`findStoragePurpose(map, id)` は未登録で undefined
-- `listStoragePurposeProblems(map)` は用途表の形式を検査する（metadata の値・描き直せない画像の型・画像の無い用途の strip・`user.avatar` の keep を含む）。用途の登録表との結線は `src/features/core/storageObject/services/server/purposeSource.ts` で行う
+- `listStoragePurposeProblems(map)` は用途表の形式を検査する（metadata の値・描き直せない画像の型・画像の無い用途の strip・`user.avatar` の keep・`image` の形と keep / 画像の無い用途への指定を含む）。用途の登録表との結線は `src/features/core/storageObject/services/server/purposeSource.ts` で行う
 
 ## クライアント: `uploadToStorage`
 
@@ -358,12 +368,28 @@ const { cancel } = uploadToStorage(file, {
 
 ### 用途の方針: `GET /api/storage/purposes/[purpose]`
 
-- 応答 `{ metadata: "strip" | "keep" }`（`storageObjectService.describePurpose`。`user.avatar` は常に strip）
+- 応答 `{ metadata: "strip" | "keep", image: { maxDimension, quality? } | null }`（`storageObjectService.describePurpose`。`user.avatar` は常に strip。`image` は用途の縮小の指定、無ければ null）
 - ログイン必須（createApiRoute `authenticated`）。未登録・ID の形式違いは 404。誰が聞いても同じ答えなので `/api/me/` には置かない
 - `Cache-Control: private, max-age=300`
-- クライアントは `purposeMetadataLoader`（`purposePolicy.ts`）が用途ごとに記憶する（ページの寿命の間。同時の呼び出しはまとめる。失敗は記憶せず次で取り直す）。`uploadToStorage` と `usePurposeMetadata` が同じ記憶を共有する
+- クライアントは `purposeMetadataLoader`（`purposePolicy.ts`）が用途ごとに記憶する（ページの寿命の間。同時の呼び出しはまとめる。失敗は記憶せず次で取り直す）。`load` / `peek` は metadata、`loadPolicy` / `peekPolicy` は方針の全体（metadata と image）。`uploadToStorage`・`usePurposeMetadata`・`shrinkImageForPurpose` が同じ記憶を共有する
 - strip で受け付ける画像の型は、サーバーと同じ共有定数 `STRIP_IMAGE_TYPES`（client-safe）を端末が使う。応答には含めない
 - route を列挙・制限している仕組み（独自の proxy・WAF など）では、このパスを通す
+
+### 送る前の縮小: `shrinkImageFile` / `shrinkImageForPurpose`（`client/shrinkImage.ts`）
+
+```ts
+import { shrinkImageFile, shrinkImageForPurpose } from "@/lib/storage/client";
+
+const file = await shrinkImageForPurpose(selected, "album.photo"); // 用途の方針の image で縮める（無ければ元のまま）
+const avatar = await shrinkImageFile(cropped, { maxDimension: 512 }); // 指定で縮める（fork が直に呼ぶ口）
+```
+
+- 縮めるのは jpeg / png / webp の、長い辺が `maxDimension` を超える物だけ。縦横比を保ち、元と同じ型で書き出す（型・拡張子・透過を変えない）。名前と更新日時は元のまま。向きは EXIF どおりに補正してから測る
+- 画質 = `quality / 100`。省略 = `storage.config` の `imageStrip.quality`（jpeg / webp）。png は可逆
+- **元のまま返す**（投げない）: 画像以外・gif・svg・avif・HEIC などの対象外の型 / 長い辺が上限以下 / 縮められない環境 / 読めない・書き出せない（console に警告）/ 書き出しが別の型になった / 縮めた方が大きい。縮められなかった物はそのまま送り、サイズの検査とサーバーの描き直しが最後に守る
+- `shrinkImageForPurpose` は strip の用途で `image` があるときだけ縮める（方針は `purposeMetadataLoader.loadPolicy` の記憶。取得に失敗したら元のまま）。入力部品（MediaUploader / MediaUploaderMulti）はサイズの検査の前にこれを呼ぶ
+- その用途（strip + `image`）では、サーバーが描き直せない画像（HEIC など。`needsClientConversion`）を先に JPEG にしてから縮める（名前は `.jpg`。送る直前の変換を前へ出す。開けなければ元のまま = 送る段で今までどおり止まる）。`image` の無い用途では変換しない（今までどおり送る直前）
+- 描き直しの部品 `ImageCodec` の `resize`（省略可）を使う。`browserImageCodec` は createImageBitmap + OffscreenCanvas / canvas
 
 ### ファイル選択の accept: `pickerAcceptFor(accept, metadata)`
 
