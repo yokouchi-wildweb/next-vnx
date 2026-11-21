@@ -431,3 +431,5 @@
 - id:20261110-154000-user-frame-test-tier1-only | date:2026-11-21T08:15:09Z | commit:b74300822 | upstream:9ea8195efc817a2d4cfecd92fe2b643d9ac7a925 | notes:-
 - id:20261110-164152-fork-providers-test-replace | date:2026-11-21T08:15:11Z | commit:5d54611ed | upstream:9dd88900a27388ec57fe3df557c6c3adbc2cd8e5 | notes:-
 - id:20261110-153453-feature-config-tests-fork-values | date:2026-11-21T08:15:11Z | commit:3f0c9dbef | upstream:b96d25495acac4e0be29ef12475267189a6bde1b | notes:-
+- id:20261110-162319-config-extra-deep-merge | date:2026-11-21T08:15:13Z | commit:65d6bf435 | upstream:2224256baf856c4a6cc6fd4b49857c68e16e3e46 | notes:-
+- id:20261110-164235-wallet-extra-currency-types | date:2026-11-21T08:15:13Z | commit:dc702ceb3 | upstream:151d4348b05f991a289f2f943bdab658be1d79f1 | notes:-
