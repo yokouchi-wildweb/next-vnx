@@ -49,11 +49,11 @@ export function buildOnDeleteOption(behavior) {
 
 /**
  * リレーション先ドメインの表名。domain.json があれば plural、無ければ snake_case 化。
- * features/ と features/core/ の両方を探し、最初に見つかった domain.json だけを見る（壊れていれば snake_case）
+ * domains/ と domains/core/ の両方を探し、最初に見つかった domain.json だけを見る（壊れていれば snake_case）
  */
 export function foreignTableName(workspace, domainName) {
   const domainCamel = toCamelCase(domainName) || domainName;
-  const candidates = [workspace.featurePath(domainCamel, "domain.json"), workspace.featurePath("core", domainCamel, "domain.json")];
+  const candidates = [workspace.domainPath(domainCamel, "domain.json"), workspace.domainPath("core", domainCamel, "domain.json")];
   for (const configPath of candidates) {
     if (workspace.exists(configPath)) {
       const foreignConfig = workspace.readConfigLenient(configPath);

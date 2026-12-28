@@ -1,4 +1,4 @@
-// テスト用: 一時プロジェクト（src/features/_template と domain.json）を作り、生成器を関数として呼ぶ
+// テスト用: 一時プロジェクト（src/domains/_template と domain.json）を作り、生成器を関数として呼ぶ
 
 import fs from "node:fs";
 import os from "node:os";
@@ -16,22 +16,22 @@ export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)
 /**
  * 一時プロジェクトを作る
  * @param {{ templates?: string[], domains?: string[], configs?: Record<string, object>, cleanup: string[] }} options
- *   templates = リポジトリの src/features/_template からコピーする相対パス、domains = リポジトリの domain.json をコピーするドメイン、
+ *   templates = リポジトリの src/domains/_template からコピーする相対パス、domains = リポジトリの domain.json をコピーするドメイン、
  *   configs = 直接書く domain.json（フォルダ名 → 内容）、cleanup = 作った一時ディレクトリを積む配列（after で消す）
  */
 export function makeProject({ templates = [], domains = [], configs = {}, cleanup }) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "dc-test-"));
   cleanup.push(root);
   for (const rel of templates) {
-    fs.cpSync(path.join(repoRoot, "src", "features", "_template", rel), path.join(root, "src", "features", "_template", rel), { recursive: true });
+    fs.cpSync(path.join(repoRoot, "src", "domains", "_template", rel), path.join(root, "src", "domains", "_template", rel), { recursive: true });
   }
   for (const domain of domains) {
-    fs.mkdirSync(path.join(root, "src", "features", domain), { recursive: true });
-    fs.copyFileSync(path.join(repoRoot, "src", "features", domain, "domain.json"), path.join(root, "src", "features", domain, "domain.json"));
+    fs.mkdirSync(path.join(root, "src", "domains", domain), { recursive: true });
+    fs.copyFileSync(path.join(repoRoot, "src", "domains", domain, "domain.json"), path.join(root, "src", "domains", domain, "domain.json"));
   }
   for (const [folder, config] of Object.entries(configs)) {
-    fs.mkdirSync(path.join(root, "src", "features", folder), { recursive: true });
-    fs.writeFileSync(path.join(root, "src", "features", folder, "domain.json"), JSON.stringify(config));
+    fs.mkdirSync(path.join(root, "src", "domains", folder), { recursive: true });
+    fs.writeFileSync(path.join(root, "src", "domains", folder, "domain.json"), JSON.stringify(config));
   }
   return root;
 }

@@ -2,7 +2,7 @@
 
 ## Overview
 
-featureGate の README の Internals を分けた文書(README が 20,000 字を超えるため)。ドメインの開閉・スキーマ・常時実行の入口・依存の検査・門 build の検査・全開スイッチ・守り。
+featureGate の README の Internals を分けた文書(README が 20,000 字を超えるため)。ドメインの開閉・スキーマ・常時実行の入口・依存の検査・段階 build の検査・全開スイッチ・守り。
 
 ## Internals
 
@@ -54,7 +54,7 @@ featureGate の README の Internals を分けた文書(README が 20,000 字を
 | fork の手書きの登録表（下の `registries`） | 使い所を `...(<フラグ> ? [x] : [])` で包む |
 | 常に読み込まれる結線（`src/app/layout.tsx`・`src/wiring/**`・`src/proxies/**`・`src/featureGate/**`） | import しない。避けられないものは理由付きの例外表 |
 
-- 規則のファイル（`rules/<名前>.ts`）が機能のドメインの入切の値 `@/features/<d>/config`（`config.ts`、値だけ）を読むのは閉じ漏れに数えない（入切でない条件の値、例 決済の自社振込が選べるか。入切そのものは規則の `defaultEnabled` と `switches.config.ts`）。`config.ts` が値の外（services・drizzle・server-only）に届くと到達の検査 `pnpm test src/featureGate/checks/reachability.test.mjs` が止める
+- 規則のファイル（`rules/<名前>.ts`）が機能のドメインの入切の値 `@/domains/<d>/config`（`config.ts`、値だけ）を読むのは閉じ漏れに数えない（入切でない条件の値、例 決済の自社振込が選べるか。入切そのものは規則の `defaultEnabled` と `switches.config.ts`）。`config.ts` が値の外（services・drizzle・server-only）に届くと到達の検査 `pnpm test src/featureGate/checks/reachability.test.mjs` が止める
 
 - 上流の例外表はテスト内の `ALWAYS_ON_EXCEPTIONS`（縮む表。当たらなくなった行は失敗）
 - **fork の分は 1 項目 1 ファイルの受け口に理由つきで**: `alwaysOnExceptions/<名前>.ts`(名前は英字始まりの英数字、fork の印は付けない。宣言の点 `alwaysOnExceptions`・`alwaysOnRegistries`)
@@ -85,9 +85,9 @@ featureGate の README の Internals を分けた文書(README が 20,000 字を
 - 強さ: 全 Tier で落とす(区切り gate-s3 から。gate-s2 の間は Tier1 でない repo では表示だけだった)。fork の移行は codemod `.notices/20261105-112509-feature-gate-automation.feature-gate-s3.mjs`(今開いている機能の違反を `required/<規則>.ts` に書き出す。閉じた機能の違反は一覧に出すので手で直す。`.notices/README.md` の codemod の節)
 - 限界: 字面だけを見る。別のモジュールを経由した到達、2 の呼び出しが import の使い所を本当に守っているか、機能どうしの前提(payment が閉じれば wallet の画面も閉じる等)はたどらない
 
-### 門 build の検査(pnpm check proxies: 機能を要する設定の値・明示的に開けた子)
+### 段階 build の検査(pnpm check proxies: 機能を要する設定の値・明示的に開けた子)
 
-設定の値が機能を前提にするのに、その機能が規則の値で閉の組み合わせ(例 wallet の `purchaseRestriction: "phoneVerified"` で `phoneVerification` が閉)は、門 build の `pnpm check proxies`(`scripts/structure/proxies/check.ts`、門番の検査をビルドで止める入口）が失敗にする。
+設定の値が機能を前提にするのに、その機能が規則の値で閉の組み合わせ(例 wallet の `purchaseRestriction: "phoneVerified"` で `phoneVerification` が閉)は、段階 build の `pnpm check proxies`(`scripts/structure/proxies/check.ts`、門番の検査をビルドで止める入口）が失敗にする。
 
 - 判定は `checks/featureRequirements.ts`(地区の地図の宣言 → 持ち主の defineConfig の定義に上書きを合成した値 → `configEnabled`、全開スイッチは通さない)
 - 宣言の書き方: `src/config/README.md`「持ち主の宣言 featureRequirements」
@@ -143,7 +143,7 @@ FEATURE_GATE_OPEN=coupon,wallet    # 名前の規則だけ開く(区切りは , 
 ### 守り
 
 - lint `import-boundaries/feature-gate-entries`: 外からは入口 3 つだけ・lib は読まない・`node.ts` は scripts とテストだけ・配線用の `clientGateState`・`GateProvider` は配線の 4 ファイルだけ(`eslint-rules/import-boundaries.mjs`)
-- 到達の検査 `pnpm test src/featureGate/checks/reachability.test.mjs`: `index.ts`・`client.ts` から値の import をたどり、features の services・`src/lib/drizzle`・DB のパッケージ・`server-only`・`node:` に届いたら鎖を示して落とす(門番は proxy と client の束に載る。規則は config だけを読む)。`client.ts` からは規則・規則の一覧・評価(`evaluate.ts`・`clientState.ts`)・config にも届かない(client は規則を評価しない)
+- 到達の検査 `pnpm test src/featureGate/checks/reachability.test.mjs`: `index.ts`・`client.ts` から値の import をたどり、domains の services・`src/lib/drizzle`・DB のパッケージ・`server-only`・`node:` に届いたら鎖を示して落とす(門番は proxy と client の束に載る。規則は config だけを読む)。`client.ts` からは規則・規則の一覧・評価(`evaluate.ts`・`clientState.ts`)・config にも届かない(client は規則を評価しない)
   - proxies の鎖(`src/proxy.ts`・`src/proxies/index.ts`)からは、たどり着いた config(`src/config/**`・地区の `config.ts`・`*.config.ts`)の先だけを同じ禁止の先で見る(proxies の項目は任意のドメインの config を読んでよいが、config は値だけ。鎖そのものの services は判定しない)
 - lint `page-authz/session-api-callsite` は `src/featureGate/**` にも掛かる(規則と判定はセッションを解かない)
 - 所有の検査(`pnpm workflow ownership check`): fork が受け口の外(`rules/`・`alwaysOnExceptions/`・`dependencyExceptions/`・`required/` の外)へ足したファイルは `gate-add` で違反(`src/lib/forkOwnership/README.md`)

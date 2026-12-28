@@ -1,6 +1,6 @@
 // scripts/structure/config-overrides/pairing.mjs
 // 上書きと持ち主の 1 対 1 の検査(設定 D19・D38・D75)。地区の地図(src/lib/districtMap)の利用者。
-// 見る所は src/config の地区の 4 つの種類のフォルダ(lib・features・layout・proxies)と基盤の上書きのフォルダ(featureGate、設定 D91)だけ。
+// 見る所は src/config の地区の 4 つの種類のフォルダ(lib・domains・layout・proxies)と基盤の上書きのフォルダ(featureGate、設定 D91)だけ。
 // fork に残る古い app/・ui/ と直下のファイルは見ない(上流には無い)。
 //
 // 落とす物:
@@ -21,7 +21,7 @@ const OVERRIDE_FILE = /^[^.]+\.config\.ts$/;
 const UI_OVERRIDE_FILE = /^[^.]+\.ui\.config\.ts$/;
 const ALLOWED_OTHER = new Set(["README.md"]);
 
-const KIND_LABEL = { features: "ドメイン", lib: "lib", frame: "枠", proxies: "proxies" };
+const KIND_LABEL = { domains: "ドメイン", lib: "lib", frame: "枠", proxies: "proxies" };
 
 /** 種類のフォルダの直下の { name, isDir }(無ければ []) */
 function listFolder(root, rel) {
@@ -129,7 +129,7 @@ export function checkOverridePairs(root) {
   return { ok: problems.length === 0, problems, pairs, mapProblems };
 }
 
-/** 門の出力の行 */
+/** 段階の出力の行 */
 export function reportLines(result) {
   if (result.mapProblems.length > 0) return ["地区の地図に問題があるので上書きを照らせない(pnpm check district-map):", ...result.mapProblems.map((p) => `  - ${p}`)];
   if (result.ok) return [`config-overrides: 上書きと持ち主の対 ${result.pairs} 組、余り 0・欠落 0`];

@@ -42,13 +42,13 @@
 
 管理画面ルートの構造（`page.tsx` / `_screen/` の Screen と loader.ts）は [`src/lib/screens/README.md`](../../../src/lib/screens/README.md)「生成される管理画面ルート（pnpm generate domain）」。
 
-#### 出力の種類のデータ（`gate.json` の `outputs`）
+#### 出力の種類のデータ（`phase.json` の `outputs`）
 
-- 上の表のうち、ファイルごとの種類（`every-run` = 毎回書き直す / `write-once` = 無いときだけ書く）の唯一の元は [`gate.json`](gate.json) の `outputs`。1 行 = `{ glob, kind, source? }`
+- 上の表のうち、ファイルごとの種類（`every-run` = 毎回書き直す / `write-once` = 無いときだけ書く）の唯一の元は [`phase.json`](phase.json) の `outputs`。1 行 = `{ glob, kind, source? }`
   - `glob` はリポジトリ直下からの glob。`{dir}` = ドメインのフォルダ・`{camel}` = フォルダ名・`{Pascal}` = その PascalCase・`{route}` = 管理画面のルートのフォルダ（複数形の kebab-case、決まりの元は `src/lib/districtMap/domainNames.mjs`）。`[id]` の `[` `]` は字そのもの
   - `source` = その生成物を変えたいときに直す物（`{dir}/domain.json`・`{dir}/services/server/wrappers/`・`{dir}/adminBulkActions/`）
 - 受け口の一覧の generated の行にはならない（行になるのは `every-run` でドメインの置き換えを持たない glob だけ。`src/lib/districtMap/domainOutputs.mjs` の `intakeOutputGlobs`）
 - 読み手: `pnpm workflow ownership who`（`every-run` = 型 generated で直す元を案内、`write-once` と `"generate": false` のドメインは持ち主で own か none。`src/lib/forkOwnership/README.md`「型の答え(`explain.mjs`)」）。当て方は `src/lib/districtMap/domainOutputs.mjs`
 - 照合: `pnpm test scripts/structure/domain/tests/outputs.test.mjs` が、このリポの全ドメイン（`generate: false` を除く）を全カテゴリで組み立て（何も書かない）、`file` の Output は `every-run` の行に、`writeOnce` は `write-once` の行に当たり、どの行もどれかの出力に当たることを見る。生成器が書くファイルを足したら、この行も同じコミットで足す
 
-- 印: 毎回上書きの出力（`file` の Output）で注釈を持てる形式（.ts .tsx .mts .mjs .js .css）は、先頭の `// <パス>` の行の次（無ければ先頭）に生成物の印の 1 行が入る（`render/output.mjs` の `file()` = 1 か所）。`pnpm check rules`（`scripts/workflow/rules/generated.mjs`）が先頭 5 行に印があるかを見る。雛形を変えるのは `src/features/_template/`（生成物は直さない）
+- 印: 毎回上書きの出力（`file` の Output）で注釈を持てる形式（.ts .tsx .mts .mjs .js .css）は、先頭の `// <パス>` の行の次（無ければ先頭）に生成物の印の 1 行が入る（`render/output.mjs` の `file()` = 1 か所）。`pnpm check rules`（`scripts/workflow/rules/generated.mjs`）が先頭 5 行に印があるかを見る。雛形を変えるのは `src/domains/_template/`（生成物は直さない）
