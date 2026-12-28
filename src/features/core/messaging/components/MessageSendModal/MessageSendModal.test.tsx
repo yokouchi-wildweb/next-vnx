@@ -1,10 +1,10 @@
 // 送るモーダルの入れ物と、開く口の検査(jsdom の上で描く。hook・Modal・Dialog・部品は偽物)。
-// - 入れ物: ボタンで開く / 書く段は部品を並べる(左右 2 つのペイン: 操作 = 種別とカテゴリー → 送信方法 → 宛先 → テンプレート → 内容 → 送信日時、
+// - 入れ物: ボタンで開く / 書く段は部品を並べる(左右 2 つのペイン: 操作 = 種別とカテゴリー → 送信方法 → 宛先 → レイアウト → テンプレート(門 messagingTemplates が開の時だけ)→ 内容 → 送信日時、
 //   プレビュー = LayoutPreview。種別を選ぶまでは案内だけ)/ テンプレートを読み込んだ直後は専用の埋め込み情報の入力と『文面を直す』だけ /
 //   予約は bulk で出さない / confirmOnClose に hook の closeConfirm を渡す / 下の帯のボタンで hook を呼ぶ
-// - 確認の段は「送信する」(予約なら「予約する」)で confirmSend、「戻る」で backToEdit、上限を超えたら送れない / 結果の段(回へのリンクは dispatchDetailHref)
-// - 手で直した書きかけの上に読み込む時は Dialog で確かめる(置き換える → confirmLoad、閉じる → cancelLoad)
-// - 開く口: 回の一覧の「新規送信」は門 messagingBroadcast が開の時だけ
+// - 確認の段は「送信する」(予約なら「予約する」)で confirmSend、「戻る」で backToEdit、上限を超えたら送れない / 結果の段(送信へのリンクは dispatchDetailHref)
+// - 手で直した書きかけの上に読み込む時は Dialog で確かめる(置き換える → confirmLoad、閉じる → cancelLoad)。レイアウトを替える時も同じ(confirmLayout / cancelLayout)
+// - 開く口: 送信の一覧の「新規送信」は門 messagingBroadcast が開の時だけ
 // 実行: pnpm test src/features/core/messaging/components/MessageSendModal/MessageSendModal.test.tsx
 import { after, before, beforeEach, mock, test } from "node:test";
 import assert from "node:assert/strict";
@@ -33,30 +33,30 @@ type Over<T> = Partial<Record<keyof T, unknown>>;
 const events: string[] = [];
 let modalConfirm: unknown = null;
 
-/** hook useSendTemplateText の偽物(白紙 = 全文を書ける形) */
+/** hook useSendTemplateText の偽物(レイアウトから書く = 全文を書ける形) */
 const baseText = () =>
   ({
     state: {
-      source: { type: "system", key: "simple", label: "シンプル" },
+      source: { type: "layout", layout: "simple", label: "シンプル" },
       layout: "simple",
       start: {},
       versionValues: null,
       unlocked: true,
-      embeddedDeclarations: [],
-      embedded: {},
+      varDeclarations: [],
+      vars: {},
     },
-    source: { type: "system", key: "simple", label: "シンプル" },
+    source: { type: "layout", layout: "simple", label: "シンプル" },
     layout: { key: "simple", label: "シンプル", fields: {} },
     fields: {},
     control: {},
     locked: false,
     values: {},
     edited: false,
-    missingEmbedded: [],
+    missingVars: [],
     canUpdateTemplate: false,
     isUpdatingTemplate: false,
     unlock: () => events.push("unlock"),
-    setEmbedded: () => {},
+    setVars: () => {},
   }) satisfies Over<SendTemplateTextState>;
 
 /** hook useMessageSendModal の偽物 */
@@ -83,9 +83,18 @@ const baseState = () =>
     groupsEnabled: false,
     targetNote: null,
     templatesAvailable: true,
-    pickerTemplates: [{ id: "t1", name: "春", currentVersion: 2, system: false }],
-    currentSystem: { label: "シンプル" },
-    blank: { key: "simple", label: "シンプル", layout: "simple", values: {} },
+    pickerTemplates: [{ id: "t1", name: "春", currentVersion: 2 }],
+    currentLayout: { label: "シンプル" },
+    blank: { key: "simple", label: "シンプル" },
+    layoutChoices: [
+      { key: "simple", label: "シンプル" },
+      { key: "notice", label: "汎用のお知らせ" },
+    ],
+    layoutKey: "simple",
+    chooseLayout: (key: string) => events.push(`layout:${key}`),
+    pendingLayout: null,
+    confirmLayout: () => events.push("confirmLayout"),
+    cancelLayout: () => events.push("cancelLayout"),
     loadedTemplate: null,
     text: baseText(),
     layoutPreview: {
@@ -98,7 +107,7 @@ const baseState = () =>
       error: null,
       incompleteChannels: [],
     },
-    embeddedCatalog: [],
+    varCatalog: [],
     loadTemplate: () => {},
     unloadTemplate: () => {},
     pendingLoad: null,
@@ -146,8 +155,8 @@ const make = (over: Over<MessageSendModalState> = {}) => ({ ...baseState(), ...o
 mock.module("@/features/core/messaging/hooks/useMessageSendModal", {
   namedExports: { useMessageSendModal: () => state as unknown as MessageSendModalState },
 });
-mock.module("@/features/core/messaging/hooks/useEmbeddedInfoTags", {
-  namedExports: { useEmbeddedInfoTags: () => ({ common: [], own: [], copy: async () => {} }) },
+mock.module("@/features/core/messaging/hooks/useVarTags", {
+  namedExports: { useVarTags: () => ({ common: [], own: [], copy: async () => {} }) },
 });
 mock.module("@/components/Overlays/Modal", {
   defaultExport: ({ open, title, children, footer, confirmOnClose }: Record<string, unknown>) => {
@@ -155,7 +164,7 @@ mock.module("@/components/Overlays/Modal", {
     return open ? createElement("section", { "data-testid": "modal" }, title as never, children as never, footer as never) : null;
   },
 });
-// Dialog は 2 つ(読み込みの上書き・テンプレートの更新)。題で分けて props を控える
+// Dialog は 3 つ(読み込みの上書き・レイアウトの切り替え・テンプレートの更新)。題で分けて props を控える
 const dialogs = new Map<string, Record<string, unknown>>();
 const FakeDialog = (props: Record<string, unknown>) => {
   dialogs.set(String(props.title), props);
@@ -190,17 +199,18 @@ const COMMON = "@/features/core/messaging/components/common";
 mock.module(`${COMMON}/KindCategoryFields`, { namedExports: { KindCategoryFields: stub("kindCategory") } });
 mock.module(`${COMMON}/SendCategoryChannels`, { namedExports: { SendCategoryChannels: stub("channels") } });
 mock.module(`${COMMON}/SendTargetPicker`, { namedExports: { SendTargetPicker: stub("target") } });
+mock.module(`${COMMON}/SendLayoutPicker`, { namedExports: { SendLayoutPicker: stub("layout") } });
 mock.module(`${COMMON}/SendTemplatePicker`, {
-  namedExports: { SendTemplatePicker: stub("template"), SendEmbeddedInputs: stub("embedded") },
+  namedExports: { SendTemplatePicker: stub("template"), SendVarInputs: stub("vars") },
 });
 mock.module(`${COMMON}/LayoutFields`, { namedExports: { LayoutFields: stub("layoutFields") } });
 mock.module(`${COMMON}/LayoutPreview`, { namedExports: { LayoutPreview: stub("layoutPreview") } });
 mock.module(`${COMMON}/SendSchedule`, { namedExports: { SendSchedule: stub("schedule") } });
 mock.module(`${COMMON}/SendConfirmView`, { namedExports: { SendConfirmView: stub("confirm"), SendResultView: stub("result") } });
 mock.module(`${COMMON}/SampleForYouModal`, { namedExports: { SampleForYouModal: stub("sampleForYou") } });
-mock.module(`${COMMON}/EmbeddedInfoPopover`, { namedExports: { EmbeddedInfoPopover: stub("embeddedInfo") } });
+mock.module(`${COMMON}/VarPopover`, { namedExports: { VarPopover: stub("varPopover") } });
 
-// 回の一覧(開く口)の周り: 絞り込みの入力・SWR・URL・一括操作・詳細のモーダルは jsdom で動かさない偽物
+// 送信の一覧(開く口)の周り: 絞り込みの入力・SWR・URL・一括操作・詳細のモーダルは jsdom で動かさない偽物
 mock.module("@/components/Input/DateInput", {
   namedExports: {
     DateInput: () => createElement("input"),
@@ -296,14 +306,21 @@ const NEW = { type: "new" } as const;
 
 test("書く段: 部品を並べ、confirmOnClose に closeConfirm、ボタンで hook を呼ぶ", async () => {
   const view = await render(createElement(MessageSendModal, { mode: NEW }));
-  // 並び(D110 D115 D118): 種別とカテゴリー → 送信方法 → 宛先 → テンプレート → 内容(白紙 = ひな形の欄)→ 送信日時、
+  // 並び(D110 D115 D118 D195): 種別とカテゴリー → 送信方法 → 宛先 → レイアウト → テンプレート → 内容(白紙 = レイアウトの欄)→ 送信日時、
   // プレビューのペイン → 下の帯(埋め込み情報の吹き出し)。「あなた宛ての表示例」は表示例が無い間は出さない
-  assert.deepEqual(parts(view.container), ["kindCategory", "channels", "target", "template", "layoutFields", "schedule", "layoutPreview", "embeddedInfo"]);
+  assert.deepEqual(parts(view.container), ["kindCategory", "channels", "target", "layout", "template", "layoutFields", "schedule", "layoutPreview", "varPopover"]);
   assert.equal(lastProps.get("target")!.kind, "select");
-  assert.deepEqual(lastProps.get("template")!.templates, [{ id: "t1", name: "春", currentVersion: 2, system: false }]);
+  assert.deepEqual(lastProps.get("template")!.templates, [{ id: "t1", name: "春", currentVersion: 2 }]);
   assert.equal(lastProps.get("template")!.loaded, null);
-  assert.deepEqual(lastProps.get("template")!.blank, { label: "シンプル" });
+  assert.deepEqual(lastProps.get("layout")!.layouts, [
+    { key: "simple", label: "シンプル" },
+    { key: "notice", label: "汎用のお知らせ" },
+  ]);
+  assert.equal(lastProps.get("layout")!.value, "simple");
+  (lastProps.get("layout")!.onChange as (key: string) => void)("notice");
+  assert.deepEqual(events.splice(0), ["layout:notice"], "レイアウトの選択は hook の chooseLayout");
   assert.equal(dialogs.get("テンプレートを読み込みますか")!.open, false, "上書きの確かめは読み込みを待つ時だけ");
+  assert.equal(dialogs.get("レイアウトを替えますか")!.open, false, "消す確かめは切り替えを待つ時だけ");
   assert.deepEqual(modalConfirm, { enabled: true, message: "書きかけ" });
   await act(async () => button(view.container, "新規送信")!.click());
   await act(async () => button(view.container, "あなた宛ての表示例")!.click());
@@ -318,25 +335,31 @@ test("書く段: 部品を並べ、confirmOnClose に closeConfirm、ボタン�
   assert.equal(noKind.container.querySelector("[data-part=layoutPreview]"), null);
   assert.match(noKind.container.textContent ?? "", /種別を選ぶとプレビューが出ます/);
   await noKind.unmount();
+
+  // 門 messagingTemplates が閉 = テンプレートの行ごと出さない(レイアウトから書くだけ)
+  state = make({ templatesAvailable: false });
+  const noTemplates = await render(createElement(MessageSendModal, { mode: NEW }));
+  assert.deepEqual(parts(noTemplates.container), ["kindCategory", "channels", "target", "layout", "layoutFields", "schedule", "layoutPreview", "varPopover"]);
+  await noTemplates.unmount();
 });
 
-test("テンプレートを読み込んだ直後: 専用の埋め込み情報の入力と『文面を直す』だけ(ひな形の欄・吹き出しは出さない)", async () => {
+test("テンプレートを読み込んだ直後: 専用の埋め込み情報の入力と『文面を直す』だけ(レイアウトの欄・吹き出しは出さない)", async () => {
   const declarations = [{ key: "discount", alias: "割引", type: "number", required: true }];
   state = make({
     loadedTemplate: { type: "template", id: "t1", name: "春", version: 2 },
     text: {
       ...baseText(),
-      state: { ...baseText().state, source: { type: "template", id: "t1", name: "春", version: 2 }, unlocked: false, embeddedDeclarations: declarations, embedded: { discount: "10" } },
+      state: { ...baseText().state, source: { type: "template", id: "t1", name: "春", version: 2 }, unlocked: false, varDeclarations: declarations, vars: { discount: "10" } },
       locked: true,
-      missingEmbedded: [{ key: "discount" }],
+      missingVars: [{ key: "discount" }],
     },
   });
   const view = await render(createElement(MessageSendModal, { mode: NEW }));
-  assert.deepEqual(parts(view.container), ["kindCategory", "channels", "target", "template", "embedded", "schedule", "layoutPreview"]);
+  assert.deepEqual(parts(view.container), ["kindCategory", "channels", "target", "layout", "template", "vars", "schedule", "layoutPreview"]);
   assert.deepEqual(lastProps.get("template")!.loaded, { type: "template", id: "t1", name: "春", version: 2, edited: false });
-  assert.deepEqual(lastProps.get("embedded")!.declarations, declarations);
-  assert.deepEqual(lastProps.get("embedded")!.values, { discount: "10" });
-  assert.deepEqual(lastProps.get("embedded")!.missing, ["discount"]);
+  assert.deepEqual(lastProps.get("vars")!.declarations, declarations);
+  assert.deepEqual(lastProps.get("vars")!.values, { discount: "10" });
+  assert.deepEqual(lastProps.get("vars")!.missing, ["discount"]);
   assert.match(view.container.textContent ?? "", /文面はテンプレートのまま/);
   await act(async () => button(view.container, "文面を直す")!.click());
   assert.deepEqual(events, ["unlock"]);
@@ -348,7 +371,7 @@ test("bulk は宛先 = 選んだ記録の数、予約を出さない", async () 
   const view = await render(
     createElement(MessageSendModal, { mode: { type: "bulk", target: "t", recordIds: ["r1", "r2"], recordNoun: "記録" } }),
   );
-  assert.deepEqual(parts(view.container), ["kindCategory", "channels", "target", "template", "layoutFields", "layoutPreview", "embeddedInfo"]);
+  assert.deepEqual(parts(view.container), ["kindCategory", "channels", "target", "layout", "template", "layoutFields", "layoutPreview", "varPopover"]);
   assert.equal(lastProps.get("target")!.kind, "bulk");
   assert.equal(lastProps.get("target")!.recordCount, 2);
   assert.equal(lastProps.get("target")!.recordNoun, "記録");
@@ -366,7 +389,7 @@ test("確認の段: 送信する → confirmSend、戻る → backToEdit / 予�
   assert.equal(confirm.bulk, null);
   assert.equal(confirm.scheduledAt, null);
   assert.equal(confirm.templateVersion, null);
-  assert.deepEqual(confirm.channels, ["メール"], "オンの経路だけ");
+  assert.deepEqual(confirm.channels, ["メール"], "オンの送信チャンネルだけ");
   assert.equal(confirm.categoryLabel, "お知らせ");
   await act(async () => button(view.container, "戻る")!.click());
   await act(async () => exact(view.container, "送信する")!.click());
@@ -387,7 +410,7 @@ test("確認の段: 送信する → confirmSend、戻る → backToEdit / 予�
   assert.equal(exact(over.container, "送信する")?.disabled, true);
   await over.unmount();
 
-  // 結果の段: 回へのリンクは一覧の上の詳細(?dispatch=<id>)
+  // 結果の段: 送信へのリンクは一覧の上の詳細(?dispatch=<id>)
   events.length = 0;
   state = make({ step: "done", result: { kind: "send", result: { status: "queued", queuedCount: 0, dispatchId: "d1" } } });
   const done = await render(createElement(MessageSendModal, { mode: NEW }));
@@ -396,15 +419,14 @@ test("確認の段: 送信する → confirmSend、戻る → backToEdit / 予�
   assert.equal(result.status, "queued");
   assert.equal(result.queuedCount, 0);
   assert.equal(result.dispatchHref, "/admin/messaging?dispatch=d1");
-  assert.equal(result.afterSend, null);
   await act(async () => exact(done.container, "閉じる")!.click());
   assert.deepEqual(events, ["open:false"]);
   await done.unmount();
 
-  // bulk の結果: 数は counts、後処理と記録の名詞を渡す。一覧の住所を替えればリンクもそこ
+  // bulk の結果: 数は counts、記録の名詞を渡す(自由連絡の一括送信は送った後の処理を持たない)。一覧の住所を替えればリンクもそこ
   state = make({
     step: "done",
-    result: { kind: "bulk", result: { status: "processing", counts: { queuedCount: 3 }, dispatchId: "d2", afterSend: { ok: true } } },
+    result: { kind: "bulk", result: { status: "processing", counts: { queuedCount: 3 }, dispatchId: "d2" } },
   });
   const bulkDone = await render(
     createElement(MessageSendModal, {
@@ -414,13 +436,12 @@ test("確認の段: 送信する → confirmSend、戻る → backToEdit / 予�
   );
   const bulkResult = lastProps.get("result")!;
   assert.equal(bulkResult.queuedCount, 3);
-  assert.deepEqual(bulkResult.afterSend, { ok: true });
   assert.equal(bulkResult.recordNoun, "記録");
   assert.equal(bulkResult.dispatchHref, "/admin/other?dispatch=d2");
   await bulkDone.unmount();
 });
 
-test("開く口: 回の一覧の「新規送信」は門 messagingBroadcast が開の時だけ", async () => {
+test("開く口: 送信の一覧の「新規送信」は門 messagingBroadcast が開の時だけ", async () => {
   const { AdminDispatchList, AdminDispatchSendButton } = await import("../AdminDispatchList");
   state = make({ open: false });
   const open = await render(createElement(AdminDispatchList));
@@ -448,5 +469,18 @@ test("手で直した書きかけの上に読み込む時は Dialog で確かめ
   await act(async () => (dialog.onOpenChange as (v: boolean) => void)(true));
   await act(async () => (dialog.onOpenChange as (v: boolean) => void)(false));
   assert.deepEqual(events, ["confirmLoad", "cancelLoad"], "開いたままの知らせでは取り消さない");
+  await view.unmount();
+});
+
+test("レイアウトを替える時、書きかけがあれば Dialog で確かめる", async () => {
+  state = make({ pendingLayout: "notice" });
+  const view = await render(createElement(MessageSendModal, { mode: NEW }));
+  const dialog = dialogs.get("レイアウトを替えますか")!;
+  assert.equal(dialog.open, true);
+  assert.equal(dialog.confirmLabel, "替える");
+  await act(async () => (dialog.onConfirm as () => void)());
+  await act(async () => (dialog.onOpenChange as (v: boolean) => void)(true));
+  await act(async () => (dialog.onOpenChange as (v: boolean) => void)(false));
+  assert.deepEqual(events, ["confirmLayout", "cancelLayout"], "開いたままの知らせでは取り消さない");
   await view.unmount();
 });

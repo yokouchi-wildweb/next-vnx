@@ -11,14 +11,14 @@ import { auditLogger } from "@/features/core/auditLog/services/server";
 import { getRoleCategory } from "@/features/core/user/constants";
 import { UserTable } from "@/features/core/user/entities/drizzle";
 
+import { messagingConfig } from "../../../config";
 import { categories } from "../../../extensions/categories";
 import { channels } from "../../../extensions/channels";
 import { enrichers } from "../../../extensions/enrichers";
 import { layoutEmails } from "../../../extensions/layoutEmails";
 import { layouts } from "../../../extensions/layouts";
-import { systemTemplates } from "../../../extensions/systemTemplates";
 import { enrichersFor } from "../sendMessage/definition";
-import { adminSendableKinds } from "../sendMessage/systemTemplates";
+import { adminSendableKinds } from "../sendMessage/templateDefinition";
 import { TEMPLATE_MESSAGE_KEY } from "../sendMessage/templateDefinition";
 import { storageInboxImageLedger } from "../inbox/imageBindingLedger";
 import { storageTemplateImageLedger } from "./imageBindingLedger";
@@ -27,7 +27,7 @@ import { createTemplateService } from "./templateService";
 
 /**
  * テンプレートに当たる enrichers = 管理者が送れる種別(announcement・direct・promotion)のどれで送っても当たる物。
- * 種類は送る時に選ぶので、種別の当て先と全部だけで決まる(種類だけを当て先にした enricher はテンプレートの保存では使えない)
+ * カテゴリーは送る時に選ぶので、種別の当て先と全部だけで決まる(カテゴリーだけを当て先にした enricher はテンプレートの保存では使えない)
  */
 function templateEnrichers() {
   const [first, ...rest] = adminSendableKinds().map((kind) => enrichersFor({ key: TEMPLATE_MESSAGE_KEY, category: "", kind }, enrichers));
@@ -39,13 +39,13 @@ const service = createTemplateService({
   ledger: storageTemplateImageLedger,
   dispatchLedger: storageInboxImageLedger,
   check: () => ({ channels, categories, layouts, enrichers: templateEnrichers() }),
+  initialLayout: () => messagingConfig.initialLayout,
   context: () => getAuditContext(),
   async roleCategoryOf(userId) {
     const [row] = await db.select({ role: UserTable.role }).from(UserTable).where(eq(UserTable.id, userId)).limit(1);
     return row ? (getRoleCategory(row.role) ?? null) : null;
   },
   recordAudit: (input) => auditLogger.record(input),
-  systemTemplates: () => systemTemplates,
   layoutRenderers: () => ({ email: layoutEmails }),
   channelPreview(channel, input) {
     const item = channels[channel];
@@ -65,8 +65,8 @@ export const previewMessageLayout = service.previewLayout;
 
 export { existingTemplateIds } from "./templateRecords";
 export { TEMPLATE_IMAGE_RECORD_TYPE } from "./imageBinding";
-export { adminSelectableLayouts, checkTemplateFields, templateEmbeddedCatalog } from "./checks";
-export { createTemplateService, isSystemTemplateId, SYSTEM_TEMPLATE_ID_PREFIX } from "./templateService";
+export { adminSelectableLayouts, checkTemplateFields, templateVarCatalog } from "./checks";
+export { createTemplateService } from "./templateService";
 export type { TemplateService, TemplateServiceDeps } from "./templateService";
 export type * from "./dto";
 export type { CreateMessageTemplateInput, ListMessageTemplatesQuery, PreviewMessageLayoutInput, UpdateMessageTemplateInput } from "./schema";

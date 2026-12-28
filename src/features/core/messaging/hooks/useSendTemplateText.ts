@@ -3,19 +3,19 @@
 // src/features/core/messaging/hooks/useSendTemplateText.ts
 //
 // 管理: 送る画面の文面(D118 D119 D120)。送るモーダルの hook useMessageSendModal がこれを 1 つ持つ。
-// - 出どころ: 種別の白紙(システムテンプレート { system })か、読み込んだ DB のテンプレートの版({ id, version })
-// - 白紙はいつも全文を書ける。テンプレートを読み込んだ直後は文を固定し(locked)、プレビューと専用の埋め込み情報の入力だけを出す
+// - 出どころ: 選んだレイアウト({ layout }、白紙から書く)か、読み込んだ DB のテンプレートの版({ id, version })
+// - レイアウトから書く時はいつも全文を書ける。テンプレートを読み込んだ直後は文を固定し(locked)、プレビューと専用の埋め込み情報の入力だけを出す
 // - 『文面を直す』(unlock)で全文を直せる。つながりは残り、版の中身と違えば直した印(edited)が付く(送る口も中身の違いで付ける)
-// - 『テンプレートの読み込みを解除』は呼び手が白紙で reset する(今の文は、ひな形が同じなら白紙の文として残す = toBlank)
+// - 『テンプレートの読み込みを解除』は呼び手が初めのレイアウトで reset する(今の文は、レイアウトが同じなら残す = toBlank)
 // - 『テンプレートを更新』(updateTemplate)= 今の文をそのテンプレートの新しい版にする(1 回の保存で公開、送るとは別。テンプレートの保存と同じ、D134)。
 //   成功したら新しい版へつなぎ直し、直した印は消える。変更が無ければ unchanged →「変更はありません」
-// 欄のフォーム = useLayoutFieldsForm(検査は lib の layoutValuesSchema、送る経路だけの欄は送る経路で必須を決める)
+// 欄のフォーム = useLayoutFieldsForm(検査は lib の layoutValuesSchema、使う送信チャンネルだけの欄は使う送信チャンネルで必須を決める)
 
 import { useCallback, useMemo, useState } from "react";
 import { useWatch } from "react-hook-form";
 
 import { useDomainMutation } from "@/lib/crud";
-import { embeddedVariableMap, type MessageEmbeddedDeclaration, type MessageLayoutFields } from "@/lib/messaging";
+import { varMap, type MessageVarDeclaration, type MessageLayoutFields } from "@/lib/messaging";
 import { replaceVariables } from "@/lib/templateVariables";
 
 import type { AdminSendLayoutOption } from "../services/client/sendClient";
@@ -28,32 +28,32 @@ import { layoutFieldsDefaults, useLayoutFieldsForm } from "./useLayoutFieldsForm
 
 /** 文面の出どころ */
 export type SendTextSource =
-  | { type: "system"; key: string; label: string }
+  | { type: "layout"; layout: string; label: string }
   | { type: "template"; id: string; name: string; version: number };
 
 /** 文面の状態(呼び手が reset で入れ替える) */
 export type SendTextState = {
   source: SendTextSource;
-  /** ひな形の鍵 */
+  /** レイアウトの鍵 */
   layout: string;
-  /** フォームの初めの中身(読み込んだ版・白紙・同じ内容で送る回の values) */
+  /** フォームの初めの中身(読み込んだ版・レイアウトの白紙 {}・同じ内容で送る元の送信の values) */
   start: Record<string, unknown>;
-  /** 直した印の比べ先(テンプレートの版の中身。白紙は null) */
+  /** 直した印の比べ先(テンプレートの版の中身。レイアウトから書く時は null) */
   versionValues: Record<string, unknown> | null;
-  /** 全文を直せるか(白紙はいつも true) */
+  /** 全文を直せるか(レイアウトから書く時はいつも true) */
   unlocked: boolean;
-  /** 専用の埋め込み情報の宣言(テンプレートの版・システムテンプレートの宣言。無ければ空) */
-  embeddedDeclarations: MessageEmbeddedDeclaration[];
+  /** テンプレートの埋め込み情報の宣言(テンプレートの版の宣言。レイアウトから書く時は空) */
+  varDeclarations: MessageVarDeclaration[];
   /** 専用の埋め込み情報の値(入力は文字) */
-  embedded: Record<string, string>;
+  vars: Record<string, string>;
 };
 
 export type UseSendTemplateTextOptions = {
-  /** 選択肢のひな形(欄の宣言) */
+  /** 選択肢のレイアウト(欄の宣言) */
   layouts: readonly AdminSendLayoutOption[];
   /** 初めの状態(mode と選択肢から呼び手が導く。null = まだ決まらない) */
   initial: SendTextState | null;
-  /** 送る経路(経路だけの欄の必須と印) */
+  /** 使う送信チャンネル(送信チャンネルだけの欄の必須と印) */
   channels: readonly string[];
   /** 門 messagingTemplates が開か(閉なら『テンプレートを更新』を出さない) */
   templatesOpen: boolean;
@@ -63,29 +63,23 @@ export type UseSendTemplateTextOptions = {
 
 const NO_FIELDS: MessageLayoutFields = {};
 
-/** システムテンプレート(白紙・リッチ・メンテナンスなど)から作る状態。専用の埋め込み情報を宣言していればその入力も出す(D119) */
-export function blankTextState(blank: {
-  key: string;
-  label: string;
-  layout: string;
-  values: Record<string, unknown>;
-  embedded?: readonly MessageEmbeddedDeclaration[];
-}): SendTextState {
+/** レイアウトから書く状態(start = 初めの欄の中身、既定は白紙 {})。テンプレートの埋め込み情報は無い */
+export function layoutTextState(layout: { key: string; label: string }, start: Record<string, unknown> = {}): SendTextState {
   return {
-    source: { type: "system", key: blank.key, label: blank.label },
-    layout: blank.layout,
-    start: blank.values,
+    source: { type: "layout", layout: layout.key, label: layout.label },
+    layout: layout.key,
+    start,
     versionValues: null,
     unlocked: true,
-    embeddedDeclarations: [...(blank.embedded ?? [])],
-    embedded: {},
+    varDeclarations: [],
+    vars: {},
   };
 }
 
 /** 読み込んだテンプレートの版から作る状態(文は固定から) */
 export function templateTextState(
-  template: { id: string; name: string; currentVersion: number; layout: string; values: Record<string, unknown>; embedded: MessageEmbeddedDeclaration[] },
-  overrides: { start?: Record<string, unknown>; unlocked?: boolean; embedded?: Record<string, string> } = {},
+  template: { id: string; name: string; currentVersion: number; layout: string; values: Record<string, unknown>; vars: MessageVarDeclaration[] },
+  overrides: { start?: Record<string, unknown>; unlocked?: boolean; vars?: Record<string, string> } = {},
 ): SendTextState {
   return {
     source: { type: "template", id: template.id, name: template.name, version: template.currentVersion },
@@ -93,14 +87,14 @@ export function templateTextState(
     start: overrides.start ?? template.values,
     versionValues: template.values,
     unlocked: overrides.unlocked ?? false,
-    embeddedDeclarations: template.embedded,
-    embedded: overrides.embedded ?? {},
+    varDeclarations: template.vars,
+    vars: overrides.vars ?? {},
   };
 }
 
 /** 専用の埋め込み情報の値(数の型だけ数にする。空は送らない = 既定値か、必須ならサーバーが 400) */
-export function embeddedValuesForInput(
-  declarations: readonly MessageEmbeddedDeclaration[],
+export function varValuesForInput(
+  declarations: readonly MessageVarDeclaration[],
   values: Readonly<Record<string, string>>,
 ): Record<string, unknown> {
   const out: Record<string, unknown> = {};
@@ -116,9 +110,9 @@ export function embeddedValuesForInput(
  * プレビューに渡す中身: 専用の埋め込み情報の {{鍵}} / {{別名}} を入れた値(空なら既定値)で埋める(文字・並び・object の中の文字の全部)。
  * 値も既定値も無い名前と、共通・enricher の名前(受信者ごとの値)は書いたまま残す
  */
-export function embeddedPreviewValues(
+export function varPreviewValues(
   values: Readonly<Record<string, unknown>>,
-  declarations: readonly MessageEmbeddedDeclaration[],
+  declarations: readonly MessageVarDeclaration[],
   entered: Readonly<Record<string, string>>,
 ): Record<string, unknown> {
   const filled: Record<string, string> = {};
@@ -128,7 +122,7 @@ export function embeddedPreviewValues(
     if (value !== null) filled[declaration.key] = value;
   }
   if (Object.keys(filled).length === 0) return values as Record<string, unknown>;
-  const map = embeddedVariableMap(
+  const map = varMap(
     filled,
     declarations.map((declaration) => ({ key: declaration.key, alias: declaration.alias, source: "own" as const })),
   );
@@ -142,7 +136,7 @@ export function embeddedPreviewValues(
 }
 
 /** 入っていない必須の専用の埋め込み情報(既定値のある物は除く) */
-export function missingEmbedded(declarations: readonly MessageEmbeddedDeclaration[], values: Readonly<Record<string, string>>) {
+export function missingVars(declarations: readonly MessageVarDeclaration[], values: Readonly<Record<string, string>>) {
   return declarations.filter((declaration) => declaration.required && declaration.default === undefined && !values[declaration.key]?.trim());
 }
 
@@ -194,17 +188,15 @@ export function useSendTemplateText({ layouts, initial, channels, templatesOpen,
   const unlock = useCallback(() => change((current) => ({ ...current, unlocked: true })), [change]);
 
   /** 専用の埋め込み情報の値を入れる */
-  const setEmbedded = useCallback(
-    (key: string, value: string) => change((current) => ({ ...current, embedded: { ...current.embedded, [key]: value } })),
+  const setVars = useCallback(
+    (key: string, value: string) => change((current) => ({ ...current, vars: { ...current.vars, [key]: value } })),
     [change],
   );
 
-  /** 白紙へ移る時の状態(ひな形が同じなら今の文を白紙の文として残す。違えば白紙のまま) */
+  /** レイアウトから書く形へ移る時の状態(レイアウトが同じなら今の文を残す。違えば白紙) */
   const toBlank = useCallback(
-    (blank: { key: string; label: string; layout: string; values: Record<string, unknown>; embedded?: readonly MessageEmbeddedDeclaration[] }): SendTextState => {
-      const next = blankTextState(blank);
-      return state && state.layout === blank.layout ? { ...next, start: values } : next;
-    },
+    (layout: { key: string; label: string }): SendTextState =>
+      layoutTextState(layout, state && state.layout === layout.key ? values : {}),
     [state, values],
   );
 
@@ -241,7 +233,7 @@ export function useSendTemplateText({ layouts, initial, channels, templatesOpen,
     return result;
   }, [state, form, fields, updateMutation, initial]);
 
-  const missing = useMemo(() => (state ? missingEmbedded(state.embeddedDeclarations, state.embedded) : []), [state]);
+  const missing = useMemo(() => (state ? missingVars(state.varDeclarations, state.vars) : []), [state]);
 
   return {
     state,
@@ -256,15 +248,15 @@ export function useSendTemplateText({ layouts, initial, channels, templatesOpen,
     values,
     edited,
     /** 入っていない必須の専用の埋め込み情報 */
-    missingEmbedded: missing,
-    /** 送る口の embedded(宣言のある時だけ: テンプレートの版・専用を宣言したシステムテンプレート) */
-    embeddedForInput: state && state.embeddedDeclarations.length > 0 ? embeddedValuesForInput(state.embeddedDeclarations, state.embedded) : undefined,
+    missingVars: missing,
+    /** 送る口の vars(宣言のある時だけ: テンプレートの版・専用を宣言したシステムテンプレート) */
+    varsForInput: state && state.varDeclarations.length > 0 ? varValuesForInput(state.varDeclarations, state.vars) : undefined,
     /** 『テンプレートを更新』を出すか(テンプレートを読み込み、直していて、門 messagingTemplates が開) */
     canUpdateTemplate: Boolean(templatesOpen && state?.source.type === "template" && state.unlocked),
     isUpdatingTemplate: updateMutation.isMutating,
     reset,
     unlock,
-    setEmbedded,
+    setVars,
     toBlank,
     validate,
     updateTemplate,

@@ -1,8 +1,8 @@
 // src/lib/messaging/definition.test.ts
 //
-// 連絡の定義の型と読み手の検査(validateMessageDefinition・applyMessageOverride)。定義 = ひな形 + 欄の中身(D122)。
-// - 正しい定義が通る / 止める物(required の守り・ひな形・欄の中身・adminEditableOnly・{{鍵}}・throttle・鍵の形)が止まる
-// - 欄の中身は種類の経路で使う欄だけ必須(D125) / 上書きは欄ごとに重ねる / 型の絞りは @ts-expect-error で固定
+// 連絡定義の型と読み手の検査(validateMessageDefinition・applyMessageOverride)。定義 = レイアウト + 欄の中身(D122)。
+// - 正しい定義が通る / 止める物(required の守り・レイアウト・欄の中身・adminEditableOnly・{{鍵}}・throttle・鍵の形)が止まる
+// - 欄の中身はカテゴリーの送信チャンネルで使う欄だけ必須(D125) / 上書きは欄ごとに重ねる / 型の絞りは @ts-expect-error で固定
 // 実行: pnpm test src/lib/messaging/definition.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -15,12 +15,14 @@ import {
   MESSAGE_KINDS,
   MESSAGE_KIND_TRAITS,
   applyMessageOverride,
+  messageCategoryKeyOf,
   defineMessage,
   defineMessageLayout,
   extensionPoints,
   kindTraits,
   kindsWhere,
   resolveMessageDefinition,
+  secretVar,
   validateMessageCategories,
   validateMessageDefinition,
   type MessageCategory,
@@ -28,7 +30,7 @@ import {
   type MessageOverride,
 } from "./index";
 
-/** テストのひな形: 件名 + ブロック / メールだけの欄を持つひな形 */
+/** テストのレイアウト: 件名 + ブロック / メールだけの欄を持つレイアウト */
 const LAYOUTS: Record<string, MessageLayout> = {
   notice: defineMessageLayout({
     key: "notice",
@@ -88,7 +90,7 @@ const reply = defineMessage({
 
 const codes = (problems: { code: string }[]) => problems.map((p) => p.code).sort();
 
-/** テストの種類(種別と経路は種類から引く) */
+/** テストのカテゴリー(種別と送信チャンネルはカテゴリーから引く) */
 const CATEGORIES: Record<string, MessageCategory> = {
   account: { key: "account", label: "アカウント", kind: "functional", channels: ["email"] },
   accountInApp: { key: "accountInApp", label: "アカウント(お知らせ)", kind: "transactional", channels: ["inApp"] },
@@ -135,7 +137,7 @@ test("上書きを重ねた結果を検査: required への enabled:false・emai
     adminEditableOnly: ["subject"],
     values: { subject: "確認" },
   };
-  // 経路は種類が決めるので上書きで email を外せない(required_without_email は種類の経路で見る)。functional の種類は文言の上書きも不可
+  // 送信チャンネルはカテゴリーが決めるので上書きで email を外せない(required_without_email はカテゴリーの送信チャンネルで見る)。functional のカテゴリーはテキストの編集も不可
   assert.deepEqual(codes(validate(verification, { override })), [
     "kind_admin_editable",
     "required_admin_editable",
@@ -143,14 +145,30 @@ test("上書きを重ねた結果を検査: required への enabled:false・emai
   ]);
 });
 
-test("上書きで key・kind・vars・required・category・defaultChannels は変えられない", () => {
-  const override = { required: false, key: "auth.other", label: "テストの連絡", category: "chat", defaultChannels: ["email"] } as never;
-  assert.deepEqual(codes(validate(verification, { override })), [
-    "override_forbidden_key",
-    "override_forbidden_key",
-    "override_forbidden_key",
-    "override_forbidden_key",
-  ]);
+test("上書きで key・kind・vars・required・defaultChannels は変えられない(category は付け替えられる)", () => {
+  const override = { required: false, key: "auth.other", label: "テストの連絡", defaultChannels: ["email"] } as never;
+  assert.deepEqual(codes(validate(verification, { override })), ["override_forbidden_key", "override_forbidden_key", "override_forbidden_key"]);
+});
+
+test("上書きの category(付け替え、D166・D167): 種別が違っても functional でも通り、種別・送信チャンネルは付け替えた先から引く", () => {
+  // activity(chat)→ transactional(accountInApp): 種別・送信チャンネルは先のカテゴリーから
+  const moved = { category: "accountInApp" };
+  assert.deepEqual(validate(reply, { override: moved }), []);
+  const resolved = resolveMessageDefinition(reply, moved, CATEGORIES.accountInApp!);
+  assert.deepEqual([resolved.category, resolved.kind, resolved.channels], ["accountInApp", "transactional", ["inApp"]]);
+  assert.equal(messageCategoryKeyOf(reply, moved), "accountInApp");
+  assert.equal(messageCategoryKeyOf(reply, {}), "chat");
+  // functional の連絡(required でない)も付け替えられる(D167)
+  const plainFunctional = defineMessage({ ...verification, required: false });
+  assert.deepEqual(validate(plainFunctional, { override: { category: "alert" } }), []);
+  // 受け口に無い付け替え先は誤り(上書きの category と名指す)
+  const unknown = validate(reply, { override: { category: "nope" } });
+  assert.deepEqual(codes(unknown), ["unknown_category"]);
+  assert.match(unknown[0]!.message, /上書きの category nope/);
+  // 種別の性質の検査は付け替えた後の値に掛かる: functional へ移すとテキストの編集・間引きが止まる
+  assert.deepEqual(codes(validate(reply, { override: { category: "account" } })), ["kind_admin_editable", "kind_throttle"]);
+  // required の連絡を email の無いカテゴリーへ移すと止まる
+  assert.ok(codes(validate(verification, { override: { category: "accountInApp" } })).includes("required_without_email"));
 });
 
 test("上書きの重ね方: 欄の中身は欄ごとに差し替え、throttle: null で外す", () => {
@@ -195,8 +213,12 @@ test("variableKeys で足した鍵(enrichers の provides)は {{鍵}} で許す"
   assert.ok(problems[0].message.includes("{{unknownKey}}"));
 });
 
-test("ひな形と欄の中身: 受け口に無いひな形・欄の zod に合わない・知らない欄・知らない経路・定義に無い adminEditable", () => {
+test("レイアウトと欄の中身: 受け口に無いレイアウト・無効のレイアウト・欄の zod に合わない・知らない欄・知らない送信チャンネル・定義に無い adminEditable", () => {
   assert.deepEqual(codes(validate({ ...reply, layout: "nope" })), ["unknown_layout"]);
+  // 無効のレイアウト(fork の layout.override.ts の disabled): 定義の鍵とレイアウトの鍵・表示名で止める
+  const disabled = validate(reply, { layouts: { ...LAYOUTS, [reply.layout]: { ...LAYOUTS[reply.layout]!, disabled: true } } });
+  assert.deepEqual(codes(disabled), ["disabled_layout"]);
+  assert.match(disabled[0]!.message, new RegExp(`^chat\\.reply: layout ${reply.layout}(${LAYOUTS[reply.layout]!.label})は無効(disabled)`));
   assert.deepEqual(codes(validate({ ...reply, values: { subject: "", blocks: reply.values.blocks } })), ["invalid_values"]);
   assert.deepEqual(codes(validate({ ...reply, values: { ...reply.values, title: "欄の名前は変えられない" } })), ["invalid_values"]);
   assert.deepEqual(codes(validate({ ...reply, values: { subject: "s" } })), ["invalid_values"]);
@@ -211,11 +233,11 @@ test("ひな形と欄の中身: 受け口に無いひな形・欄の zod に合�
   ]);
 });
 
-test("経路だけの欄は種類の経路で使う時だけ必須(D125)", () => {
+test("送信チャンネルだけの欄はカテゴリーの送信チャンネルで使う時だけ必須(D125)", () => {
   const def = defineMessage({ ...reply, adminEditableOnly: undefined, category: "accountInApp", layout: "split", values: { title: "題" } });
-  // inApp だけの種類: メールだけの欄は要らない
+  // inApp だけのカテゴリー: メールだけの欄は要らない
   assert.deepEqual(validate(def), []);
-  // email のある種類: メールだけの欄が要る
+  // email のあるカテゴリー: メールだけの欄が要る
   assert.deepEqual(codes(validate({ ...def, category: "chat" })), ["invalid_values"]);
   assert.deepEqual(validate({ ...def, category: "chat", values: { title: "題", mailOnly: "本文" } }), []);
 });
@@ -229,20 +251,20 @@ test("throttle の検査と鍵の形", () => {
   ]);
 });
 
-test("種類の検査: 受け口に無い鍵は誤り、種別の性質で文言の上書き・間引きを止める", () => {
+test("カテゴリーの検査: 受け口に無い鍵は誤り、種別の性質でテキストの編集・間引きを止める", () => {
   assert.deepEqual(codes(validate({ ...verification, category: "nope" })), ["unknown_category"]);
-  // security は間引けない、functional は文言を直せない(required でなくても)
+  // security は間引けない、functional はテキストの編集ができない(required でなくても)
   const alert = defineMessage({ ...verification, category: "alert", required: false, throttle: { by: ["verificationUrl"], mode: "window", seconds: 60 } });
   assert.deepEqual(codes(validate(alert)), ["kind_throttle"]);
   const functional = defineMessage({ ...verification, required: false, adminEditableOnly: ["subject"] });
   assert.deepEqual(codes(validate(functional)), ["kind_admin_editable"]);
-  // 種別と経路は種類から付く
+  // 種別と送信チャンネルはカテゴリーから付く
   const resolved = resolveMessageDefinition(reply, undefined, CATEGORIES.chat);
   assert.equal(resolved.kind, "activity");
   assert.deepEqual(resolved.channels, ["inApp", "email"]);
 });
 
-test("種類の受け口の検査: 種別・経路・グループ(同じ種別だけ)", () => {
+test("カテゴリーの受け口の検査: 種別・送信チャンネル・グループ(同じ種別だけ)", () => {
   const groups = { social: { key: "social", label: "交流", order: 1 } };
   assert.deepEqual(
     validateMessageCategories(
@@ -282,7 +304,7 @@ test("種別の性質の表(D80)", () => {
   assert.equal(kindTraits("nope"), null);
 });
 
-test("fork の経路: 登録された経路の鍵(channels)で種類の経路の有無を見る(経路は欄を持たない、D122)", () => {
+test("fork の送信チャンネル: 登録された送信チャンネルの鍵(channels)でカテゴリーの送信チャンネルの有無を見る(送信チャンネルは欄を持たない、D122)", () => {
   const def = defineMessage({
     key: "shop.orderShipped",
     label: "テストの連絡",
@@ -294,7 +316,7 @@ test("fork の経路: 登録された経路の鍵(channels)で種類の経路の
     values: { subject: "発送しました", blocks: [{ type: "paragraph", text: "注文 {{orderId}}" }] },
   });
   assert.deepEqual(validate(def, { channels: ["email", "inApp", "line", "push"] }), []);
-  // 既定(上流の 3 経路)で読むと push は知らない経路
+  // 既定(上流の 3 送信チャンネル)で読むと push は知らない送信チャンネル
   assert.ok(codes(validate(def)).includes("unknown_channel"));
 });
 
@@ -303,6 +325,64 @@ test("vars の名前(varNames、D133): 全部の鍵に別名と説明、vars に
   assert.ok(codes(validate({ ...reply, varNames: { ...reply.varNames, nope: { alias: "無い", description: "x" } } } as never)).includes("invalid_var_name"));
   // 上書きで変えられない
   assert.ok(codes(validate(reply, { override: { varNames: {} } as never })).includes("override_forbidden_key"));
+});
+
+test("管理者が送る時の宣言(D175・D195): adminVars と recordVars の同じ鍵は鍵を名指して止める、vars に無い鍵・秘密の値・入力の型の誤り・宛先の誤り", () => {
+  const line = { type: "line", required: true } as const;
+  assert.deepEqual(codes(validate({ ...reply, adminVars: { senderName: line }, recordVars: { roomId: line }, adminTargets: ["records", "all"] })), []);
+  const overlap = validate({ ...reply, adminVars: { roomId: line }, recordVars: { roomId: line } });
+  assert.deepEqual(codes(overlap), ["var_origin_overlap"]);
+  assert.match(overlap[0]!.message, /^chat\.reply: vars の roomId が adminVars と recordVars の両方にある/);
+  assert.deepEqual(codes(validate({ ...reply, recordVars: { nope: line } } as never)), ["unknown_var_origin"]);
+  assert.deepEqual(codes(validate({ ...reply, adminVars: { senderName: { type: "select", required: true } } })), ["invalid_var_input"]);
+  assert.deepEqual(codes(validate({ ...reply, adminTargets: ["everyone"] } as never)), ["invalid_admin_target"]);
+  // 秘密の値は管理者が入れられない(記録から引くのはよい)
+  const withSecret = { ...verification, vars: z.object({ verificationUrl: secretVar(z.string().url()) }) };
+  assert.ok(codes(validate(defineMessage({ ...withSecret, adminVars: { verificationUrl: { type: "url", required: true } } }))).includes("secret_admin_var"));
+  assert.ok(!codes(validate(defineMessage({ ...withSecret, recordVars: { verificationUrl: { type: "url", required: true } } }))).includes("secret_admin_var"));
+});
+
+test("送信チャンネルの固定(channelModes、D212): カテゴリーの外・全部 off・required か emailFixed の種別の email off は止める", () => {
+  assert.deepEqual(codes(validate({ ...reply, channelModes: { email: "off", inApp: "on" } })), []);
+  assert.deepEqual(codes(validate({ ...reply, channelModes: { line: "on" } })), ["unknown_channel_mode"]);
+  assert.deepEqual(codes(validate({ ...reply, channelModes: { inApp: "always" } } as never)), ["unknown_channel_mode"]);
+  assert.deepEqual(codes(validate({ ...reply, channelModes: { inApp: "off", email: "off" } })), ["channel_all_off"]);
+  // required(verification)と email を外せない種別(security の alert)
+  assert.ok(codes(validate(defineMessage({ ...verification, channelModes: { email: "off" } }))).includes("email_off_fixed"));
+  const security = defineMessage({ ...reply, key: "chat.alert", category: "alert", adminEditableOnly: undefined, throttle: undefined, channelModes: { email: "off" } });
+  assert.ok(codes(validate(security)).includes("email_off_fixed"));
+});
+
+test("上書きの channelModes: 丸ごと差し替え、種別の性質の検査は上書きの後の値に掛かる(ticket 04 AMENDMENT 1)", () => {
+  // email を外せない種別(security)の連絡で上書きが email を off にすると止まる
+  const security = defineMessage({ ...verification, required: false, category: "alert" });
+  assert.deepEqual(validate(security), []);
+  assert.ok(codes(validate(security, { override: { channelModes: { email: "off" } } })).includes("email_off_fixed"));
+  // 外せる種別なら通り、定義の固定を丸ごと差し替える({} = 全部 free)
+  const fixed = defineMessage({ ...reply, channelModes: { email: "off", inApp: "on" } });
+  assert.deepEqual(applyMessageOverride(fixed, { channelModes: { inApp: "free" } }).channelModes, { inApp: "free" });
+  assert.deepEqual(applyMessageOverride(fixed, { channelModes: {} }).channelModes, {});
+  assert.deepEqual(validate(fixed, { override: { channelModes: { email: "on" } } }), []);
+  // 付け替えた先のカテゴリーの外の送信チャンネルを固定に残すと誤り(付け替える時は書き直す)
+  assert.deepEqual(codes(validate(fixed, { override: { category: "accountInApp" } })), ["unknown_channel_mode"]);
+  assert.deepEqual(validate(fixed, { override: { category: "accountInApp", channelModes: { inApp: "on" } } }), []);
+  // 付け替えた先の種別で見る: email を外せる種別(activity)なら通り、外せない種別(security)なら止まる
+  const plain = defineMessage({ ...verification, required: false, category: "accountInApp" });
+  assert.deepEqual(validate(plain, { override: { category: "chat", channelModes: { email: "off" } } }), []);
+  assert.ok(codes(validate(plain, { override: { category: "alert", channelModes: { email: "off" } } })).includes("email_off_fixed"));
+});
+
+test("管理者が送る画面の文(adminText、D214 (3)): description / confirm だけ、各 1〜500 字。上書きは丸ごと差し替え", () => {
+  assert.deepEqual(validate({ ...reply, adminText: { description: "返信を送ります", confirm: "送りますか" } }), []);
+  assert.deepEqual(validate({ ...reply, adminText: {} }), []);
+  assert.deepEqual(codes(validate({ ...reply, adminText: { description: "  " } })), ["invalid_admin_text"]);
+  assert.deepEqual(codes(validate({ ...reply, adminText: { confirm: "あ".repeat(501) } })), ["invalid_admin_text"]);
+  assert.deepEqual(codes(validate({ ...reply, adminText: { heading: "再送" } } as never)), ["invalid_admin_text"]);
+  assert.deepEqual(codes(validate({ ...reply, adminText: "説明" } as never)), ["invalid_admin_text"]);
+  // 上書きの文も同じ検査、重ねると丸ごと差し替え
+  assert.deepEqual(codes(validate(defineMessage(reply), { override: { adminText: { description: "" } } })), ["invalid_admin_text"]);
+  const withText = defineMessage({ ...reply, adminText: { description: "上流の説明", confirm: "上流の確認" } });
+  assert.deepEqual(applyMessageOverride(withText, { adminText: { confirm: "fork の確認" } }).adminText, { confirm: "fork の確認" });
 });
 
 test("ChannelError は lib/mail と同じ 3 分類を持つ Error", () => {
@@ -338,7 +418,7 @@ test("型の絞り(型検査で固定。実行は何もしない)", () => {
     layout: "notice",
     values: {},
   });
-  // @ts-expect-error ひな形(layout)は必須
+  // @ts-expect-error レイアウト(layout)は必須
   defineMessage({ key: "x.y", label: "テストの連絡", category: "x", vars, varNames, values: {} });
   // @ts-expect-error vars の名前(varNames)は全部の鍵に要る
   defineMessage({ key: "x.y", label: "テストの連絡", category: "x", vars, varNames: {}, layout: "notice", values: {} });
@@ -353,6 +433,9 @@ test("上書きの型の鍵と宣言の overrideOf は同じ", () => {
   assert.equal(overrideKeysMatch, true);
   assert.deepEqual([...extensionPoints.messages.overrideOf].sort(), [
     "adminEditableOnly",
+    "adminText",
+    "category",
+    "channelModes",
     "enabled",
     "extras",
     "label",

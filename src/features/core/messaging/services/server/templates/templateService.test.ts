@@ -1,18 +1,18 @@
 // 保存されたテンプレートの service の検査(DB・台帳・監査は偽物)
 // - 保存 = 公開(D134): 作る = 行と版 1、直す = 中身が最新の版と違えば新しい版、同じなら版を作らず unchanged(名前・説明だけも)。版は不変
-// - 中身 = カテゴリー + ひな形 + 欄の中身 + 専用の埋め込み情報の宣言(指令 58)。ひな形を替える時は新しいひな形の欄の中身も要る(D113)
-// - 保存時の検査(400): 種類(種別 announcement・direct・promotion だけ)・ひな形(受け口にあり管理者が選べる)・欄の中身(その種類の経路で使う欄の zod)・
+// - 中身 = カテゴリー + レイアウト + 欄の中身 + 専用の埋め込み情報の宣言(指令 58)。レイアウトを替える時は新しいレイアウトの欄の中身も要る(D113)
+// - 保存時の検査(400): カテゴリー(種別 announcement・direct・promotion だけ)・レイアウト(受け口にあり管理者が選べる)・欄の中身(そのカテゴリーの送信チャンネルで使う欄の zod)・
 //   専用の宣言の形・名前の重なり(共通・enrichers・専用、D126)・文面の {{名前}} は一覧の中だけ。鍵はサーバーが作る
-// - 消す(D137): 行が消え(版は cascade)、欄の中身を残している回が使う画像はその回に結び直す。監査 deleted(名前・最後の版)
-// - 一覧(新しい順・cursor・種別で絞る D135)、画面の選択肢(使える経路・3 つの種別の種類・選べるひな形・基本の埋め込み情報)
-// - システムテンプレート(白紙、D117): 一覧の最初のページの先頭に印つき、1 件も読める、直す・消すは 409、版は持たない
+// - 消す(D137): 行が消え(版は cascade)、欄の中身を残している送信が使う画像はその送信に結び直す。監査 deleted(名前・最後の版)
+// - 一覧(新しい順・cursor・種別で絞る D135)、画面の選択肢(使える送信チャンネル・3 つの種別のカテゴリー・選べるレイアウト・基本の埋め込み情報)
+// - テンプレートは DB の物だけ(システムテンプレートは廃止、D171): 一覧に system・kind の項目は無い、uuid でない id(前の system:<鍵> も)は 404
 // - 管理者でなければ 403
 // 実行: pnpm test src/features/core/messaging/services/server/templates
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 
-import type { MessageCategory, MessageChannel, MessageEnricher, MessageSystemTemplate } from "@/lib/messaging";
+import type { MessageCategory, MessageChannel, MessageEnricher, MessageLayout } from "@/lib/messaging";
 import type { AuditRecordInput } from "@/lib/audit";
 import { DomainError } from "@/lib/errors";
 import { z } from "zod";
@@ -46,12 +46,12 @@ const enrichers: MessageEnricher[] = [
     resolve: () => ({ displayName: "" }),
   },
 ];
-/** notice = 管理者が選べるひな形(上流の汎用のお知らせ)、card = テストのカード(選べない) */
+/** notice = 管理者が選べるレイアウト(上流の汎用のお知らせ)、card = テストのカード(選べない) */
 const layouts = { ...TEST_LAYOUTS, notice: { ...TEST_LAYOUTS.notice!, adminSelectable: true } };
 
 const IMAGE = "storage://pub/notification.image/00000000-0000-4000-8000-000000000001.png";
 
-function setup(options: { role?: string; systemTemplates?: Record<string, MessageSystemTemplate>; kept?: TemplateKeptDispatch[] } = {}) {
+function setup(options: { role?: string; kept?: TemplateKeptDispatch[]; layouts?: Record<string, MessageLayout> } = {}) {
   const templates: MessageTemplate[] = [];
   const versions: MessageTemplateVersion[] = [];
   const audits: AuditRecordInput[] = [];
@@ -78,7 +78,7 @@ function setup(options: { role?: string; systemTemplates?: Record<string, Messag
         created_by: null,
         updated_by: null,
         layout_version: 1,
-        embedded: [],
+        vars: [],
         createdAt: new Date(Date.UTC(2026, 10, 12, 0, 0, clock++)),
         updatedAt: null,
         ...values,
@@ -115,7 +115,7 @@ function setup(options: { role?: string; systemTemplates?: Record<string, Messag
   const service = createTemplateService({
     store,
     ledger: { find: async () => null, attach: async () => {}, copy: async (ref) => ref },
-    // 回の画像の台帳: テンプレートの画像(持ち主 = テンプレート)は回へ複製する
+    // 送信の画像の台帳: テンプレートの画像(持ち主 = テンプレート)は送信へ複製する
     dispatchLedger: {
       find: async () => ({ status: "ready", purpose: "notification.image", ownerUserId: ADMIN, recordType: "messaging.template", recordId: "t" }),
       attach: async (_tx, input) => {
@@ -123,11 +123,11 @@ function setup(options: { role?: string; systemTemplates?: Record<string, Messag
       },
       copy: async (ref) => `${ref}#copy`,
     },
-    check: () => ({ channels, categories, layouts, enrichers }),
+    check: () => ({ channels, categories, layouts: options.layouts ?? layouts, enrichers }),
+    initialLayout: () => "notice",
     context: () => ({ actorId: ADMIN, actorType: "user" }) as never,
     roleCategoryOf: async () => options.role ?? "admin",
     recordAudit: async (input) => audits.push(input),
-    ...(options.systemTemplates ? { systemTemplates: () => options.systemTemplates! } : {}),
   });
   return { service, templates, versions, audits, dispatchWrites, dispatchAttached };
 }
@@ -139,7 +139,7 @@ const input = (extra: Record<string, unknown> = {}) => ({
   category: "promotion",
   layout: "notice",
   values: VALUES,
-  embedded: [DISCOUNT],
+  vars: [DISCOUNT],
   ...extra,
 });
 
@@ -159,7 +159,7 @@ test("作る = 版 1 まで(保存 = 公開)、直す = 中身が違えば新し
   assert.equal(created.createdBy, ADMIN);
   assert.equal("status" in created, false);
   assert.equal(versions.length, 1);
-  assert.deepEqual([versions[0]!.layout, versions[0]!.category, versions[0]!.values, versions[0]!.embedded], ["notice", "promotion", VALUES, [DISCOUNT]]);
+  assert.deepEqual([versions[0]!.layout, versions[0]!.category, versions[0]!.values, versions[0]!.vars], ["notice", "promotion", VALUES, [DISCOUNT]]);
   assert.equal("channels" in versions[0]!, false);
   // 一覧(共通 + テンプレートに当たる enrichers + 専用)
   assert.ok(created.catalog.some((entry) => entry.key === "displayName" && entry.alias === "表示名" && entry.source === "enricher"));
@@ -191,12 +191,12 @@ test("直す: 中身が最新の版と同じなら版を作らず unchanged(409 
   assert.deepEqual([renamed.name, renamed.description, renamed.currentVersion], ["夏のセール", "説明", 1]);
   assert.equal(versions.length, 1);
   assert.deepEqual(audits.at(-1)!.metadata, { key: created.key, version: 1, newVersion: false });
-  // 種類・専用の宣言を替えるのは中身の変更 = 新しい版
+  // カテゴリー・専用の宣言を替えるのは中身の変更 = 新しい版
   const recategorized = await service.updateTemplate(created.id, { category: "operatorDirect" });
   assert.deepEqual([recategorized.unchanged, recategorized.currentVersion, versions.at(-1)!.category], [false, 2, "operatorDirect"]);
 });
 
-test("ひな形を替える時は新しいひな形の欄の中身も要る(D113、前の中身を持ち越さない)", async () => {
+test("レイアウトを替える時は新しいレイアウトの欄の中身も要る(D113、前の中身を持ち越さない)", async () => {
   const { service } = setup();
   const created = await service.createTemplate(input());
   await rejectsWith(service.updateTemplate(created.id, { layout: "card" }), 400, /欄の中身も/);
@@ -207,16 +207,16 @@ test("保存時の検査(400)、鍵はサーバーが作る(入力の key は 40
   const cases: Record<string, unknown>[] = [
     // 鍵は受けない(サーバーが作る、D46)
     { key: "spring-sale" },
-    // 前の形(経路ごとの content・variables)は黙って捨てない
+    // 前の形(送信チャンネルごとの content・variables)は黙って捨てない
     { content: { email: { subject: "s" } } },
     { variables: [] },
     { category: "nope" },
-    // 3 つの種別でない種類はテンプレートに使えない
+    // 3 つの種別でないカテゴリーはテンプレートに使えない
     { category: "activity" },
     { category: "account" },
-    // 経路の組は受けない(経路は送る時のカテゴリーの経路)
+    // 送信チャンネルの組は受けない(送信チャンネルは送る時のカテゴリーの送信チャンネル)
     { channels: ["email"] },
-    // ひな形: 無い・管理者が選べない
+    // レイアウト: 無い・管理者が選べない
     { layout: "none" },
     { layout: "card", values: { title: "t" } },
     // 欄の中身: 件名は必須・知らない欄
@@ -225,12 +225,12 @@ test("保存時の検査(400)、鍵はサーバーが作る(入力の key は 40
     // 文面の名前は一覧の中だけ
     { values: { subject: "{{unknown}}", blocks: [] } },
     // 専用の宣言: 形・共通の名前と重なる鍵 / 別名・専用どうしの重なり・秘密の型は無い
-    { embedded: [{ key: "discount" }] },
-    { embedded: [{ ...DISCOUNT, key: "bad-key" }] },
-    { embedded: [{ ...DISCOUNT, key: "serviceName" }] },
-    { embedded: [{ ...DISCOUNT, alias: "表示名" }] },
-    { embedded: [DISCOUNT, { ...DISCOUNT, key: "discount2" }] },
-    { embedded: [{ ...DISCOUNT, type: "secret" }] },
+    { vars: [{ key: "discount" }] },
+    { vars: [{ ...DISCOUNT, key: "bad-key" }] },
+    { vars: [{ ...DISCOUNT, key: "serviceName" }] },
+    { vars: [{ ...DISCOUNT, alias: "表示名" }] },
+    { vars: [DISCOUNT, { ...DISCOUNT, key: "discount2" }] },
+    { vars: [{ ...DISCOUNT, type: "secret" }] },
   ];
   for (const extra of cases) await rejectsWith(service.createTemplate(input(extra)), 400);
   assert.equal(templates.length, 0);
@@ -244,7 +244,7 @@ test("保存時の検査(400)、鍵はサーバーが作る(入力の key は 40
   assert.equal(byKey.currentVersion, 1);
 });
 
-test("消す(D137): 行と版が消え、欄の中身を残す回の画像は回に結び直す。監査 deleted、消した後は 404", async () => {
+test("消す(D137): 行と版が消え、欄の中身を残す送信の画像は送信に結び直す。監査 deleted、消した後は 404", async () => {
   const kept: TemplateKeptDispatch[] = [
     { id: "d1", actor_id: ADMIN, metadata: null, values: { subject: "s", blocks: [{ type: "image", src: IMAGE }] } },
     { id: "d2", actor_id: ADMIN, metadata: { inboxImages: { [IMAGE]: `${IMAGE}#bound` } }, values: { subject: "s", blocks: [{ type: "image", src: IMAGE }] } },
@@ -257,14 +257,14 @@ test("消す(D137): 行と版が消え、欄の中身を残す回の画像は回
   assert.deepEqual(result, { id: created.id, deleted: true });
   assert.equal(templates.length, 0);
   assert.equal(versions.length, 0);
-  // d1: テンプレートの画像を複製して回へ attach し、中身の参照と metadata.inboxImages を書き換える
+  // d1: テンプレートの画像を複製して送信へ attach し、中身の参照と metadata.inboxImages を書き換える
   assert.deepEqual(dispatchAttached, [{ ref: `${IMAGE}#copy`, dispatchId: "d1" }]);
   assert.deepEqual(dispatchWrites[0], {
     id: "d1",
     values: { subject: "s", blocks: [{ type: "image", src: `${IMAGE}#copy` }] },
     metadata: { inboxImages: { [IMAGE]: `${IMAGE}#copy` } },
   });
-  // d2: 既に結んだ対応があれば使い回す(複製しない)、d3: 画像の無い回は書かない
+  // d2: 既に結んだ対応があれば使い回す(複製しない)、d3: 画像の無い送信は書かない
   assert.deepEqual(dispatchWrites[1], {
     id: "d2",
     values: { subject: "s", blocks: [{ type: "image", src: `${IMAGE}#bound` }] },
@@ -298,7 +298,7 @@ test("一覧(新しい順・cursor・種別で絞る D135)、無い id は 404�
   await rejectsWith(service.getTemplateVersion(a.id, 9), 404);
 });
 
-test("画面の選択肢: 使える経路・3 つの種別の種類(使える経路つき)・選べるひな形・基本の埋め込み情報", async () => {
+test("画面の選択肢: 使える送信チャンネル・3 つの種別のカテゴリー(使える送信チャンネルつき)・選べるレイアウト・基本の埋め込み情報", async () => {
   const { service } = setup();
   const options = await service.templateOptions();
   assert.deepEqual(options.channels, [
@@ -310,10 +310,23 @@ test("画面の選択肢: 使える経路・3 つの種別の種類(使える経
     { key: "operatorDirect", label: "運営からのご連絡", description: null, kind: "direct", channels: ["email"] },
   ]);
   assert.deepEqual(options.layouts.map((layout) => layout.key), ["notice"]);
+  // 作る画面が最初に開くレイアウト = config の initialLayout
+  assert.equal(options.initialLayout, "notice");
   const names = options.baseCatalog.map((entry) => entry.key);
   assert.ok(names.includes("serviceName"));
   assert.ok(names.includes("displayName"));
   assert.ok(!names.includes("discount"));
+});
+
+test("無効のレイアウト: 一覧は使えない印(usable: false)付きで並び、選択肢に出ず、そのレイアウトでは作れない", async () => {
+  const current: Record<string, MessageLayout> = { ...layouts };
+  const { service } = setup({ layouts: current });
+  await service.createTemplate(input({ name: "a" }));
+  assert.deepEqual((await service.listTemplates()).items.map((t) => [t.name, t.usable]), [["a", true]]);
+  current.notice = { ...layouts.notice, disabled: true };
+  assert.deepEqual((await service.listTemplates()).items.map((t) => [t.name, t.usable]), [["a", false]]);
+  assert.deepEqual((await service.templateOptions()).layouts, []);
+  await rejectsWith(service.createTemplate(input({ name: "b" })), 400);
 });
 
 test("管理者でなければ 403", async () => {
@@ -324,36 +337,21 @@ test("管理者でなければ 403", async () => {
   await rejectsWith(service.deleteTemplate(randomUUID()), 403);
 });
 
-test("システムテンプレート: 最初のページの先頭に印つき(種別で絞れる)、1 件も読め、直す・消すは 409、版は持たない", async () => {
-  const blank: MessageSystemTemplate = { key: "promotion", kind: "promotion", label: "宣伝の白紙", layout: "notice", values: { subject: "", blocks: [] } };
-  const direct: MessageSystemTemplate = { key: "direct", kind: "direct", label: "個別の白紙", layout: "notice", values: { subject: "", blocks: [] } };
-  const off: MessageSystemTemplate = { ...blank, key: "off", label: "切った白紙", enabled: false };
-  const { service, audits } = setup({ systemTemplates: { promotion: blank, direct, off } });
-  await service.createTemplate(input({ name: "a" }));
-  const saved = await service.createTemplate(input({ name: "b" }));
-  const first = await service.listTemplates({ limit: "1" });
-  assert.deepEqual(
-    first.items.map((t) => [t.id, t.system, t.kind, t.layout]),
-    [
-      ["system:promotion", true, "promotion", "notice"],
-      ["system:direct", true, "direct", "notice"],
-      [saved.id, false, null, "notice"],
-    ],
-  );
-  assert.deepEqual(first.items[0]!.values, { subject: "", blocks: [] });
-  assert.equal(first.items[0]!.name, "宣伝の白紙");
-  // 種別で絞るとその種別の白紙だけ。2 ページ目には出さない
-  assert.deepEqual((await service.listTemplates({ kind: "direct" })).items.map((t) => t.id), ["system:direct"]);
-  assert.ok(first.nextCursor);
-  assert.deepEqual((await service.listTemplates({ cursor: first.nextCursor })).items.map((t) => [t.name, t.system]), [["a", false]]);
-  const detail = await service.getTemplate("system:promotion");
-  assert.deepEqual([detail.system, detail.layout], [true, "notice"]);
-  await rejectsWith(service.getTemplate("system:none"), 404);
-  await rejectsWith(service.getTemplate("system:off"), 404);
-  await rejectsWith(service.updateTemplate("system:promotion", { name: "x" }), 409, /宣伝の白紙/);
-  await rejectsWith(service.deleteTemplate("system:promotion"), 409, /消すことはできません/);
-  await rejectsWith(service.updateTemplate("system:none", { name: "x" }), 404);
-  assert.deepEqual(await service.listTemplateVersions("system:promotion"), []);
-  await rejectsWith(service.getTemplateVersion("system:promotion", 1), 404);
-  assert.equal(audits.filter((a) => a.targetId?.toString().startsWith("system:")).length, 0);
+test("テンプレートは DB の物だけ: 一覧に system・kind は無く(作った時刻はいつもある)、uuid でない id(前の system:<鍵> も)は読む・直す・消す・版のどれも 404", async () => {
+  const { service, audits } = setup();
+  const saved = await service.createTemplate(input({ name: "a" }));
+  const first = await service.listTemplates();
+  assert.deepEqual(first.items.map((t) => [t.id, t.layout]), [[saved.id, "notice"]]);
+  assert.equal("system" in first.items[0]!, false);
+  assert.equal("kind" in first.items[0]!, false);
+  assert.equal(typeof first.items[0]!.createdAt, "string");
+  const auditCount = audits.length;
+  for (const id of ["system:promotion", "not-a-uuid"]) {
+    await rejectsWith(service.getTemplate(id), 404, /テンプレートがありません/);
+    await rejectsWith(service.updateTemplate(id, { name: "x" }), 404, /テンプレートがありません/);
+    await rejectsWith(service.deleteTemplate(id), 404, /テンプレートがありません/);
+    await rejectsWith(service.listTemplateVersions(id), 404, /テンプレートがありません/);
+    await rejectsWith(service.getTemplateVersion(id, 1), 404, /テンプレートがありません/);
+  }
+  assert.equal(audits.length, auditCount);
 });
