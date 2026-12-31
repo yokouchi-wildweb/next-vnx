@@ -5,7 +5,7 @@
 import type { ReactNode } from "react";
 
 import { Guard, guardMetadata } from "./guard";
-import Loading from "./loading";
+import { ScreenWait } from "@/app/_layout/ScreenWait";
 
 // 先に守りを通してから metadata を返す(断られた訪問者の応答に配下のページの題名を出さない。断りは投げて解決ごと止める)。
 // 許された時は robots noindex・nofollow を配下の全ページが継承する。断りは notFound なので、その応答の索引避けは
@@ -15,5 +15,5 @@ export const generateMetadata = guardMetadata({ robots: { index: false, follow: 
 export default function LabLayout({
   children,
 }: Readonly<{ children: ReactNode }>) {
-  return <Guard fallback={<Loading />}>{children}</Guard>;
+  return <Guard fallback={<ScreenWait />}>{children}</Guard>;
 }
