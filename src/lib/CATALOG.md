@@ -17,7 +17,7 @@
 - src/lib/backends — 口(port)の実装の部品: 宣言 declaration と adapter.isConfigured・能力の名前・課金の目盛り・compat・backendRequirements の型、組み込みの none、予約名 none / fake、持ち主の差し替え口の作り手、契約テストの関数(入口 "./node")、増設点 backendCapabilities(一覧は生成物 src/wiring/backends.ts)
 - src/lib/business — 事業の素性(サービス名・会社・ロゴ・メールの差出人)の型・例の値(examples/)・受付係の判定 resolveBusiness・本番の検査(sample のまま本番のビルドを止める)。読み手は @/business(src/wiring/business.ts が src/business/business.ts と結ぶ)
 - src/lib/browserStorage — localStorage / sessionStorage のクライアントと React フック
-- src/lib/cacheTags — 書き込みの要求で捨てるキャッシュの札(ドメイン・ドメイン:行 id)を集め、要求の終わりにまとめて revalidateTag(expire 0)。範囲の外は投げずに記録の 1 行。入口 "."(札の名前 cacheTagOf)・"./server"(markCacheTags・runWithCacheTags)
+- src/lib/cacheTags — 書き込みの要求で捨てるキャッシュタグ(ドメイン・ドメイン:行 id)を集め、要求の終わりにまとめて revalidateTag(expire 0)。範囲の外は投げずに記録の 1 行。入口 "."(キャッシュタグの名前 cacheTagOf)・"./server"(markCacheTags・runWithCacheTags)
 - src/lib/clarity — Microsoft Clarity 解析タグ
 - src/lib/cn — Tailwind className 結合(clsx + tailwind-merge、独自トークンのクラス群登録)
 - src/lib/cron — /api/cron/* 定期タスク基盤(1 タスク 1 フォルダの task.ts から vercel.json を生成・検査)と CLI 実行、時間予算付きの再開可能ループ runBudgetedBatches、期限の削除(増設点 expiryRules の項目を 1 本の定期処理 expiry-prune で順に消す runExpiryRules、一覧は生成物 src/wiring/expiryPrune.ts)。入口 "."(作り手・期限の削除の実行と型)・"./server"(DB の保存 drizzleExpiryStore)・"./node"(task の探索、生成・検査と pnpm task が読む)・"./points"(項目の型)
@@ -55,6 +55,7 @@
 - src/lib/messaging — 連絡の定義の型(defineMessage・送信チャンネルごとの欄 MessageContent・上書き MessageOverride)と定義の読み手の検査(validateMessageDefinition)、送信チャンネルの失敗 ChannelError
 - src/lib/metadata — Next.js の generateMetadata 生成ヘルパ(createMetadata)
 - src/lib/pageGuard — ページの守りの汎用版(範囲の Guard(守りの境界)・createLoader・guardMetadata・extend、親子 AND。利用者の解き方と access の評価を差し込む。値 import は src/wiring だけ、guard.ts は @/wiring/pageGuard)。閉じた lib(入口 ".")
+- src/lib/pageLeave — ページを本当に離れた時(<Activity> に隠された・アンマウント)だけ後片付けを呼ぶ useOnPageLeave(訪れるたびの初期化の ref と状態を戻す。StrictMode の作り直しは離れたと見なさない)
 - src/lib/pathPattern — 住所のパターン照合(セグメント境界の前方一致と = の完全一致、ルートを覆うか)
 - src/lib/realtimeRoom — ホットパス・リアルタイム基盤の SDK(servers/room 接続、購読フック、サーバー dispatch)
 - src/lib/recaptcha — Google reCAPTCHA v3 / v2 ハイブリッドのボット対策(RecaptchaProvider は src/wiring/AppProviders が置く)。閉じた lib: 入口 "."(client の部品・フック・アクション名・サイトキー)・"./server"(検証・版ごとの設定)、キーは上書き src/config/lib/recaptcha.config.ts
