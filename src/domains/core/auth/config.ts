@@ -20,7 +20,7 @@ export type HideMyEmailAction = "disabled" | "block" | "challenge";
 
 /**
  * 退会した人が戻った時(D63、全入口に共通の 1 か所の判断。本人を確かめた後):
- * - rejoin: 同じ利用者(同じ users.id)に戻す。本登録フォーム(前の名前が初期値・規約の同意は取り直し・宣伝の同意は新しく聞く)を通る
+ * - rejoin: 同じ利用者(同じ users.id)に戻す。普通の本登録フォーム(名前の初期値も普通の登録と同じ・規約の同意は取り直し・宣伝の同意は新しく聞く、D124)を通る
  * - refuse: 断る(文言 withdrawnRefusal と問い合わせの道)
  */
 export type WithdrawnPolicy = "rejoin" | "refuse";
@@ -59,9 +59,10 @@ export type AuthConfig = {
     /**
      * 新規登録の画面の文言(D42 D63、fork の値)。{email} = 送った宛先 / {providers} = 外部の提供元の名前(「、」区切り)
      * - start*: 最初の画面 / sent*: リンクを送った後(同じ画面) / registered*: 本登録済みの人への案内(同じ画面、D86)
-     * - continue*: リンクの着地(『続ける』、D65) / linkInvalid: 使えないリンク / register*: 本登録フォーム / rejoin*: 退会者の戻り(D63)
+     * - emailUnavailable: 管理者が削除した(論理削除の)利用者のメールで登録しようとした時の断り(D122、問い合わせの道 = withdrawnRefusal.contactPath)
+     * - continue*: リンクの着地(『続ける』、D65) / linkInvalid: 使えないリンク / register*: 本登録フォーム
      * - welcome*: ようこそ(D41 D42) / entry*: 事前登録(/entry、D91 (e)) / entryWelcome*: /entry から来た人のようこそ(D91 (e))
-     * - step*: 本登録フォームの進み具合(showRegistrationSteps。どの入口も 本人確認 → 本登録フォーム → 完了 の 1 本)/ stepsRemaining の {count} = 残りの段の数
+     * - step*: 本登録フォームの進み具合(showRegistrationSteps。どの入口も 本人確認 → 本登録フォーム → 完了 の 1 本)/ stepsRemaining = 残りの段の文言(数えずそのまま出す、D127)
      */
     texts: {
       startEmailLabel: string;
@@ -72,6 +73,7 @@ export type AuthConfig = {
       registeredPassword: string;
       registeredProviders: string;
       registeredNone: string;
+      emailUnavailable: string;
       registeredLoginLabel: string;
       registeredForgotLabel: string;
       continueTitle: string;
@@ -81,8 +83,6 @@ export type AuthConfig = {
       backToStartLabel: string;
       registerSubmitLabel: string;
       termsAgreement: string;
-      rejoinTitle: string;
-      rejoinBody: string;
       welcomeTitle: string;
       welcomeBody: string;
       welcomeLabel: string;
@@ -149,27 +149,24 @@ export type AuthConfig = {
   };
   /**
    * アプリ内ブラウザ(LINE・Instagram などの埋め込みの webview)の案内(D64 (3)-(5))。見分けは lib inAppBrowser
-   * - banner: ページ全体の案内の帯(根の常駐の項目 plugs/rootMounts/inAppBrowserBanner)を出すか
    * - texts.guide: 今のブラウザで使えない方法の上の案内(部品 InAppBrowserGuide)。{providers} = 使えない方法の名前(「、」区切り)
-   * - texts.banner: 帯の文 / texts.reopenLabel: 『外のブラウザで開く』の文言 / texts.iosSteps: 移る手段の無い時(iPhone ほか)の手順の文
+   * - texts.reopenLabel: 『通常ブラウザで開く』の文言 / texts.iosSteps: 移る手段の無い時(iPhone ほか)の手順の文
+   * ページ全体の帯は根の枠の部品(設定 src/app/_layout/config.ts、D133)
    */
   inAppBrowser: {
-    banner: boolean;
     texts: {
       guide: string;
-      banner: string;
       reopenLabel: string;
       iosSteps: string;
     };
   };
   /**
    * 確かめのリンク(auth.verificationLinks、D8 D83): 新規登録・パスワードの再設定(メールの変更は 02-7)。読み手 services/server/verificationLinks
-   * - ttlMinutes: リンクの寿命(分) / resendGapSeconds: 同じ宛先 × 種類の送り直しをあける秒
+   * - ttlMinutes: リンクの寿命(分)(送り直しの間は置かない、D139)
    * - perEmail: 宛先のメールごとの送る回数の制限(windowSeconds 秒に limit 回、種類ごと)。IP ごとの制限はルートの rateLimit(signupEmail・passwordReset)
    */
   links: {
     ttlMinutes: number;
-    resendGapSeconds: number;
     perEmail: { windowSeconds: number; limit: number };
   };
   /** 登録の券(auth.registrationTicket、D77 D91 (b) D83): ttlMinutes = 券と Cookie の寿命(分)。読み手 services/server/registrationTicket */
@@ -187,6 +184,7 @@ export type AuthConfig = {
    * - locked: 一時のロック中({minutes} = 残りの分、切り上げ)/ lockedNoTime: 残りの分が分からないロック(選んだ実装の提供元のロック)/
    *   lockedPermanent: 永続のロック(security_locked、再設定では戻らない)。ロック中は wrong_password を出さない
    * - failed: 理由の分からない失敗 / forgotLabel: 再設定への道 / otherMeansHint: ほかの方法(外部のログインの入口)への案内
+   * - accountUnavailable: 退会した利用者のログイン(メール + パスワード・外部の提供元)を断る文(D124。券もセッションも出さない、戻るのは登録の道だけ)
    */
   login: {
     texts: {
@@ -197,10 +195,11 @@ export type AuthConfig = {
       failed: string;
       forgotLabel: string;
       otherMeansHint: string;
+      accountUnavailable: string;
     };
   };
   /**
-   * マイページのアカウントの画面の文言(02-7、fork の値)。{email} = 宛先・新しいアドレス / {seconds} = 送り直しまでの秒
+   * マイページのアカウントの画面の文言(02-7、fork の値)。{email} = 宛先・新しいアドレス
    * - details*: アカウント基本情報のメールとパスワードの項目(画面が部品 AccountDetails に値で渡す。タイトル・プロフィール・電話は user の account.texts)
    * - email*: メールの変更・登録(部品 EditEmail と hook useEmailChange の誤りの文)/ continue*: リンクの着地(部品 EmailChangeContinue)
    * - password*: パスワードの設定・変更(部品 EditPassword と hook useSetOwnPassword / useChangeOwnPassword の誤りの文)
@@ -228,7 +227,6 @@ export type AuthConfig = {
       emailRetryLabel: string;
       emailUnchanged: string;
       emailTaken: string;
-      emailResendTooSoon: string;
       emailLimited: string;
       emailSendFailed: string;
       continueTitle: string;
@@ -264,8 +262,8 @@ export type AuthConfig = {
     };
   };
   /**
-   * パスワードの再設定の画面の文言(D79 D80、fork の値)。{email} = 送った宛先 / {seconds} = 送り直しまでの秒
-   * - forgot*: 再設定のリンクを送る画面 / sent*: 送った後 / resendTooSoon: 送り直しが早い / emailLimited: 宛先ごとの回数の上限 /
+   * パスワードの再設定の画面の文言(D79 D80、fork の値)。{email} = 送った宛先
+   * - forgot*: 再設定のリンクを送る画面 / sent*: 送った後 / emailLimited: 宛先ごとの回数の上限 /
    *   notFoundSignupLabel: アカウントが無い時の新規登録への道
    * - reset*: リンクの着地(新しいパスワード、送ると今の端末でログインして行き先へ)/ linkInvalid: 使えないリンク / retryLabel: 送り直しへ
    */
@@ -276,7 +274,6 @@ export type AuthConfig = {
       forgotSubmitLabel: string;
       sentTitle: string;
       sentBody: string;
-      resendTooSoon: string;
       emailLimited: string;
       notFoundSignupLabel: string;
       backToLoginLabel: string;
@@ -286,6 +283,13 @@ export type AuthConfig = {
       linkInvalid: string;
       retryLabel: string;
     };
+  };
+  /**
+   * 切り替えの命令 auth:switch(D61 (2)、services/server/identity/switchCommand.ts)。drainSeconds = 厳しい段に上げた後に待つ秒
+   * (配備先の要求の時間の上限 = 走っている要求を流し切る時間。Vercel の関数の最大の実行時間に合わせる。設定の読みのメモの期限は命令が足す)
+   */
+  switch: {
+    drainSeconds: number;
   };
 };
 
@@ -305,10 +309,11 @@ const defaults: AuthConfig = {
       startSubmitLabel: "メールアドレスで登録",
       sentTitle: "確認のメールを送りました",
       sentBody: "{email} に登録の続きのリンクを送りました。メールのリンクを開いて登録を続けてください。",
-      sentRetryLabel: "別のメールアドレスで登録する",
+      sentRetryLabel: "メールアドレスの入力に戻る",
       registeredPassword: "このメールアドレスは登録済みです。パスワードでログインしてください。",
       registeredProviders: "このメールアドレスは登録済みです。{providers}でログインしてください。",
-      registeredNone: "このメールアドレスは登録済みです。",
+      registeredNone: "このメールアドレスは使われています。お心当たりが無い場合はお問い合わせください。",
+      emailUnavailable: "このメールアドレスはご利用いただけません",
       registeredLoginLabel: "ログインへ",
       registeredForgotLabel: "パスワードを忘れた方",
       continueTitle: "登録を続けます",
@@ -318,8 +323,6 @@ const defaults: AuthConfig = {
       backToStartLabel: "新規登録へ戻る",
       registerSubmitLabel: "登録を完了",
       termsAgreement: "利用規約とプライバシーポリシーに同意する",
-      rejoinTitle: "以前のアカウントで再開します",
-      rejoinBody: "退会した時に消えたものは戻りません:",
       welcomeTitle: "ようこそ",
       welcomeBody: "ご登録ありがとうございます。さっそくはじめましょう。",
       welcomeLabel: "はじめる",
@@ -332,7 +335,7 @@ const defaults: AuthConfig = {
       stepIdentityLabel: "アカウント認証",
       stepFormLabel: "プロフィール入力",
       stepDoneLabel: "登録完了",
-      stepsRemaining: "完了まで 残り{count}ステップ",
+      stepsRemaining: "完了まで 残り1ステップ",
       stepsNavLabel: "登録の進捗",
     },
     hideMyEmailAction: "challenge",
@@ -368,6 +371,7 @@ const defaults: AuthConfig = {
         held_by_other: "その外部のアカウントは、ほかの利用者につながっています。",
         limit_reached: "この使い方でつなげる数の上限に達しています。",
         not_available: "今はこの組み合わせではつなげません。",
+        auth_switch_pending: "ただいまメンテナンス中です。しばらくしてからもう一度お試しください。",
         failed: "つなげませんでした。しばらくしてからお試しください。",
       },
       claimTitle: "外部のアカウントをつなぐ",
@@ -381,17 +385,14 @@ const defaults: AuthConfig = {
     },
   },
   inAppBrowser: {
-    banner: false,
     texts: {
-      guide: "アプリの中のブラウザでは{providers}でログインできません。外のブラウザで開いてください。",
-      banner: "アプリの中のブラウザで開いています。外のブラウザで開くと、すべての機能を使えます。",
-      reopenLabel: "外のブラウザで開く",
+      guide: "アプリ内のブラウザでは{providers}でログインできません。通常のブラウザで開いてください。",
+      reopenLabel: "通常ブラウザで開く",
       iosSteps: "画面のメニュー(「…」や共有のボタン)から「Safari で開く」/「ブラウザで開く」を選ぶか、このページの URL を写して Safari に貼り付けてください。",
     },
   },
   links: {
     ttlMinutes: 60,
-    resendGapSeconds: 60,
     perEmail: { windowSeconds: 3600, limit: 5 },
   },
   registrationTicket: {
@@ -413,6 +414,7 @@ const defaults: AuthConfig = {
       failed: "ログインに失敗しました。しばらくしてからもう一度お試しください。",
       forgotLabel: "パスワードを再設定する",
       otherMeansHint: "下のほかの方法でもログインできます。",
+      accountUnavailable: "このアカウントは利用できません",
     },
   },
   account: {
@@ -438,7 +440,6 @@ const defaults: AuthConfig = {
       emailRetryLabel: "別のメールアドレスにする",
       emailUnchanged: "今と同じメールアドレスです。",
       emailTaken: "このメールアドレスはほかのアカウントで使われています。",
-      emailResendTooSoon: "少し時間をおいてから({seconds}秒後)もう一度お試しください。",
       emailLimited: "このメールアドレスへの送信の回数が上限に達しました。しばらくしてからお試しください。",
       emailSendFailed: "確認のメールの送信に失敗しました",
       continueTitle: "メールアドレスを切り替えます",
@@ -480,7 +481,6 @@ const defaults: AuthConfig = {
       forgotSubmitLabel: "再設定のリンクを送る",
       sentTitle: "メールを送りました",
       sentBody: "{email} にパスワードの再設定のリンクを送りました。メールのリンクを開いて、新しいパスワードを設定してください。届かない時は迷惑メールのフォルダもご確認ください。",
-      resendTooSoon: "少し時間をおいてから({seconds}秒後)もう一度お試しください。",
       emailLimited: "このメールアドレスへの送信の回数が上限に達しました。しばらくしてからお試しください。",
       notFoundSignupLabel: "新規登録へ",
       backToLoginLabel: "ログイン画面に戻る",
@@ -490,6 +490,9 @@ const defaults: AuthConfig = {
       linkInvalid: "このリンクは使えません(期限切れか、使用済みです)。もう一度再設定のリンクを送ってください。",
       retryLabel: "再設定のリンクを送り直す",
     },
+  },
+  switch: {
+    drainSeconds: 300,
   },
 };
 

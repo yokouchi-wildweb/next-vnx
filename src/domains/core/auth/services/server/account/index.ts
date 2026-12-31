@@ -1,13 +1,13 @@
 // src/domains/core/auth/services/server/account/index.ts
 // アカウントの口(auth.account)の本物の束。メールアドレスの変更・登録 = ./emailChange.ts、本人のパスワード = ./password.ts(保存先 ./attachPassword.ts)、
 // つないでいるアカウント = ./connections.ts、ログインしてつなぐ = ./claimTicket.ts
-// 本物: 利用者の読み書き = user の userService・listActiveByNormalizedEmail、リンク = ../verificationLinks、知らせ = messaging(auth.emailChanged・
+// 本物: 利用者の読み書き = user の userService・listByNormalizedEmail、リンク = ../verificationLinks、知らせ = messaging(auth.emailChanged・
 // auth.loginAdded・auth.passwordChanged)、パスワードを持つ人 = ../reset の holderOfUser、提供元の読み手は呼び手(route)が渡す
 
 import type { ResponseCookies } from "next/dist/compiled/@edge-runtime/cookies";
 
 import { messagingService } from "@/domains/core/messaging/services/server";
-import { listActiveByNormalizedEmail } from "@/domains/core/user/services/server/finders/listActiveByNormalizedEmail";
+import { listByNormalizedEmail } from "@/domains/core/user/services/server/finders/listByNormalizedEmail";
 import { userService } from "@/domains/core/user/services/server/userService";
 import type { ConnectionProviderRegistry } from "@/lib/authBackend/server";
 
@@ -21,6 +21,7 @@ import { findIdentityOfUser, listGrantsOfUser, listIdentitiesOfUser, listInfosOf
 import { bindVerifiedIdentity } from "../identity";
 import { holderOfUser } from "../reset";
 import { establishSession } from "../session/establishSession";
+import { securityNoticeContact } from "../securityNoticeContact";
 import { setAccountPassword } from "../setAccountPassword";
 import { consumeLink, issueLink } from "../verificationLinks";
 import { verifyCurrentUserPassword } from "../verifyCurrentUserPassword";
@@ -34,17 +35,18 @@ export const { requestEmailChange, confirmEmailChange } = createEmailChange({
     const user = await userService.get(userId);
     return user ? (user.email ?? null) : undefined;
   },
-  holdersOf: async (email) => (await listActiveByNormalizedEmail(email)).map((user) => user.id),
+  // 論理削除の行も持ち主(users_email_uq が数える行の全部。送る時に 409、使う時の一意のぶつかりにしない)
+  holdersOf: async (email) => (await listByNormalizedEmail(email)).map((user) => user.id),
   issueLink: (input) => issueLink(input),
   consumeLink: (token, kind) => consumeLink(token, kind),
   writeEmail: async (userId, email) => {
     await userService.update(userId, { email });
   },
-  notifyChanged: (oldEmail, ip) => {
+  notifyChanged: (oldEmail) => {
     messagingService
       .sendMessage(emailChangedMessage, {
         recipient: { channel: "email", address: oldEmail },
-        vars: { occurredAt: new Date().toLocaleString("ja-JP"), ip: ip ?? "" },
+        vars: { occurredAt: new Date().toLocaleString("ja-JP"), contactEmail: securityNoticeContact() },
       })
       .catch((error: unknown) => console.warn("[emailChange] failed to send the old-address notice", error));
   },
@@ -90,14 +92,14 @@ export const { setOwnPassword, changeOwnPassword } = createOwnPassword<ResponseC
       if (!user?.email) return;
       await messagingService.sendMessage(loginAddedMessage, {
         recipient: { userId },
-        vars: { provider: "メールアドレスとパスワード", occurredAt: new Date().toLocaleString("ja-JP") },
+        vars: { provider: "メールアドレスとパスワード", occurredAt: new Date().toLocaleString("ja-JP"), contactEmail: securityNoticeContact() },
       });
     }),
-  notifyPasswordChanged: (userId, ip) =>
+  notifyPasswordChanged: (userId) =>
     sendQuietly("the password-changed notice", () =>
       messagingService.sendMessage(passwordChangedMessage, {
         recipient: { userId },
-        vars: { occurredAt: new Date().toLocaleString("ja-JP"), ip: ip ?? "" },
+        vars: { occurredAt: new Date().toLocaleString("ja-JP"), contactEmail: securityNoticeContact() },
       }),
     ),
 });

@@ -6,7 +6,7 @@
   - `auth`(サーバーの側): アカウントの作成・変更・照合(メールのリンクは auth ドメインの確かめのリンクが出す。口は出さない)
   - `authClient`(画面の側): ログイン・ログアウト・ログインの監視・トークン・確認のコード・パスワードの変更・電話番号の確認(メールリンクでのログインは無い、D67)
   - どちらも同じ口の点なので、選択表の `auth` 1 つが両方の点で同じ名前の実装(`local`・`firebase`)を選ぶ
-- 外部の提供元(LINE・X・Google 等)でのログインとつなぐ用途(通知・API)とその開始(OAuth)はこの口の物ではない。同じ lib の増設点 `connectionProviders` の項目だけを通る(D106。`loginMethods` を作り直した物)。Firebase・Supabase の中の外部ログインの機能は使わない
+- 外部の提供元(LINE・X・Google 等)でのログインとつなぐ用途(通知・API)とその開始(OAuth)はこの口の物ではない。同じ lib の増設点 `connectionProviders` の項目だけを通る(D106)。Firebase・Supabase の中の外部ログインの機能は使わない
   - `connectionProviders` は選ぶ点とは別: 選択表に依らず、どの実装を選んだリポでも項目を並べる。項目は提供元と話すだけで DB を持たない(身元・用途の許可・鍵の書き込み・利用者の作成・セッションはドメイン認証)。上流の項目は `line`(lib line)・`x`(lib x)・`google`(lib google)
 - ドメイン認証(`src/domains/core/auth`)とは別物: 身元と資格の表・ロック・監査・通知・状態の分岐・セッションはドメイン、提供元の操作だけがこの lib
 - `@/domains` も `@/config` も読まない。呼び手の物は bind で渡す: サーバーは自前の資格の読み書き `bind(store)`(lib は DB を持たない)、画面はアプリのセッションの操作 `bind(app)`(lib はアプリのルートを知らない)
@@ -146,12 +146,12 @@ const clientReport = await authClientContract.run(myAuthClientAdapter);
 
 - 項目 `ConnectionProviderItem`(`<lib>/plugs/connectionProviders/<名前>.ts` の `export const provider`、型は `./points`)
   - `issuer`: 身元の発行者の字面(ID トークンの iss、証しが oauth2 の提供元は項目が宣言する変わらない字面、D4)。項目どうしで重ならない
-  - `label`・`defaultDisplayName`(任意、この提供元で新しく作った利用者の表示名の既定。ドメイン認証の設定の値が先に効く)
+  - `label`: 画面のボタンなどに出す名前
   - `isConfigured?()`: 鍵・秘密の値が揃っているか。false の項目は読み手の `list` / `find` / `findByIssuer` に出ない(開始・戻りは 404、画面にボタンが出ない)。省略 = いつも true
   - `proof`: 身元の証し方 `{ kind: "oidc" }`(ID トークンの検証、`@/lib/oidcVerify`)| `{ kind: "oauth2" }`(サーバーでコードの交換 + PKCE + state + 利用者の API で subject)| `null`(証しが無い)
   - `uses`: 出せる用途の名前(`login`・`notify`・`api` …)。証しが null の項目は `login` を並べられない(結び目が作る時に投げる = 起動・テストで止まる)
   - `buildRequest(use)` → `{ scopes, params? }`(用途ごとの範囲と提供元の値。LINE の `bot_prompt` など。uses に無い用途は投げる)
-  - `keySlots`: 鍵の枠(鍵を持たない提供元は `[]`)、`revoke?(key)`: 鍵を提供元の側で取り消す(取り消しの無い提供元は省く)、`refresh?(key)` → `ConnectionKey`: 期限の切れた鍵をリフレッシュトークンで取り直す(新しいリフレッシュトークンが返らなければ元の物を残す。取り直せない = `AuthCredentialRejectedError`。auth の公開の読み口 `useKey` が呼ぶ。取り直しの無い提供元は省く)
+  - `keySlots`: 鍵の枠(鍵を持たない提供元は `[]`)、`revoke?(key)`: 鍵を提供元の側で取り消す(取り消しの無い提供元は省く)、`refresh?(key)` → `ConnectionKey`: 期限の切れた鍵をリフレッシュトークンで取り直す(新しいリフレッシュトークンが返らなければ元の物を残す。取り直せない = `AuthCredentialRejectedError`。auth の公開の読み口 `readKey` が呼ぶ。取り直しの無い提供元は省く)
   - `inAppBrowserUsable`: アプリ内ブラウザで使えるか(D64 (2)。Google は false)
   - `start.authorizationUrl(state, nonce, redirectUri, codeChallenge, use?)` → 認可の URL(文字列か Promise)。`codeChallenge` = PKCE の S256 の値(呼び手が作る)、`use` 省略 = `login`
   - `webhook?`(出来事の通知を受ける提供元だけ、D54 (6)): `{ isConfigured?(), verify(rawBody, headers) → boolean, decode(rawBody) → ConnectionEvent[] }`

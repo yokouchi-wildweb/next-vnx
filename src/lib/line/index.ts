@@ -1,7 +1,7 @@
 // src/lib/line/index.ts
 
 // 設定
-export { getLineLoginConfig, getLineMessagingConfig, getLineMessagingChannelSecret, getLiffId } from "./env";
+export { getLineLoginConfig, getLineMessagingConfig, getLineMessagingChannelSecret, getLiffId } from "./channels";
 export type { LineConfig, LineOverride } from "./config";
 
 // LINE の提供元の項目(増設点 connectionProviders の作り手。差す物は plugs/connectionProviders/line.ts)
@@ -10,7 +10,6 @@ export { lineIssuer } from "./issuer";
 export {
   createLineConnectionProvider,
   LINE_FRIEND_RECEIVED_KEY,
-  LINE_LOGIN_DEFAULT_DISPLAY_NAME,
   LINE_LOGIN_ENDPOINTS,
   LINE_TOKEN_ISSUER,
   lineIssuerOf,
