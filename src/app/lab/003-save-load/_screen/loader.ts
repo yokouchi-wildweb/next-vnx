@@ -8,5 +8,4 @@ import { createLoader } from "../../guard";
 
 export const loadSaveLoadScreen = createLoader({
   access: { roles: ["debugger"], roleCategories: ["admin"] }, // = ADMIN_OR_DEBUGGER_RULE(ルート地図が字面で読むため値で書く)
-  load: async (): Promise<void> => {},
 });
