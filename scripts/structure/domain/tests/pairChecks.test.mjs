@@ -27,7 +27,6 @@ const field = (overrides = {}) => ({
   ...overrides,
 });
 const owner = (fieldOverrides = {}, extra = {}) => ({
-  domainConfigVersion: "1.3",
   singular: "album",
   plural: "albums",
   label: "アルバム",
@@ -75,14 +74,14 @@ test("雛形どおりの組（showcase の fixture を含む）はすべての�
   assert.deepEqual(errorsOf(), []);
   assert.deepEqual(noticesOf(), []);
   assert.deepEqual(errorsOf({ child: childOf(owner()) }), []);
-  const showcase = JSON.parse(fs.readFileSync(path.join(repoRoot, "scripts/structure/domain/tests/fixtures/parity/synthetic/showcase/domain.json"), "utf8"));
+  const showcase = JSON.parse(fs.readFileSync(path.join(repoRoot, "scripts/structure/domain/tests/fixtures/parity/synthetic/showcase/entities/showcase/entity.json"), "utf8"));
   const root = makeProject({ configs: { showcase }, cleanup });
   const pairs = resolvePairs(createWorkspace(root));
   assert.deepEqual([...pairs.errors, ...pairs.notices], []);
 });
 
 test("a. 主の集まりの項目にファイルの条件があれば誤り", () => {
-  expectError({ ownerConfig: owner({ accept: "image/*", storage: { visibility: "public" } }) }, /集まりの項目 "photos": ファイルの条件（accept, storage）は主に書けません。albumPhoto\/domain\.json の file/);
+  expectError({ ownerConfig: owner({ accept: "image/*", storage: { visibility: "public" } }) }, /集まりの項目 "photos": ファイルの条件（accept, storage）は主に書けません。albumPhoto\/entities\/albumPhoto\/entity\.json の file/);
 });
 
 test("b. 主への belongsTo は 1 本・必須・CASCADE", () => {
@@ -156,7 +155,7 @@ test("i. 63 字: 従属の表名、短い FK 名も超えるとき", () => {
 
 test("j. 名前の衝突: 従属の表名が他のドメインと重なる、主の項目名が他の項目・関係と重なる", () => {
   const other = { ...owner(), singular: "photo_box", plural: "album_photos", fields: [], label: "x" };
-  expectError({ others: { photoBox: other } }, /表名 "album_photos" が photoBox\/domain\.json の表と重なります/);
+  expectError({ others: { photoBox: other } }, /表名 "album_photos" が photoBox\/entities\/photoBox\/entity\.json の表と重なります/);
   const clash = owner({}, { relations: [{ domain: "user", label: "u", fieldName: "photos", fieldType: "uuid", relationType: "belongsTo" }] });
   expectError({ ownerConfig: clash }, /集まりの項目 "photos": 項目名が主の他の項目・関係の fieldName と重なります/);
 });

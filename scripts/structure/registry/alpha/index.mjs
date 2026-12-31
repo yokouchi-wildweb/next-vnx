@@ -1,5 +1,6 @@
 // scripts/structure/registry/alpha/index.mjs
-// src/registry の α(schemaRegistry・domainConfigRegistry・storagePurposeRegistry・adminDomains・messageRegistry・recordTargetRegistry)を走査から丸ごと組み立てる(親 D67)。
+// src/registry の α(schemaRegistry・domainConfigRegistry・storagePurposeRegistry・adminDomains・messageRegistry・recordTargetRegistry)と、
+// 各ドメインの表示の写し entities/display.ts・集める入口 entities/<種類>.ts を走査から丸ごと組み立てる(親 D67)。
 // 字面で読むだけ(表の定義・サービスは import しない)。core も業務ドメインも同じ走査で、手書きの区画は無い。
 // serviceRegistry は ../serviceRegistry/。コマンドの入口: ../generate.mjs・../check.mjs / 詳細: ../README.md
 
@@ -7,9 +8,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { readDistrictMapAt } from "../../../../src/lib/districtMap/node.mjs";
+import { ENTITIES_DIR, ENTITY_DECLARATION_FILE, listDomains as listDeclaredDomains, nodeDomainSource, primaryRegistrationOf, readDomains as readDeclaredDomains } from "../../../../src/lib/domain/node.mjs";
 import { toCamelCase, toKebabCase, toSnakeCase } from "../../../../src/lib/stringCase/index.mjs";
 import { FEATURES_DIR, scanFeatureTables } from "../tableScan.mjs";
 import { domainDisplayPath, renderDomainDisplay } from "./domainDisplay.mjs";
+import { renderEntityCollectors } from "./entityCollectors.mjs";
 import { MESSAGE_REGISTRY_FILE, renderMessageRegistry } from "./messageRegistry.mjs";
 import { RECORD_TARGET_REGISTRY_FILE, renderRecordTargetRegistry } from "./recordTargetRegistry.mjs";
 
@@ -26,22 +29,36 @@ export const ADMIN_LIST_ROUTE_DIR = "src/app/admin/(protected)";
 const headerOf = (source) => `// 生成物・編集不可: pnpm generate registry が ${source} から生成する`;
 const byString = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
-/** domains の地区の直下の domain.json(path 順)。地区の見つけ方は src/lib/districtMap(地区の外の domain.json は読まない、目録 D1・D3) */
+/**
+ * 宣言のあるドメインの主の登録(登録名 = ドメイン名か、登録 1 つ)の entity.json(path 順)。読むのは宣言の読み込みの部品 readDomain だけ(D335)。
+ * 主の登録の無いドメイン(表なし・ドメイン名でない登録が複数)は並べない
+ */
 function readDomains(repoRoot) {
-  const found = readDistrictMapAt(repoRoot)
-    .districts.filter((district) => district.kind === "domains")
-    .map((district) => `${district.dir}/domain.json`)
-    .filter((file) => existsSync(join(repoRoot, file)));
-  const problems = [];
+  const source = nodeDomainSource(repoRoot);
+  // 業務と core の同じフォルダ名は登録のキーが同じになる(readDomains は名前で 1 つにまとめるので、一覧から見る)
+  const listed = listDeclaredDomains(source).domains;
+  const problems = listed
+    .filter((domain) => !domain.core && listed.some((other) => other.core && other.name === domain.name))
+    .map((domain) => `${domain.dir}/${ENTITIES_DIR}/${domain.name}/${ENTITY_DECLARATION_FILE}: フォルダ名 ${domain.name} が src/domains/core/${domain.name} と重なる(登録のキーが同じになる)`);
   const domains = [];
-  for (const file of found.sort(byString)) {
-    const camel = file.split("/").at(-2);
-    try {
-      domains.push({ file, camel, config: JSON.parse(readFileSync(join(repoRoot, file), "utf8")) });
-    } catch (error) {
-      problems.push(`${file}: JSON として読めない(${error.message})`);
-    }
+  for (const declaration of readDeclaredDomains(source)) {
+    if (declaration.domain === null) continue;
+    problems.push(...declaration.problems.filter((problem) => problem.includes("JSON として読めない")));
+    const registration = primaryRegistrationOf(declaration);
+    if (!registration?.entity) continue;
+    // 表示名はドメインの宣言 domain.json の label(管理の一覧・データ操作の一覧の名前、D335)
+    const label = declaration.domain.label ?? registration.entity.label ?? declaration.name;
+    // 写し・設定の一覧に出す主の登録の既定(書いていない鍵だけ): singular = 登録名の snake_case、label = ドメインの label、fields = [](画面の項目なし)。
+    // 手で持つ登録の entity.json は表の事実だけを持ち、名前と項目の鍵を書かないことがある(型 DomainConfig / DomainDisplay はどれも要る)
+    const entity = registration.entity;
+    const defaults = {
+      ...(entity.singular === undefined ? { singular: toSnakeCase(registration.name) } : {}),
+      ...(entity.label === undefined ? { label } : {}),
+      ...(entity.fields === undefined ? { fields: [] } : {}),
+    };
+    domains.push({ file: `${registration.dir}/${ENTITY_DECLARATION_FILE}`, camel: declaration.name, label, defaults, config: { ...registration.entity, ...defaults } });
   }
+  domains.sort((a, b) => byString(a.file, b.file));
   const seen = new Map();
   for (const domain of domains) {
     if (seen.has(domain.camel)) problems.push(`${domain.file}: フォルダ名 ${domain.camel} が ${seen.get(domain.camel)} と重なる(登録のキーが同じになる)`);
@@ -70,10 +87,10 @@ function renderSchemaRegistry(repoRoot) {
 
 function renderDomainConfigRegistry(domains) {
   const lines = [
-    headerOf(`${FEATURES_DIR}/**/domain.json`),
+    headerOf(`${FEATURES_DIR}/**/entities/*/entity.json`),
     `// ${DOMAIN_CONFIG_REGISTRY_FILE}`,
     "//",
-    "// 全ドメインの domain.json の一覧(キー = フォルダ名の snake_case)。読み手: src/wiring/domainConfig.ts",
+    "// 全ドメインの主の登録の宣言 entity.json の一覧(キー = フォルダ名の snake_case)。読み手: src/wiring/domainConfig.ts",
     "",
     'import "server-only";',
     "",
@@ -82,7 +99,7 @@ function renderDomainConfigRegistry(domains) {
     ...domains.map((d) => `import ${d.camel}Config from "@/${d.file.slice("src/".length)}";`),
     "",
     "export const domainConfigMap = {",
-    ...domains.map((d) => `  ${toSnakeCase(d.camel)}: ${d.camel}Config,`),
+    ...domains.map((d) => `  ${toSnakeCase(d.camel)}: ${Object.keys(d.defaults).length > 0 ? `{ ...${d.camel}Config, ${Object.entries(d.defaults).map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join(", ")} }` : `${d.camel}Config`},`),
     "} as const;",
     "",
     "export type DomainKey = keyof typeof domainConfigMap;",
@@ -98,19 +115,20 @@ const adminListHref = (d) => `/admin/${toKebabCase(toCamelCase(d.config.plural ?
 
 /**
  * 管理一覧の画面を持つ全ドメイン(generate: false も含む)のキー付き一覧。キー = ドメインのフォルダ名(camelCase)。
- * 画面を持つ = ADMIN_LIST_ROUTE_DIR/<kebab 複数形>/page.tsx がある(domain.json に印は無い)。管理メニューの項目 domain:"<名前>" と出どころ dataMenu が読む
+ * 画面を持つ = ADMIN_LIST_ROUTE_DIR/<kebab 複数形>/page.tsx がある(宣言に印は無い)。管理メニューの項目 domain:"<名前>" と出どころ dataMenu が読む
  */
 function renderAdminDomains(repoRoot, domains) {
-  const listed = domains.filter((d) => existsSync(join(repoRoot, ADMIN_LIST_ROUTE_DIR, adminListHref(d).slice("/admin/".length), "page.tsx")));
+  // 一覧の画面がある登録だけ。宣言の adminList: false は画面があっても出さない(D335 の登録の鍵)
+  const listed = domains.filter((d) => d.config.adminList !== false && existsSync(join(repoRoot, ADMIN_LIST_ROUTE_DIR, adminListHref(d).slice("/admin/".length), "page.tsx")));
   return [
-    headerOf(`${FEATURES_DIR}/**/domain.json と ${ADMIN_LIST_ROUTE_DIR}/<kebab 複数形>/page.tsx`),
+    headerOf(`${FEATURES_DIR}/**/domain.json・entities/*/entity.json と ${ADMIN_LIST_ROUTE_DIR}/<kebab 複数形>/page.tsx`),
     `// ${ADMIN_DOMAINS_FILE}`,
     "//",
     "// 管理一覧の画面を持つドメインの一覧(キー = フォルダ名)。管理メニューの項目 domain:\"<名前>\" が題名と住所を引き、",
     "// 出どころ dataMenu が addToAdminDataMenu: true の行を展開する(src/domains/core/admin/menu/)。",
     "",
     "export const adminDomains = {",
-    ...listed.map((d) => `  ${d.camel}: { label: ${JSON.stringify(d.config.label ?? d.camel)}, href: ${JSON.stringify(adminListHref(d))}, addToAdminDataMenu: ${d.config.addToAdminDataMenu === true} },`),
+    ...listed.map((d) => `  ${d.camel}: { label: ${JSON.stringify(d.label)}, href: ${JSON.stringify(adminListHref(d))}, addToAdminDataMenu: ${d.config.addToAdminDataMenu === true} },`),
     "} as const satisfies Record<string, { label: string; href: string; addToAdminDataMenu: boolean }>;",
     "",
     "export type AdminDomainName = keyof typeof adminDomains;",
@@ -168,6 +186,8 @@ export function buildAlphaRegistries(repoRoot) {
       [ADMIN_DOMAINS_FILE]: renderAdminDomains(repoRoot, domains),
       [MESSAGE_REGISTRY_FILE]: messages.text,
       [RECORD_TARGET_REGISTRY_FILE]: recordTargets.text,
+      // 宣言のある全ドメインの集める入口 entities/<種類>.ts(./entityCollectors.mjs)
+      ...renderEntityCollectors(repoRoot, readDeclaredDomains(nodeDomainSource(repoRoot))),
     },
     problems: [...domainProblems, ...schema.problems, ...messages.problems, ...recordTargets.problems],
   };
