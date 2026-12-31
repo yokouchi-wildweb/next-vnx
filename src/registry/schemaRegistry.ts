@@ -74,5 +74,6 @@ export * from "@/domains/sample/entities/sample/drizzle";
 export * from "@/domains/sampleCategory/entities/sampleCategory/drizzle";
 export * from "@/domains/sampleImage/entities/sampleImage/drizzle";
 export * from "@/domains/sampleTag/entities/sampleTag/drizzle";
+export * from "@/domains/save/entities/save/drizzle";
 
 export {};

@@ -43,6 +43,7 @@ import sampleConfig from "@/domains/sample/entities/sample/entity.json";
 import sampleCategoryConfig from "@/domains/sampleCategory/entities/sampleCategory/entity.json";
 import sampleImageConfig from "@/domains/sampleImage/entities/sampleImage/entity.json";
 import sampleTagConfig from "@/domains/sampleTag/entities/sampleTag/entity.json";
+import saveConfig from "@/domains/save/entities/save/entity.json";
 
 export const domainConfigMap = {
   audit_log: { ...auditLogConfig, singular: "audit_log", label: "監査ログ", fields: [] },
@@ -81,6 +82,7 @@ export const domainConfigMap = {
   sample_category: sampleCategoryConfig,
   sample_image: sampleImageConfig,
   sample_tag: sampleTagConfig,
+  save: saveConfig,
 } as const;
 
 export type DomainKey = keyof typeof domainConfigMap;

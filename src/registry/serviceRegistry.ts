@@ -374,4 +374,17 @@ export const serviceRegistry: DomainRegistry = {
       },
     },
   },
+  save: {
+    service: () => import("@/domains/save/services/server/saveService").then((m) => m.saveService),
+    table: "saves",
+    idColumn: "id",
+    access: {
+      ...ADMIN_ONLY,
+      operations: {
+        truncateAll: ADMIN_RULE,
+        export: "none",
+        import: "none",
+      },
+    },
+  },
 };
