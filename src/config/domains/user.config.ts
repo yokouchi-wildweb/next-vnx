@@ -7,4 +7,7 @@ import type { UserOverride } from "@/domains/user/config";
 
 export type Extra = Record<never, never>;
 
-export default {} satisfies UserOverride<Extra>;
+export default {
+  // DB の enum user_role の並び(取り込みで上流の roles.ts を取っても並びを動かさない)
+  roleOrder: ["admin", "user", "editor", "debugger", "contributor"],
+} satisfies UserOverride<Extra>;
