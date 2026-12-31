@@ -1,9 +1,12 @@
 {
   "exports": {
     ".": "./index.ts",
+    "./node": "./node.mjs",
     "./server": "./server.ts"
   },
   "libs": [
-    "errors"
+    "appEnv",
+    "defineConfig",
+    "plainObject"
   ]
 }

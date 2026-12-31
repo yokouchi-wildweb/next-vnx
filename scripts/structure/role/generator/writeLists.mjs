@@ -10,7 +10,7 @@ import { toPlural } from "../../domain/domain/plural.mjs";
 import { AUDIT_LOGGER_IMPORT, auditLiteral, isAuditActive } from "../../domain/spec/audit.mjs";
 import { readProfileOverride, readRoleOverride, requireOverride } from "../overrides.mjs";
 import { isCoreRole, roleFileOf } from "../rolePaths.mjs";
-import { assertNoProfileJunction } from "./generateProfileDrizzle.mjs";
+import { assertNoProfileJunction, profileRegistrationName } from "./generateProfileDrizzle.mjs";
 import { generatedHeader } from "./header.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -160,7 +160,8 @@ function buildRelationOptions(roleId, config, override) {
   // import する必要があるテーブル変数を収集
   const tableImports = new Map(); // domain → Set<tableVar>
 
-  const optionParts = [];
+  // サービスの身元(createCrudService の registration、D127)。プロフィールは登録表の行を持たないので "<ロール ID>Profile"
+  const optionParts = [`      registration: "${profileRegistrationName(roleId)}",`];
 
   // defaultSearchFields
   optionParts.push(
@@ -227,7 +228,7 @@ function renderProfileBases(profiles) {
     } else {
       // リレーションなし（従来通り）
       entryLines.push(
-        `  ${roleId}: createProfileBase(${tableVar}, { defaultSearchFields: ${searchFieldsExpression(roleId, override)}${isAuditActive(config.audit) ? `, audit: ${auditLiteral(config.audit)}` : ""} }),`
+        `  ${roleId}: createProfileBase(${tableVar}, { registration: "${profileRegistrationName(roleId)}", defaultSearchFields: ${searchFieldsExpression(roleId, override)}${isAuditActive(config.audit) ? `, audit: ${auditLiteral(config.audit)}` : ""} }),`
       );
     }
   }
