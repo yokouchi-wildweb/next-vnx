@@ -14,7 +14,7 @@ import ts from "typescript";
 
 import { resolveImport } from "../../../../eslint-rules/resolve-import.mjs";
 import { overrideKeysOf, readDistrictMapAt } from "../../../../src/lib/districtMap/node.mjs";
-import { ENTITIES_DIR, ENTITY_DECLARATION_FILE, isRegisteredRegistration, nodeDomainSource, readDomain } from "../../../../src/lib/domain/node.mjs";
+import { ENTITIES_DIR, ENTITY_DECLARATION_FILE, isProfileDeclaration, isRegisteredRegistration, nodeDomainSource, readDomain } from "../../../../src/lib/domain/node.mjs";
 import { toSnakeCase } from "../../../../src/lib/stringCase/index.mjs";
 import { domainTableName } from "../../domain/domain/names.mjs";
 import { scanObjectEntries } from "../../domain/text/objectEntry.mjs";
@@ -326,7 +326,10 @@ export function tableOfRegistration(registration, entity) {
 }
 
 /** 登録のサービスの結び付き(entity.json の service か、既定 <登録名>Service) */
-export const serviceOfRegistration = (registration, entity) => entity.service ?? { file: `${registration}Service`, export: `${registration}Service` };
+export const serviceOfRegistration = (registration, entity) =>
+  entity.service ??
+  // ロールごとのプロフィールの登録(D376)のサービスは生成器が書く土台 services/server/<登録名>Base.ts(createProfileBase)
+  (isProfileDeclaration(entity) ? { file: `${registration}Base`, export: `${registration}Base` } : { file: `${registration}Service`, export: `${registration}Service` });
 
 /** 表のサービスを作る呼び出し(土台の印。登録の無い土台を名前でなく中身で見分ける) */
 const TABLE_SERVICE_FACTORY = /\b(?:createCrudService|createFirestoreCrudService)\s*[(<]/;
@@ -415,7 +418,8 @@ export function discoverRegistrations(repoRoot, view = diskView) {
         if (error) errors.push(`${overrideRel}: ${error}`);
         errors.push(...checkOverrideStaticImports(overrideRel, repoRoot, view, importMemo));
         // 宣言に無い鍵は pnpm check extensions(鍵の検査 overrideKeys.mjs)。登録表の行を差し替えるのは apiAccess を書いた上書きだけ(cache だけの上書きは pnpm generate cache)
-        if (error || keys.includes(ACCESS_OVERRIDE_KEY)) {
+        // プロフィールの登録(D376)の上書きは apiAccess を持てない(点 profileRegistrations の鍵、pnpm check extensions)。行の access は差し替えない
+        if (!isProfileDeclaration(entity) && (error || keys.includes(ACCESS_OVERRIDE_KEY))) {
           row.overridePath = overrideRel;
           row.overrideImport = `@/${overrideRel.slice("src/".length).replace(/\.ts$/, "")}`;
         }
