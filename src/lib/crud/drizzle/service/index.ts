@@ -13,6 +13,7 @@ import { buildDuplicateData, resolveConflictTarget } from "../utils";
 import type { CrudServiceOptions, DbTransaction, ExtraWhereClause } from "../types";
 import { applyRequestMemo } from "../requestMemo";
 import { applyCacheTags } from "../cacheTags";
+import { applyReadTouch, createCachedReads } from "../cached";
 import { applyHiddenColumns } from "../hiddenColumns";
 import { applyStorageBinding } from "../../storageIntegration/applyStorageBinding";
 import { applyCollectionDuplicate, applyCollections } from "../../collections/applyCollections";
@@ -34,15 +35,21 @@ export type DefaultInsert<TTable extends PgTable> = Omit<
 export function createCrudService<
   TTable extends PgTable & { id: AnyPgColumn },
   TCreate extends Record<string, any> = DefaultInsert<TTable>
->(table: TTable, serviceOptions: CrudServiceOptions<TCreate> = {}) {
+>(table: TTable, serviceOptions: CrudServiceOptions<TCreate>) {
   type Select = InferSelectModel<TTable>;
   type Insert = TCreate;
+  const { registration } = serviceOptions;
+  if (typeof registration !== "string" || !registration) {
+    throw new Error("createCrudService: registration(登録名、登録表の鍵)を書いてください(D127)");
+  }
   const ctx = createServiceContext<TTable, TCreate>(table, serviceOptions);
   const { idColumn, belongsToManyRelations, sortOrderColumn, deletedAtColumn } = ctx;
 
   // 群ごとのメソッドを 1 つのサービスにまとめる。自分の他のメソッドを this で呼ぶ物(duplicate・duplicateWithIdMap・searchForSorting)は
   // ここに置く: this = 呼ばれたサービス(collections / storage の包みの後)のまま、create などが包みを通る
   const service = {
+    /** 登録の身元(登録名)。共有の読みの決まりとキャッシュタグを引く名前 */
+    registration,
     ...createWriteMethods<TTable, TCreate>(ctx),
     ...createReadMethods<TTable, TCreate>(ctx),
     ...createBulkMethods<TTable, TCreate>(ctx),
@@ -153,9 +160,12 @@ export function createCrudService<
   const withCollectionDuplicate: typeof withStorage = serviceOptions.collections?.length
     ? applyCollectionDuplicate(withStorage, serviceOptions.collections)
     : withStorage;
-  // cacheTags: 書き込みのメソッドが終わりにこのドメインのキャッシュタグを積む(消すのは入口の runWithCacheTags)。memo の外側で包む
-  return applyHiddenColumns(
-    applyCacheTags(applyRequestMemo(withCollectionDuplicate, serviceOptions.requestMemo === true), serviceOptions.cacheTags),
+  // cacheTags: 書き込みのメソッドが終わりにこの登録のキャッシュタグを積む(全部のサービス。消すのは入口の runWithCacheTags)。memo の外側で包む
+  // 読みの知らせ: 共有の読みの本体の中で呼ばれた読みは登録を芯に知らせる(開発の書き漏れの警告、本体の外では何もしない)
+  const finished = applyHiddenColumns(
+    applyReadTouch(applyCacheTags(applyRequestMemo(withCollectionDuplicate, serviceOptions.requestMemo === true), registration), registration),
     table,
   );
+  // cached: 共有の読みの口(決まりは宣言の表から呼ばれた時に引く、drizzle/cached.ts)。本体は秘匿カラムの包みの後のサービスを読む
+  return Object.assign(finished, { cached: createCachedReads<Select>(registration, finished) });
 }
