@@ -6,10 +6,6 @@
       "schedule": "0 18 * * *"
     },
     {
-      "path": "/api/cron/audit-log-prune",
-      "schedule": "5 18 * * *"
-    },
-    {
       "path": "/api/cron/audit-log-recover-dead-letter",
       "schedule": "10 * * * *"
     },
@@ -20,10 +16,6 @@
     {
       "path": "/api/cron/expiry-prune",
       "schedule": "50 18 * * *"
-    },
-    {
-      "path": "/api/cron/interaction-event-prune",
-      "schedule": "20 18 * * *"
     },
     {
       "path": "/api/cron/messaging-retention",
@@ -42,24 +34,12 @@
       "schedule": "35 * * * *"
     },
     {
-      "path": "/api/cron/user-daily-counter-prune",
-      "schedule": "25 18 * * *"
-    },
-    {
-      "path": "/api/cron/user-login-event-prune",
-      "schedule": "30 18 * * *"
-    },
-    {
       "path": "/api/cron/wallet-expiration-notice",
       "schedule": "15 * * * *"
     },
     {
       "path": "/api/cron/wallet-expire-lots",
       "schedule": "35 18 * * *"
-    },
-    {
-      "path": "/api/cron/wallet-lots-prune",
-      "schedule": "40 18 * * *"
     }
   ]
 }
