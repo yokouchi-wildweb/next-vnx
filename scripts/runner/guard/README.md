@@ -35,9 +35,12 @@
 - 読むファイルが無い(`.env.production` が無いことは本番を指した時だけ止める)
 - 段階の印(env ファイルの `APP_ENV=<段階>` の行)が無い・知らない値・ファイル名(と向き先)の段階と違う。シェルの `APP_ENV` が向き先と違う
 - シェルから継いだ `DATABASE_URL` が、向き先のファイル(`.local` を重ねた後)の `DATABASE_URL` と別の DB(host と DB 名で比べる。資格情報や引数の違いは同じ DB)。値は上書きしないので、止めないと検査した DB と繋ぐ DB がずれる。ホストの env は継いだ値そのものなので掛けない
-- 本番を指して、本番と開発が同じ DB(host と DB 名)
 - 本番の DB に書くのに本番の `DATABASE_URL` が空(リリース前 = 未設定。同じ DB の判定には掛けない)
 - 本番に書くのに確認が取れない(下の「本番の確認」)
+
+### 注意の 1 行だけ(止めない)
+
+- 本番を指して、本番と開発が同じ DB(host と DB 名)。開発の作業もその DB に書くことを標準エラーに 1 行で知らせて進む(D433: 人が許した本番の書き込みを止めない。守りは本番の確認とデータの消える文の問いが持つ)
 
 ### 本番の確認(D420)
 
@@ -45,7 +48,8 @@
 - 非対話(TTY なし・CI・エージェント): `--confirm=production` の有無にかかわらず、repo.json の方針と人の 1 回分の許可で決める
   - 種類: DB・外部への本番の書き込みとデプロイ = `agent.deploy`(許可 `dep`。本番の DB の反映を含む)/ `pnpm ops vercel env-*` = `agent.env_production`(許可 `evp`)
   - 方針が `off` → 拒否(人が端末で打つ。任せるなら /repo-policy)
-  - `manual`(既定)→ 呼んだ所の git の直下の `.agent/devcheck-allow.json` にその許可がある時だけ 1 回通し、許可を消して 1 行出す。無ければ拒否(`/allow dep` / `/allow evp` の案内)
+  - `manual`(既定)→ 呼んだ所の git の直下の `.agent/devcheck-allow.json` にその許可がある時だけ通して 1 行出す。無ければ拒否(`/allow dep` / `/allow evp` の案内)
+  - 許可を消すのはデプロイの入口(`guardDeploy`: `pnpm live`・`pnpm ops vercel env-*` ほか)だけ。DB・外部の書き込みの入口(`guardEntry`、本番の DB の反映 `pnpm db:push -- --env production` を含む)は読むだけなので、反映の後の `pnpm live` も同じ許可で通る
   - 方針と許可の読み手は devcheck の物(`scripts/workflow/devcheck/lib.kinds.mjs` の `agentPolicyFromFile`・`lib.allow.mjs`)。許可を書くのは人の `/allow`(`pnpm workflow devcheck allow`)だけ
 
 ### デプロイ
