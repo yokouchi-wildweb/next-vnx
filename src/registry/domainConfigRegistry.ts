@@ -11,6 +11,7 @@ import analyticsDailyRollupConfig from "@/domains/core/analytics/entities/analyt
 import userDailyActivityConfig from "@/domains/core/analytics/entities/userDailyActivity/entity.json";
 import auditLogConfig from "@/domains/core/auditLog/entities/auditLog/entity.json";
 import auditLogFailedConfig from "@/domains/core/auditLog/entities/auditLogFailed/entity.json";
+import authConfig from "@/domains/core/auth/entities/authIntent/entity.json";
 import bankTransferReviewConfig from "@/domains/core/bankTransferReview/entities/bankTransferReview/entity.json";
 import batchJobConfig from "@/domains/core/batchJob/entities/batchJob/entity.json";
 import batchJobItemConfig from "@/domains/core/batchJob/entities/batchJobItem/entity.json";
@@ -48,6 +49,7 @@ import milestoneConfig from "@/domains/core/milestone/entities/milestone/entity.
 import outboxConfig from "@/domains/core/outbox/entities/outbox/entity.json";
 import devicePairingConfig from "@/domains/core/pairedDevice/entities/devicePairing/entity.json";
 import pairedDeviceConfig from "@/domains/core/pairedDevice/entities/pairedDevice/entity.json";
+import providerEventConfig from "@/domains/core/providerEvent/entities/providerEventReceipt/entity.json";
 import purchaseQuotaConfig from "@/domains/core/purchaseQuota/entities/purchaseQuota/entity.json";
 import purchaseRequestConfig from "@/domains/core/purchaseRequest/entities/purchaseRequest/entity.json";
 import rateLimitConfig from "@/domains/core/rateLimit/entities/rateLimit/entity.json";
@@ -88,6 +90,7 @@ export const domainConfigMap = {
   user_daily_activity: { ...userDailyActivityConfig, singular: "user_daily_activity", label: "userDailyActivity", fields: [] },
   audit_log: { ...auditLogConfig, singular: "audit_log", label: "監査ログ", fields: [] },
   audit_log_failed: { ...auditLogFailedConfig, singular: "audit_log_failed", label: "auditLogFailed", fields: [] },
+  auth: { ...authConfig, singular: "auth_intent", label: "認証", fields: [] },
   bank_transfer_review: { ...bankTransferReviewConfig, singular: "bank_transfer_review", label: "振込の確認", fields: [] },
   batch_job: { ...batchJobConfig, singular: "batch_job", label: "バッチ処理", fields: [] },
   batch_job_item: { ...batchJobItemConfig, singular: "batch_job_item", label: "batchJobItem", fields: [] },
@@ -125,6 +128,7 @@ export const domainConfigMap = {
   outbox: { ...outboxConfig, singular: "outbox", label: "送り箱", fields: [] },
   device_pairing: { ...devicePairingConfig, singular: "device_pairing", label: "devicePairing", fields: [] },
   paired_device: { ...pairedDeviceConfig, singular: "paired_device", label: "登録端末", fields: [] },
+  provider_event: { ...providerEventConfig, singular: "provider_event_receipt", label: "提供元の出来事", fields: [] },
   purchase_quota: purchaseQuotaConfig,
   purchase_request: { ...purchaseRequestConfig, singular: "purchase_request", label: "購入", fields: [] },
   rate_limit: rateLimitConfig,
@@ -167,6 +171,7 @@ export const coreRegistrations: readonly string[] = [
   "userDailyActivity",
   "auditLog",
   "auditLogFailed",
+  "auth",
   "bankTransferReview",
   "batchJob",
   "batchJobItem",
@@ -204,6 +209,7 @@ export const coreRegistrations: readonly string[] = [
   "outbox",
   "devicePairing",
   "pairedDevice",
+  "providerEvent",
   "purchaseQuota",
   "purchaseRequest",
   "rateLimit",
