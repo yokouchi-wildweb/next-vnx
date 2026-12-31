@@ -4,17 +4,16 @@
 
 import type { ReactNode } from "react";
 
-import { guard, guardMetadata } from "./guard";
+import { Guard, guardMetadata } from "./guard";
+import Loading from "./loading";
 
 // 先に守りを通してから metadata を返す(断られた訪問者の応答に配下のページの題名を出さない。断りは投げて解決ごと止める)。
 // 許された時は robots noindex・nofollow を配下の全ページが継承する。断りは notFound なので、その応答の索引避けは
 // Next が 404 の画面に付ける meta robots noindex(/lab は proxy の飾り noindex.ts の範囲の外)
 export const generateMetadata = guardMetadata({ robots: { index: false, follow: false } });
 
-export default async function LabLayout({
+export default function LabLayout({
   children,
 }: Readonly<{ children: ReactNode }>) {
-  await guard();
-
-  return <>{children}</>;
+  return <Guard fallback={<Loading />}>{children}</Guard>;
 }
