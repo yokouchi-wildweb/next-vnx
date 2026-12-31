@@ -1,0 +1,165 @@
+# authBackend — 認証の口
+
+## Overview
+
+- 認証の口(鍵 `auth`)の持ち主。一般の利用者の「自社の資格」(メールとパスワード・メールリンク)を誰が持つかを選ぶ点を 2 つ持つ
+  - `auth`(サーバーの側): アカウントの作成・変更・照合・メールリンクの発行
+  - `authClient`(画面の側): ログイン・ログアウト・ログインの監視・トークン・確認のコード・メールリンクでのログイン・パスワードの変更・電話番号の確認
+  - どちらも同じ口の点なので、選択表の `auth` 1 つが両方の点で同じ名前の実装(`local`・`firebase`)を選ぶ
+- 外部の提供元でのログイン(Google・LINE 等)とその開始(OAuth)はこの口の物ではない(loginMethods の物)。Firebase・Supabase の中の外部ログインの機能は使わない
+- ドメイン認証(`src/domains/core/auth`)とは別物: 身元と資格の表・ロック・監査・通知・状態の分岐・セッションはドメイン、提供元の操作だけがこの lib
+- `@/domains` も `@/config` も読まない。呼び手の物は bind で渡す: サーバーは自前の資格の読み書き `bind(store)`(lib は DB を持たない)、画面はアプリのセッションの操作 `bind(app)`(lib はアプリのルートを知らない)
+- 自前の操作 `createLocalAuthOperations` は選択に依らずいつも出す(firebase を選んだリポでも管理者は自前のパスワードで入る)
+- ハッシュは `src/lib/passwordHash`
+- 使う時の決まりは札 .claude/rules/items/lib/authBackend.md にある
+
+## Usage
+
+### サーバー: 選んだ実装の操作を呼ぶ
+
+```ts
+import { getAuthAdapter } from "@/lib/authBackend/server";
+
+// store = 自前の資格の読み書き(呼び手の表・TX に束ねる)。store を読まない実装(firebase)は使わない
+const auth = getAuthAdapter().bind(store);
+const { accountId } = await auth.createAccount({ email, password, displayName });
+const verified = await auth.verifyCredential({ kind: "idToken", token }); // firebase
+```
+
+### サーバー: 選択に依らず自前で照合する
+
+```ts
+import { createLocalAuthOperations } from "@/lib/authBackend/server";
+
+const local = createLocalAuthOperations(store);
+const verified = await local.verifyCredential({ kind: "password", email, password });
+```
+
+### 画面: 選んだ実装の操作を呼ぶ
+
+```ts
+import { getAuthClientAdapter, AuthCredentialRejectedError } from "@/lib/authBackend/client";
+
+// app = アプリのセッションの操作(ドメインの services/client が作る)。使わない実装(firebase)は無視する
+const auth = getAuthClientAdapter().bind({
+  signInWithPassword: async (input) => {
+    const res = await loginWithPassword(input); // アプリにログインする
+    return { session: toSession(res.user), result: res }; // result は app でそのまま戻る
+  },
+  signOut: () => logout(),
+});
+
+const { session, idToken, app } = await auth.signInWithPassword({ email, password });
+if (idToken !== null) await createSession({ idToken }); // 提供元のトークンをアプリのセッションに替える(firebase)
+// idToken === null → 実装がもうアプリのセッションを作った(local)。app = 渡した操作が返した result
+
+const stop = auth.observeSession((session) => { /* 今の状態ですぐ 1 回、変わるたびに */ });
+```
+
+- 選んだ実装が扱わない操作は `AuthOperationUnsupportedError` を投げる(local の `observeSession` は同期で投げる)
+
+### 実装を選ぶ
+
+- 選択表 `backend-selection.json` の `auth`(両方の点に効く)。書くのは `pnpm workflow backend-selection set auth <local | firebase>` だけ(手で書かない)。鍵が無いリポは `fill` が `firebase` を書く(compat fixed)
+- 生成物 `./extensions/auth.ts`・`./extensions/authClient.ts` が選んだ 1 項目の `adapter` だけを読む(`pnpm generate extensions`)
+
+### テストで fake を入れる
+
+```ts
+import { setAuthAdapterOverride } from "@/lib/authBackend/server";
+import { setAuthClientAdapterOverride } from "@/lib/authBackend/client";
+
+setAuthAdapterOverride(fakeAuthAdapter);
+setAuthClientAdapterOverride(fakeAuthClientAdapter);
+// …
+setAuthAdapterOverride(null); // 既定に戻す
+setAuthClientAdapterOverride(null);
+```
+
+### 契約テスト
+
+```ts
+import { authContract, authClientContract, authClientContractAccount } from "@/lib/authBackend/node";
+
+const report = await authContract.run(myAuthAdapter);
+// 画面の側: 流す実装は authClientContractAccount(メール・パスワード)でログインできる状態で渡す
+const clientReport = await authClientContract.run(myAuthClientAdapter);
+// report.results = [{ name, status: "pass" | "fail" | "skipped", reason? }]
+```
+
+## API
+
+### サーバーの点 auth
+
+- `AuthAdapter` = `BackendAdapter & { bind(store: LocalCredentialStore): AuthOperations }`: 実装の形(`plugs/auth/<名前>.ts` の `export const adapter`)。`bind` が呼び手から資格の読み書きを受け取るただ 1 つの道
+- `AuthOperations`(語 = 能力の名前 `auth.<語>`)
+  - `createAccount({ email, password, displayName? })` → `{ accountId }`(同じメールは `AuthAccountExistsError`)
+  - `updateAccount(accountId, { email?, password?, displayName?, phoneNumber?, disabled? })`(渡した欄だけ変える。`phoneNumber: null` = 外す。在らなければ `AuthAccountNotFoundError`)
+  - `deleteAccount(accountId)`(在らなくても成功)
+  - `getAccount(accountId)` / `findAccountByEmail(email)` → `AuthAccount | null`
+  - `verifyCredential({ kind: "idToken", token } | { kind: "password", email, password })` → `VerifiedCredential`(通らなければ `AuthCredentialRejectedError`)
+  - `revokeSessions(accountId)`: 提供元の側のログインの失効(アプリのセッションの失効は呼び手)
+  - `createEmailLink({ kind: "signIn" | "passwordReset" | "changeEmail", email, newEmail?, continueUrl })` → URL(送るのは呼び手)
+- `AuthAccount` = `{ accountId, email, phoneNumber, disabled }`、`VerifiedCredential` = `{ accountId, email, phoneNumber, authTime }`(authTime = 提供元でログインした秒、無ければ null)
+- `LocalCredentialStore` = `findByEmail` / `findById` / `create`(accountId を決めて返す)/ `update` / `delete`、記録 `LocalCredentialRecord` = `{ accountId, email, passwordHash, displayName, phoneNumber, disabled }`
+
+| 実装 | 資格 | createEmailLink | revokeSessions | 課金 | env |
+| --- | --- | --- | --- | --- | --- |
+| local | password | 扱わない | 何もしない | none | 無し |
+| firebase | idToken(失効・無効化も拒む) | 扱う | リフレッシュトークンの失効 | mau | MY_SERVICE_ACCOUNT_KEY |
+
+### 画面の側の点 authClient
+
+- `AuthClientAdapter` = `BackendAdapter & { bind<R>(app: AuthClientAppSession<R>): AuthClientOperations<R> }`(`plugs/authClient/<名前>.ts` の `export const adapter`)
+- `AuthClientAppSession<R>` = 呼び手が渡すアプリのセッションの操作 `{ signInWithPassword(input) → { session: AuthClientSession, result: R }, signOut() }`(資格の誤りは `AuthCredentialRejectedError` で投げる。R = 呼び手が要るログインの結果、lib は中を見ない)
+- `AuthClientOperations`(語 = 能力の名前 `auth.<語>`)
+  - `signInWithPassword({ email, password })` → `AuthClientSignIn<R>` = `{ session, idToken, app }`(idToken = サーバーの `verifyCredential({ kind: "idToken" })` に渡すトークン、null = 実装がもうアプリのセッションを作った。app = アプリのセッションの操作でログインした時のその結果 R、提供元でのログインは null)
+  - `signInWithToken(token)` → `AuthClientSession`(サーバーが発行したトークン(Firebase のカスタムトークン等)でのログイン)
+  - `signOut()`(ログインしていなくても成功)
+  - `observeSession(listener)` → 聞くのをやめる関数(listener は今の状態ですぐ 1 回)
+  - `getIdToken({ refresh? })` → トークンか null(`refresh: true` = 読み直して新しく)
+  - `verifyPasswordResetCode(code)` → 対象のメール、`confirmPasswordReset(code, newPassword)`
+  - `checkActionCode(code)` → `ActionCodeInfo` = `{ operation: "passwordReset" | "changeEmail" | "signIn" | "verifyEmail" | "other", email, previousEmail }`、`applyActionCode(code)`
+  - `isEmailSignInLink(url)`(同期)・`signInWithEmailLink({ email, url })` → `AuthClientSignIn`(語は 2 つで `signInWithEmailLink`)
+  - `changePassword({ email, currentPassword, newPassword })`(今のパスワードで確かめ直してから変える)
+  - `linkPhoneNumber({ phoneNumber, mode: "add" | "replace", challengeContainer, onChallengeExpired? })` → `PhoneLinkChallenge` = `{ confirm(code) → AuthClientSignIn, clear() }`(人の確認(reCAPTCHA)は `challengeContainer` の要素か id に置く。その有効期限が切れると `onChallengeExpired` を呼ぶ。ログインしていなければ `AuthCredentialRejectedError`、番号のぶつかりは `AuthAccountExistsError("phoneNumber")`)
+  - メールリンク・電話の `AuthClientSignIn` は提供元でのログインなので `app` はいつも null
+  - 不正・期限切れのコード・リンク・トークン・資格は `AuthCredentialRejectedError`
+
+| 実装 | 扱う操作 | トークン | 課金 | env |
+| --- | --- | --- | --- | --- |
+| local | signInWithPassword・signOut(アプリのセッションの操作で)・getIdToken(いつも null) | 無し(アプリのセッションの cookie) | none | 無し |
+| firebase | すべて | Firebase の ID トークン | mau | NEXT_PUBLIC_FIREBASE_API_KEY・NEXT_PUBLIC_FIREBASE_PROJECT_ID |
+
+### 共通
+
+- 誤り(事実だけ。利用者への文言と状態コードは呼び手が決める): `AuthAccountExistsError`(`field`: email | phoneNumber)・`AuthAccountNotFoundError`・`AuthCredentialRejectedError`・`AuthOperationUnsupportedError`(`implementation`・`operation`)。写した元の誤りは `cause`
+- 口の状態(`BackendStatus`、選んだ名前と `isConfigured` だけ): `authBackendStatus`(server の点)・`authClientBackendStatus`(画面の側の点)。生成物 `src/wiring/startup.ts` の起動時の知らせが `./server` から読む(2 行とも port `auth`)
+- 選んだ実装・差し替え口(`createBackendOverride`): `getAuthAdapter()` / `setAuthAdapterOverride(adapter | null)`、`getAuthClientAdapter()` / `setAuthClientAdapterOverride(adapter | null)`
+- 入口
+  - `./server`: サーバーの点の使い口・自前の操作・口の状態(両方)・誤り・型
+  - `./client`: 画面の側の点の使い口・誤り・型(node・firebase-admin は読まない)
+  - `./points`: 型だけ
+  - `./node`: `authContract`・`authClientContract`・`authClientContractAccount`・`createMemoryCredentialStore`・`createMemoryAppSession`
+
+## Extension
+
+- 実装を足す: 自分の lib の `plugs/auth/<名前>.ts`・`plugs/authClient/<名前>.ts`(口の点のすべてに同じ名前で)に字面の `declaration`(provides = 扱う語だけ)と `adapter` を書き、`authContract`・`authClientContract` をテストから流す。扱わない操作・資格は `AuthOperationUnsupportedError` を投げる
+- 画面の側の項目は読んだだけでブラウザの SDK を初期化しない(起動時の知らせが `./server` から項目を読む): `isConfigured` は SDK を読まずに判定し、SDK は操作の中で遅い import で読む
+- 選ぶ点の宣言は `extensionPoints.ts`(`select.port: "auth"`、任意でない口)
+
+## Internals
+
+- サーバーの firebase の操作は `firebase/operations.ts` の `createFirebaseAuthOperations(getAuth)`。Auth は呼ぶ時に得る(未設定なら `FirebaseNotConfiguredError` を素通し)。Firebase の誤りの名前(`auth/…`)だけを口の誤りに写し、通信の障害はそのまま投げる
+- 電話番号を外す時は phone のプロバイダーも外す(`phoneNumber: null` と `providersToUnlink` は同時に渡せないので 2 回に分ける)
+- local の照合は在らない・未設定・無効化を同じ拒否にする(どれかを外に漏らさない)
+- 画面の側の firebase の操作は `firebaseClient/operations.ts` の `createFirebaseAuthClientOperations(loadSdk)`。SDK の口 `FirebaseClientSdk`(auth を束ねた薄い関数)の本物は `firebaseClient/sdk.ts` だけがブラウザの SDK(`@/lib/firebase/client`)を読み、項目が遅い import で 1 度だけ読む。設定済みの判定は純粋な `isFirebaseClientConfigured`(`@/lib/firebase`)
+  - `isEmailSignInLink` は同期なので SDK を読まずに URL の字面で見る(`mode=signIn` と `oobCode`、動的リンクの `link`・`deep_link_id` の中も)
+  - `observeSession` は SDK を読んでから購読する。読む前にやめれば購読しない
+  - `changePassword` は今のパスワードでログインし直してからそのユーザーのパスワードを変える。`linkPhoneNumber` は読み直してトークンを新しくしてから、add = `linkWithPhoneNumber`、replace = `verifyPhoneNumber` → 今の phone を外す(無ければ飛ばす) → `linkWithCredential`
+  - 写す誤りの名前: 資格の拒否 = wrong-password・invalid-credential・user-not-found・user-disabled・invalid-custom-token・invalid / expired-action-code・invalid-verification-code ほか、電話番号のぶつかり = credential-already-in-use・provider-already-linked ほか(一覧は operations.ts)。ほかは素通し(電話の文言は呼び手が cause の名前から決める)
+
+## Verification
+
+- `pnpm test src/lib/authBackend/contract.test.ts`(サーバーの点の契約を local(記憶の store)と firebase(偽の Admin Auth)に流す)
+- `pnpm test src/lib/authBackend/clientContract.test.ts`(画面の側の点の契約を local(記憶のアプリのセッション)と firebase(偽の SDK の口)に流す)

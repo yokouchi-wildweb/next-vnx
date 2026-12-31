@@ -14,6 +14,7 @@
 - src/lib/analyticsConsent — アクセス解析の送信の門(設定 enabled・consent(@lib-config/analyticsConsent)+ 同意の状態。計測サービスに依存しない、同意バナー / CMP の差し込み口)
 - src/lib/appStatus — メンテナンス・新しいデプロイを見張る useAppStatus(/api/health を定期的に読む。既定でメンテナンスの道へ移り・読み直す。道と間隔は @lib-config で上書き)と応答の型
 - src/lib/audit — 監査ログ基盤(ALS コンテキスト・diff・denylist)
+- src/lib/authBackend — 認証の口 auth(自社の資格の持ち主を選ぶ点 auth(サーバー)と authClient(画面の側)、実装 local / firebase)の操作の型・選んだ実装の使い口 getAuthAdapter / getAuthClientAdapter・自前の操作(選択に依らずいつも)・口の状態・契約テスト。閉じた lib: 入口 "./server"・"./client"(画面の側)・"./points"(型)・"./node"(契約)
 - src/lib/backends — 口(port)の実装の部品: 宣言 declaration と adapter.isConfigured・能力の名前・課金の目盛り・compat・backendRequirements の型、組み込みの none、予約名 none / fake、持ち主の差し替え口の作り手、契約テストの関数(入口 "./node")、増設点 backendCapabilities(一覧は生成物 src/wiring/backends.ts)
 - src/lib/business — 事業の素性(サービス名・会社・ロゴ・メールの差出人)の型・例の値(examples/)・受付係の判定 resolveBusiness・本番の検査(sample のまま本番のビルドを止める)。読み手は @/business(src/wiring/business.ts が src/business/business.ts と結ぶ)
 - src/lib/browserStorage — localStorage / sessionStorage のクライアントと React フック
@@ -55,6 +56,7 @@
 - src/lib/messaging — 連絡の定義の型(defineMessage・送信チャンネルごとの欄 MessageContent・上書き MessageOverride)と定義の読み手の検査(validateMessageDefinition)、送信チャンネルの失敗 ChannelError
 - src/lib/metadata — Next.js の generateMetadata 生成ヘルパ(createMetadata)
 - src/lib/pageGuard — ページの守りの汎用版(範囲の Guard(守りの境界)・createLoader・guardMetadata・extend、親子 AND。利用者の解き方と access の評価を差し込む。値 import は src/wiring だけ、guard.ts は @/wiring/pageGuard)。閉じた lib(入口 ".")
+- src/lib/passwordHash — パスワードの scrypt ハッシュ化と定数時間の照合(保存の形 salt:key、DB の値と互換)。閉じた lib(入口 "./server")
 - src/lib/pathPattern — 住所のパターン照合(セグメント境界の前方一致と = の完全一致、ルートを覆うか)
 - src/lib/realtimeRoom — ホットパス・リアルタイム基盤の SDK(servers/room 接続、購読フック、サーバー dispatch)
 - src/lib/recaptcha — Google reCAPTCHA v3 / v2 ハイブリッドのボット対策(RecaptchaProvider は src/wiring/AppProviders が置く)。閉じた lib: 入口 "."(client の部品・フック・アクション名・サイトキー)・"./server"(検証・版ごとの設定)、キーは上書き src/config/lib/recaptcha.config.ts
