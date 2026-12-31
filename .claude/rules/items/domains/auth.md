@@ -2,6 +2,8 @@
 paths:
   - "src/domains/core/auth/**"
   - "src/config/domains/auth.config.ts"
+  - "src/**/plugs/externalIdOwners/**"
+  - "src/**/plugs/identityLifecycle/**"
 ---
 # domains/auth
 what: sign-in, registration (pre → full), JWT session, user deps of the page / API guards (@/domains/auth/<path>, no barrel) | users, status, roles = user
@@ -10,9 +12,13 @@ change: counterpart = src/config/domains/auth.config.ts | screens: _components/ 
 rules:
 using:
 - one_account_per_provider: identity = (provider_type, provider_uid), never merge by email | admins and users share one users table
-- new_sign_in: verify identity → userService.createFromProvider → establishSession, never copy their status / signing / cookie code | audit = their user.registered / user.rejoined
+- login_methods: an OAuth code-flow login = a lib loginMethods item only (routes GET /api/auth/methods/[name]/start, /callback + flow completeLoginMethod are auth's) | never a fork route for it
+- identity_lifecycle: work on an identity being linked / unlinked = an item <domain>/plugs/identityLifecycle/<name>.ts (tx stage same TX, afterCommit) | linked fires in createWithIdentity's identity branch only until K3
+- new_sign_in: verify identity → createWithIdentity({ identity: { issuer, subject } }) → bindVerifiedIdentity → establishSession (identity entry: services/server/identity), never copy their status / signing / cookie code | audit = their user.registered / user.rejoined
 - provider_types: USER_PROVIDER_TYPES only | missing kind → /order, never extend the enum
-- extra_reject: extra refusals → caller, before createFromProvider
+- issuers: callers pass D4 issuer strings (verified iss as is / "local"), never providerType | the issuer → provider_type reading lives only in identity/issuerReading.ts (goes at K3) | unknown issuer → /order
+- external_id_owner: who already holds an external id (issuer + subject) = an item <domain>/plugs/externalIdOwners/<name>.ts answering users.id | null | auth never reads another domain's link table itself
+- extra_reject: extra refusals → caller, before createWithIdentity (read the state with findByIdentity)
 - after_signup: post-registration work → a user_registered milestone, never edit registration.ts
 - screen_hooks: rebuilt auth screens call the public hooks, render their form | never import hooks/registration, signup, oauth/transition
 - ui_session: UI shows the user from useAuthSession only
