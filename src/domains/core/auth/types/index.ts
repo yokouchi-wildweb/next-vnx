@@ -1,0 +1,10 @@
+// src/domains/core/auth/types/index.ts
+
+export type {
+  IdentityLifecycleEventBase,
+  IdentityLifecycleEvents,
+  IdentityLifecycleItem,
+  IdentityLifecycleMilestone,
+  IdentityLifecycleStage,
+} from "./identityLifecycle";
+export type { ExternalIdOwner } from "./externalIdOwner";
