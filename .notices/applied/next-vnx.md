@@ -739,5 +739,7 @@
 - id:20261126-123050-hotfix-apply-lib-gap | date:2026-12-31T08:06:17Z | commit:dc418b681 | upstream:2e93bcc10857858902256a76c34ca14a77d9b5ab | notes:-
 - id:20261126-124835-flux-check-once | date:2026-12-31T08:06:17Z | commit:5a1e2d1fb | upstream:5cf80dde46931cbcdfb0361a7625af6ac69e0483 | notes:-
 - id:20261126-135710-role-tools-rules | date:2026-12-31T08:06:18Z | commit:45e9e4fe1 | upstream:ff5ba4bdb5f0a0b914d3b4cd60043a1aee3a6968 | notes:-
+- id:20261126-135711-lib-package-rules | date:2026-12-31T08:06:20Z | commit:0214f87a4 | upstream:630c113b49f6f8ddbf2aa249feb3641b87255534 | notes:pnpm check lib-package is left to the ship checks
+- id:20261126-135712-tier1-errors | date:2026-12-31T08:06:20Z | commit:b5a2d708f | upstream:c28352558186521e61e00b64a8fcde4eaf8f6421 | notes:-
 - id:pick-45983b2735e6 | date:2026-12-31T04:06:45Z | commit:a96003473 | upstream:eebfcb47968c09dedef04af54ee41d19c25ed653 | picked:45983b2735e6f47eef234ca897eef711441db1aa | notes:pick after yard (workflow/skills: #14 legacy-read-states-fix の直し（touches:.claude/skills/flux/relay.md）)
 - id:pick-fdbc319983a8 | date:2026-12-31T07:45:35Z | commit:07c0ae3ca | upstream:1270fe5c1833254114d121bacf4623f53839fa18 | picked:fdbc319983a81b428bab6dcef7abb064c99a7cbb | notes:pick after yard (structure/lib-package: #129 cc-screen-maker の直し（touches:src/lib/forkOwnership/who.test.mjs）)
