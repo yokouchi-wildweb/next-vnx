@@ -9,8 +9,9 @@
 "use client"
 
 import { useEffect } from "react"
-import { Application, useApplication } from "@pixi/react"
+import { useApplication } from "@pixi/react"
 import { cn } from "@/lib/cn"
+import PixiApplication from "./PixiApplication"
 import { useGameSize } from "./useGameScreen"
 
 // ============================================================
@@ -96,7 +97,7 @@ export default function PixiCanvas({
 
   return (
     <div className={cn("absolute inset-0", className)}>
-      <Application
+      <PixiApplication
         width={width}
         height={height}
         backgroundColor={backgroundColor}
@@ -106,7 +107,7 @@ export default function PixiCanvas({
         <PixiCanvasInner onReady={onReady}>
           {children}
         </PixiCanvasInner>
-      </Application>
+      </PixiApplication>
     </div>
   )
 }
