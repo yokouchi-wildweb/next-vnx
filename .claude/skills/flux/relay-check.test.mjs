@@ -165,19 +165,23 @@ test("lock ファイルと .notices/ だけの差分 → 中継不要", () => {
   }
 });
 
-test("fork ごとの規約ファイルだけが重なる → 中継不要、印付きファイルの重なりは数える", () => {
+test("各リポが自分の版を持つファイル(型 5 self)だけが重なる → 中継不要、印付きファイルの重なりは数える", () => {
   const r = setupRepo();
   try {
     r.write(".claude/rules/project.md", lines(30));
     r.write(".claude/rules/behavior.md", lines(10));
+    r.write("repo.json", lines(15));
     r.write(".claude/rules/shortcuts.md", lines(10));
     const p = r.commit("P");
     r.edit(".claude/rules/project.md", replaceLine(22, "upstream tier1 line"));
     r.edit(".claude/rules/behavior.md", replaceLine(3, "upstream rule"));
+    r.edit("repo.json", replaceLine(5, "upstream agent policy"));
     const q = r.commit("Q");
     r.edit(".claude/rules/project.md", replaceLine(22, "fork tier2 line"));
-    const a = r.commit("A (fork keeps its own project.md)");
+    r.edit("repo.json", replaceLine(5, "fork agent policy"));
+    const a = r.commit("A (fork keeps its own project.md and repo.json)");
     r.edit(".claude/rules/behavior.md", replaceLine(3, "fork rule while applying"));
+    r.edit("repo.json", replaceLine(2, "fork repo_id while applying"));
     const result = relayCheck({ cwd: r.dir, p, q, appliedFrom: a });
     assert.equal(result.needed, false);
     assert.deepEqual(result.overlaps, []);
@@ -185,6 +189,27 @@ test("fork ごとの規約ファイルだけが重なる → 中継不要、印�
 
     r.edit(".claude/rules/shortcuts.md", replaceLine(2, "fork shortcut"));
     assert.deepEqual(relayCheck({ cwd: r.dir, p, q, appliedFrom: a }).outside, [".claude/rules/shortcuts.md"]);
+  } finally {
+    r.cleanup();
+  }
+});
+
+test("一時許可のファイルの行を消しただけ → 中継不要(リポごとの .fork-ownership/<repo_id>.permits.txt)", () => {
+  const r = setupRepo();
+  try {
+    r.write("src/core.ts", lines(5));
+    r.write(".fork-ownership/mid.permits.txt", "src/a.ts | upreq:20990101-000001-a | why\nsrc/b.ts | upreq:20990101-000002-b | why\n");
+    const p = r.commit("P");
+    r.edit("src/core.ts", replaceLine(2, "upstream resolves 20990101-000001-a"));
+    const q = r.commit("Q");
+    const a = r.commit("A");
+    r.write(".fork-ownership/mid.permits.txt", "src/b.ts | upreq:20990101-000002-b | why\n");
+    const result = relayCheck({ cwd: r.dir, p, q, appliedFrom: a });
+    assert.equal(result.needed, false);
+    assert.deepEqual(result.outside, []);
+
+    r.write(".fork-ownership/README.md", "not a permit file\n");
+    assert.deepEqual(relayCheck({ cwd: r.dir, p, q, appliedFrom: a }).outside, [".fork-ownership/README.md"]);
   } finally {
     r.cleanup();
   }
