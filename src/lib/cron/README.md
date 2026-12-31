@@ -146,7 +146,7 @@ pnpm generate cron -- --plan pro     # Vercel Pro:   task.ts の schedule どお
 
 `vercel.json` の `crons` だけを書き換える（他のキーと `/api/cron/` の外のエントリは残す）。生成した `vercel.json` をコミットし、
 Vercel の環境変数に `CRON_SECRET` を登録する（Vercel Cron は `Authorization: Bearer ${CRON_SECRET}` を自動で付ける）。
-新規 fork は `/fork-init` がこれを済ませる。`vercel.json` は各リポジトリが自分のもの（型 5 self）を自分のフォルダから生成してコミットする（upstream も同じ）。
+新規 fork は `/settle` がこれを済ませる。`vercel.json` は各リポジトリが自分のもの（型 5 self）を自分のフォルダから生成してコミットする（upstream も同じ）。
 プランは `--plan` を省けば repo.json の `vercel.plan`（上の「3. vercel.json を再生成」）。
 
 - **再生成が要るとき**: タスクのフォルダが増減したとき・schedule を変えたとき（どちらも upstream からの merge を含む）・`task.override.ts` を置いた・変えたとき・プランを変えたとき
@@ -255,9 +255,9 @@ export const cronOverride: CronTaskOverride = {
 - 個人情報を含むデータの期限の削除は増設点 expiryRules の項目(`pii: true`)で、タスクの上書きでは外せない。項目の上書き `enabled: false` も生成と検査が止める(札 pii_prune_kept)
 - `pnpm task --list` に上書きの状態（`(task.override.ts)` / `[off: task.override.ts]`）と、機能が閉じたタスクの `[closed: <規則>]` が出る
 
-### 準備の札
+### セットアップ定義
 
-- 外部サービスの準備の札(lib setup の増設点 `setupCards`): `plugs/setupCards/cron.ts`。字面だけ、一覧は生成物 `src/wiring/setup.ts`
+- 外部サービスのセットアップ定義(lib setup の増設点 `setupServices`): `plugs/setupServices/cron.ts`。字面だけ、一覧は生成物 `src/wiring/setup.ts`
 
 ## Internals
 
