@@ -17,7 +17,7 @@ import { Span } from "@/components/TextBlocks/Span";
 import { LoginEntries } from "@/domains/core/auth/components/LoginEntries";
 import { LoginErrorMessage } from "@/domains/core/auth/components/LoginError";
 import type { LoginEntry } from "@/domains/core/auth/services/server/loginEntries";
-import type { LoginMethodErrorCode } from "@/domains/core/auth/services/server/loginMethods/completeLoginMethod";
+import type { LoginErrorCode } from "@/domains/core/auth/services/server/connections/flow/errors";
 
 import { UserLoginEmailForm } from "./UserLoginEmailForm";
 
@@ -28,7 +28,7 @@ export type UserLoginProps = {
   /** 外部のログインの入口(loader が listLoginEntries で作る。無ければ []) */
   loginEntries: readonly LoginEntry[];
   /** 外部ログインの失敗で戻った時のコード(loader が ?login_error= を検めて渡す) */
-  loginError?: LoginMethodErrorCode | null;
+  loginError?: LoginErrorCode | null;
 };
 
 const DEFAULT_REDIRECT_PATH = "/";
@@ -39,8 +39,8 @@ export function UserLogin({ redirectTo = DEFAULT_REDIRECT_PATH, loginEntries, lo
       <Stack gap="xl">
 
         <LoginErrorMessage code={loginError} />
-        <UserLoginEmailForm redirectTo={redirectTo} />
-        <LoginEntries entries={loginEntries} redirectTo={redirectTo} />
+        <UserLoginEmailForm redirectTo={redirectTo} hasOtherMeans={loginEntries.length > 0} />
+        <LoginEntries entries={loginEntries} />
         <Block className="mt-8">
           <Button variant="outline" asChild className="w-full border-primary text-primary hover:bg-primary hover:text-primary-foreground">
             <Link href="/signup">

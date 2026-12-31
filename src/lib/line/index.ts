@@ -1,43 +1,27 @@
 // src/lib/line/index.ts
 
 // 設定
-export { getLineLoginConfig, getLineMessagingConfig, getLiffId } from "./env";
+export { getLineLoginConfig, getLineMessagingConfig, getLineMessagingChannelSecret, getLiffId } from "./env";
 export type { LineConfig, LineOverride } from "./config";
 
-// LINE ログイン(loginMethods の項目の作り手。差す物は plugs/loginMethods/line.ts)
+// LINE の提供元の項目(増設点 connectionProviders の作り手。差す物は plugs/connectionProviders/line.ts)
+// 身元の発行元(提供者の範囲つき、D97 D106): LINE の項目が読む
+export { lineIssuer } from "./issuer";
 export {
-  createLineLoginMethod,
+  createLineConnectionProvider,
+  LINE_FRIEND_RECEIVED_KEY,
   LINE_LOGIN_DEFAULT_DISPLAY_NAME,
   LINE_LOGIN_ENDPOINTS,
-  LINE_LOGIN_ISSUER,
-  type CreateLineLoginMethodOptions,
+  LINE_TOKEN_ISSUER,
+  lineIssuerOf,
+  type CreateLineConnectionProviderOptions,
+  type LineBotPrompt,
   type LineLoginChannel,
   type LineLoginEndpoints,
-} from "./loginMethod";
-
-// OAuth（LINE Login）
-export {
-  buildAuthorizationUrl,
-  exchangeCodeForToken,
-  verifyIdToken,
-  getFriendshipStatus,
-  processCallback,
-} from "./oauth";
-
-// OAuth の state と nonce cookie（CSRF 対策。新しい LINE ログインの route も使う）
-export {
-  issueOAuthState,
-  verifyOAuthState,
-  LINE_OAUTH_STATE_MAX_AGE_SECONDS,
-} from "./oauthState";
-export type {
-  IssueOAuthStateInput,
-  IssueOAuthStateResult,
-  LineOAuthNonceCookie,
-  OAuthStateCookieReader,
-  VerifyOAuthStateInput,
-  VerifyOAuthStateResult,
-} from "./oauthState";
+  type LineMessagingChannel,
+} from "./connectionProvider";
+// 設定の値で作った LINE の提供元の項目(増設点に差す物そのもの)。ドメインは auth の読み口にこれを渡す(listNotifyRecipients など)
+export { provider as lineConnectionProvider } from "./plugs/connectionProviders/line";
 
 // Messaging API
 export {
@@ -53,21 +37,14 @@ export {
 export { LineApiError, isRetryableLineStatus, type LineApiErrorInit } from "./errors";
 export { lineRetryKey } from "./retryKey";
 
-// Webhook
-export {
-  verifySignature,
-  parseWebhookRequest,
-  filterEvents,
-} from "./webhook";
+// Webhook(受け口は汎用の /api/webhook/[provider]。LINE の項目の webhook が使う)
+export { verifySignature, verifySignatureWith, decodeWebhookBody } from "./webhook";
 
 // 定数
-export { LINE_OAUTH_NONCE_COOKIE, LINE_MULTICAST_MAX_RECIPIENTS } from "./constants";
+export { LINE_MULTICAST_MAX_RECIPIENTS } from "./constants";
 
 // 型
 export type {
-  LineTokenResponse,
-  LineIdTokenPayload,
-  LineFriendshipStatusResponse,
   LineMessage,
   LineTextMessage,
   LineImageMessage,
@@ -85,5 +62,4 @@ export type {
   LineUnfollowEvent,
   LineMessageEvent,
   LineWebhookBody,
-  LineLinkResult,
 } from "./types";

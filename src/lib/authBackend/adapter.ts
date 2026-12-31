@@ -1,15 +1,20 @@
 // src/lib/authBackend/adapter.ts
 // 認証の口(選ぶ点 auth)の実装が持つ形と、操作が受け渡す値の型。
-// 口が扱うのは「自社の資格」(メールとパスワード・メールリンク、D22)だけ。外部の提供元でのログインは loginMethods の物で、ここに無い
+// 口が扱うのは「自社の資格」(メールとパスワード、D22)だけ。外部の提供元(ログイン・つなぐ用途)は増設点 connectionProviders の物で、ここに無い
 
 import type { BackendAdapter } from "@/lib/backends";
 
-/** 提供元の側のアカウント(提供元の id = accountId。今の users.provider_uid に当たる) */
+/** 提供元の側のアカウント(提供元の id = accountId = その身元の subject) */
 export type AuthAccount = {
   accountId: string;
   email: string | null;
   phoneNumber: string | null;
   disabled: boolean;
+  /**
+   * メールとパスワードでログインできるか(Firebase = providerData に password、自前 = パスワードの資格がある)。
+   * パスワードを持つ人の判断はこれだけを読む(つないだ外部の提供元の有無では決めない)
+   */
+  hasPassword: boolean;
 };
 
 export type CreateAccountInput = {
@@ -60,18 +65,6 @@ export type VerifiedCredential = {
   method: AuthMethod | null;
 };
 
-/** メールに載せるリンクの種類: signIn = メールリンクでのログイン / passwordReset / changeEmail = 新しいアドレスの確認 */
-export type EmailLinkKind = "signIn" | "passwordReset" | "changeEmail";
-
-export type CreateEmailLinkInput = {
-  kind: EmailLinkKind;
-  email: string;
-  /** changeEmail だけ: 新しいアドレス */
-  newEmail?: string;
-  /** リンクを踏んだ後に戻る URL */
-  continueUrl: string;
-};
-
 /** 口の操作。どの実装を選んでも呼び手は同じ操作を呼ぶ */
 export type AuthOperations = {
   /** 同じメールのアカウントが在れば AuthAccountExistsError */
@@ -86,10 +79,13 @@ export type AuthOperations = {
   findAccountByEmail(email: string): Promise<AuthAccount | null>;
   /** 通らなければ AuthCredentialRejectedError、実装が扱わない種類は AuthOperationUnsupportedError */
   verifyCredential(credential: AuthCredential): Promise<VerifiedCredential>;
+  /**
+   * この実装のアカウントの身元の発行元(セッションのクレーム idn.iss と同じ字面)。Firebase = https://securetoken.google.com/<projectId>、自前 = "local"。
+   * 未設定は投げる(Firebase の projectId が無い時も)
+   */
+  accountIssuer(): string;
   /** 提供元の側のログインを失効させる(提供元のトークンを持たない実装では何もしない)。在らなくても成功する */
   revokeSessions(accountId: string): Promise<void>;
-  /** リンクの URL を返す(送るのは呼び手)。扱わない実装は AuthOperationUnsupportedError */
-  createEmailLink(input: CreateEmailLinkInput): Promise<string>;
 };
 
 /** 自前(local)の資格の記録。持ち主は呼び手(ドメインの表) */

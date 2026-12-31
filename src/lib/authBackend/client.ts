@@ -10,15 +10,11 @@ export {
   AuthOperationUnsupportedError,
 } from "./errors";
 export type {
-  ActionCodeInfo,
-  ActionCodeOperation,
   AuthClientAdapter,
   AuthClientAppSession,
   AuthClientOperations,
   AuthClientSession,
   AuthClientSignIn,
-  ChangePasswordInput,
-  EmailLinkSignInInput,
   PasswordSignInInput,
   PhoneLinkChallenge,
   PhoneLinkInput,

@@ -89,7 +89,7 @@ export const UserTable = pgTable("users", {
 | 管理画面からのユーザー作成 | `creation/console/createGeneralUser.ts` / `createAdmin.ts` |
 | 管理画面からの再登録（名前指定あり） | `creation/console/restore.ts`（衝突時 409） |
 | 汎用 restore（`/api/user/[id]/restore`） | `wrappers/restore.ts`（衝突時はブロックせず「名前_2」等へ自動付替。候補名もロックしてから判定） |
-| 身元つきの作成・再登録(auth の createWithIdentity から) | `registration/createIdentityUser.ts`（衝突時はブロックせず「名前_2」等へ自動付替。候補名もロックしてから判定） |
+| 本登録フォームの送信(新規・退会者の戻り、auth の createWithIdentity から) | `registration/createSignupUser.ts`（`withUserNameGuard`、衝突時 409） |
 
 ガードを通らず行を作る一括書き込み・複製系（`upsert` / `bulkUpsert` / `replaceByQuery` / `duplicate`）は
 `userService` から公開しない。汎用 `/api/user/**` の該当ルートは 404、CSV インポートも拒否される
@@ -110,7 +110,9 @@ export const UserTable = pgTable("users", {
 | 本人退会 | accountLifecycle の `services/server/withdraw.ts`（`active` のみ可） | status を `withdrawn` に変更 + クリーンアップ + 監査ログ `user.withdrew`（1 トランザクション）。行は残る。アバターなどのファイルも残す |
 | ソフトデリート（管理者） | `wrappers/softDelete.ts` / `POST /api/admin/user/[userId]/delete`（汎用 `DELETE /api/user/:id` = `wrappers/delete.ts` も同じ） | `deleted_at` 設定 + status を `withdrawn` に変更 + クリーンアップ + 監査ログ `user.soft_deleted`（1 トランザクション）。ファイルは残す（復元できるように） |
 | 復元 | `wrappers/restore.ts`（汎用 `/api/user/[id]/restore`） | `deleted_at` を戻す（表示名衝突時は自動サフィックス） |
-| 物理削除（管理者） | `wrappers/hardDelete.ts` / `DELETE /api/admin/user/[userId]/hard-delete` | 削除前のユーザー情報全体を `before` に入れた監査ログ `user.hard_deleted` を記録 → DB 行を物理削除（同じ TX の削除の直前の節目 hardDeleting で auth の項目が提供元のアカウントを消す。providerType が local でない行だけ。アバターの実物も消える）→ その人の未使用のアップロードを取り消す |
+| 物理削除（管理者） | `wrappers/hardDelete.ts` / `DELETE /api/admin/user/[userId]/hard-delete` | 削除前のユーザー情報全体を `before` に入れた監査ログ `user.hard_deleted` を記録 → DB 行を物理削除（同じ TX の削除の直前の節目 hardDeleting で auth の項目が提供元のアカウントを消す。選んだ実装のアカウントの身元を持つ行だけ。アバターの実物も消える）→ その人の未使用のアップロードを取り消す |
+
+監査ログは 1 操作 1 行: ソフトデリートの `user.soft_deleted`・物理削除の `user.hard_deleted`(理由つき)は wrapper が書き、土台 `userBase` の監査は `wrapperRecorded: ["deleted", "hard_deleted"]` で同じ操作の `user.deleted` / `user.hard_deleted` を書かない(crud の 1 件の delete / hardDelete だけ。`src/lib/crud/README.md` のオプション)
 
 物理削除を分けている理由:
 
@@ -133,7 +135,7 @@ export const UserTable = pgTable("users", {
 user の書き手が節目を走らせる(項目の書き方は `Extension.md`「利用者の節目(拡張点 userLifecycle)」)。
 
 - 一番外の TX は `withUserLifecycleTransaction(tx?, fn)`(`services/server/lifecycle`): AsyncLocalStorage で afterCommit の順番待ちを持ち、commit の後に走らせる(ロールバックなら捨てる)。その中で tx を渡した crud の書き込みのファイルの片付け(storage binding の afterCommit、`provideCrudAfterCommit`)も同じ順番待ちに積む
-- `created`: 作る所(createAdmin・createGeneralUser・createDemoUser・restore・createGuestDemoUser・seedCreate・createIdentityUser の新規・setPending の新規)が行・状態の履歴・監査と同じ TX で。`via` = admin / demo / seed / identity / signup
+- `created`: 作る所(createAdmin・createGeneralUser・createDemoUser・restore・createGuestDemoUser・seedCreate・createSignupUser の新規)が行・状態の履歴・監査と同じ TX で。`via` = admin / demo / seed / signup(signup は `signup: { entry, method }` も渡す)
 - `statusChanged`: `recordStatusTransition`(`statusHistory.ts`)が履歴の行と一緒に走らせる(tx 必須)。状態を書く所はどこでもこれを呼ぶので漏れない。ログインのロックだけは、ロックを先に確定させてから履歴と節目を別の TX で(履歴の失敗でロックを戻さない)
 - `attributesChanged`: `update`(名前・メール・電話・ロールのうち値が変わった鍵)・`changeRole`
 - `cleanup`: `withdrawUser`(退会済みにする user の入口。本人の退会 accountLifecycle の withdraw・管理のソフトデリートが呼ぶ)

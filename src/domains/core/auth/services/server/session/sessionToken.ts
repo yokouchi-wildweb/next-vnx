@@ -3,7 +3,7 @@
 // セッションの部品 2 つ(公開の口 establishSession と上流の 5 か所が使う。userService を読まない = token.ts からも循環なしで使える)。
 // - assertSessionStatus: 状態の分岐(上流の既定)
 // - issueSessionToken: SessionUser の組み立てと署名(cookie は書かない)
-// 詳細: ./establishSession.ts、src/domains/core/auth/README.md「セッション」
+// 詳細: ./establishSession.ts、src/domains/core/auth/Internals.md「セッション」
 
 import { gate } from "@/featureGate";
 import { demoConfig } from "@/domains/core/demo/config";
@@ -18,8 +18,6 @@ export type SessionSubject = {
   role: string;
   status: string;
   isDemo: boolean;
-  providerType: string;
-  providerUid: string;
   name: string | null;
 };
 
@@ -33,10 +31,10 @@ export type IssuedSessionToken = {
   maxAge: number;
 };
 
-/** 口 auth で照合した資格から運ぶ値を作る(時刻・手段・身元 = その資格の発行者 iss と id) */
-export function carriedOfVerifiedCredential(verified: VerifiedCredential): SessionCarried {
+/** 口 auth で照合した資格から運ぶ値を作る(時刻・手段・身元 = その資格の発行者 iss と id。資格が時刻を持たなければ照合した今) */
+export function carriedOfVerifiedCredential(verified: VerifiedCredential, nowSeconds: number = Math.floor(Date.now() / 1000)): SessionCarried {
   return {
-    authTime: verified.authTime,
+    authTime: verified.authTime ?? nowSeconds,
     methods: verified.method ? [verified.method] : [],
     identity: { issuer: verified.issuer, subject: verified.accountId },
   };
@@ -69,7 +67,7 @@ export function demoSessionMaxAgeSeconds(): number {
 /**
  * SessionUser を組み立ててトークンを署名する。cookie は書かない(書くのは呼び手 = route か establishSession)。
  * carried = その道が確かめた事実(認証した時刻・手段・身元)。クレーム auth_time / amr / idn として運ぶ
- * (分からない値は書かない。身元の無い道 = デモは idn を書かない。src/domains/core/auth/README.md「セッションのクレーム」)。
+ * (時刻・手段は必須、身元の無い道 = デモは idn を書かない。src/domains/core/auth/Internals.md「セッションのクレーム」)。
  * maxAge の既定: isDemo ならデモの短い時間(demoSessionMaxAgeSeconds)、他は通常
  */
 export async function issueSessionToken(
@@ -82,8 +80,6 @@ export async function issueSessionToken(
     role: user.role,
     status: user.status,
     isDemo: user.isDemo,
-    providerType: user.providerType,
-    providerUid: user.providerUid,
     name: user.name,
   });
   const maxAge =
@@ -95,8 +91,6 @@ export async function issueSessionToken(
       role: sessionUser.role,
       status: sessionUser.status,
       isDemo: sessionUser.isDemo,
-      providerType: sessionUser.providerType,
-      providerUid: sessionUser.providerUid,
       name: sessionUser.name,
       ...carriedToClaims(carried),
     },

@@ -32,8 +32,8 @@ append src/utils/CATALOG.md  # 置き場 utilsCatalogSections(src/lib/folderCata
 edit src/app/**/_components/**  # 置き場 forkScreenParts(src/lib/screens/extensionPoints.ts)
 edit src/styles/*.css  # 置き場 rootStyles(src/styles/core/extensionPoints.ts)
 edit src/app/(marketing)/entry/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/(auth)/auth/continue/page.tsx  # 画面の 1 行スイッチ
 edit src/app/(user)/(auth)/demo-login/page.tsx  # 画面の 1 行スイッチ
-edit src/app/(user)/(auth)/email/verify/page.tsx  # 画面の 1 行スイッチ
 edit src/app/(user)/(auth)/forgot-password/page.tsx  # 画面の 1 行スイッチ
 edit src/app/(user)/(auth)/login/page.tsx  # 画面の 1 行スイッチ
 edit src/app/(user)/(auth)/logout/page.tsx  # 画面の 1 行スイッチ
@@ -43,11 +43,8 @@ edit src/app/(user)/(auth)/reactivate/page.tsx  # 画面の 1 行スイッチ
 edit src/app/(user)/(auth)/restricted/page.tsx  # 画面の 1 行スイッチ
 edit src/app/(user)/(auth)/signup-closed/page.tsx  # 画面の 1 行スイッチ
 edit src/app/(user)/(auth)/signup/complete/page.tsx  # 画面の 1 行スイッチ
-edit src/app/(user)/(auth)/signup/email-sent/page.tsx  # 画面の 1 行スイッチ
-edit src/app/(user)/(auth)/signup/oauth/page.tsx  # 画面の 1 行スイッチ
 edit src/app/(user)/(auth)/signup/page.tsx  # 画面の 1 行スイッチ
 edit src/app/(user)/(auth)/signup/register/page.tsx  # 画面の 1 行スイッチ
-edit src/app/(user)/(auth)/signup/verify/page.tsx  # 画面の 1 行スイッチ
 edit src/app/(user)/(legal)/privacy-policy/page.tsx  # 画面の 1 行スイッチ
 edit src/app/(user)/(legal)/terms/page.tsx  # 画面の 1 行スイッチ
 edit src/app/(user)/(legal)/tradelaw/page.tsx  # 画面の 1 行スイッチ
@@ -58,6 +55,8 @@ edit src/app/(user)/(protected)/mypage/account/page.tsx  # 画面の 1 行スイ
 edit src/app/(user)/(protected)/mypage/account/password/page.tsx  # 画面の 1 行スイッチ
 edit src/app/(user)/(protected)/mypage/account/phone/page.tsx  # 画面の 1 行スイッチ
 edit src/app/(user)/(protected)/mypage/account/profile/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/(protected)/mypage/connections/claim/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/(protected)/mypage/connections/page.tsx  # 画面の 1 行スイッチ
 edit src/app/(user)/(protected)/mypage/invite/page.tsx  # 画面の 1 行スイッチ
 edit src/app/(user)/(protected)/mypage/other/page.tsx  # 画面の 1 行スイッチ
 edit src/app/(user)/(protected)/mypage/page.tsx  # 画面の 1 行スイッチ
@@ -82,8 +81,6 @@ edit src/app/(user)/demo/fade-slider/page.tsx  # 画面の 1 行スイッチ
 edit src/app/(user)/demo/field-layout/page.tsx  # 画面の 1 行スイッチ
 edit src/app/(user)/demo/fingerprint/page.tsx  # 画面の 1 行スイッチ
 edit src/app/(user)/demo/form-components/page.tsx  # 画面の 1 行スイッチ
-edit src/app/(user)/demo/google-popup/page.tsx  # 画面の 1 行スイッチ
-edit src/app/(user)/demo/google-redirect/page.tsx  # 画面の 1 行スイッチ
 edit src/app/(user)/demo/media-input/page.tsx  # 画面の 1 行スイッチ
 edit src/app/(user)/demo/overlay/page.tsx  # 画面の 1 行スイッチ
 edit src/app/(user)/demo/page.tsx  # 画面の 1 行スイッチ
@@ -196,6 +193,7 @@ edit src/domains/core/messaging/plugs/messagingLayouts/welcome/WelcomeInApp.tsx 
 edit src/domains/core/purchaseRequest/services/server/payment/sessionEnricher.ts  # 差替点 sessionEnricher(src/domains/core/purchaseRequest/extensionPoints.ts)の 1 行スイッチ(向け先を ./<名前>.replace に替える)
 edit src/domains/core/rateLimit/plugs/routeFactoryRateLimit/ipRate.ts  # 差替点 rateLimitRouteFactoryRateLimit(src/domains/core/rateLimit/extensionPoints.ts)の 1 行スイッチ(向け先を ./<名前>.replace に替える)
 edit src/lib/mail/frame/MailFrame.tsx  # 差替点 mailFrame(src/lib/mail/extensionPoints.ts)の 1 行スイッチ(向け先を ./<名前>.replace に替える)
+edit src/lib/task/backup.ts  # 差替点 taskBackup(src/lib/task/extensionPoints.ts)の 1 行スイッチ(向け先を ./<名前>.replace に替える)
 add src/app/_layout/ScreenWait.replace.{ts,tsx}  # 差替点 screenWait の丸ごと置き換え
 add src/app/admin/_layout/AdminHeader.replace.{ts,tsx}  # 差替点 adminHeader の丸ごと置き換え
 add src/domains/core/auth/components/Registration/RateLimitWarningContent.replace.{ts,tsx}  # 差替点 rateLimitWarningContent の丸ごと置き換え
@@ -219,6 +217,7 @@ add src/domains/core/messaging/plugs/messagingLayouts/welcome/WelcomeInApp.repla
 add src/domains/core/purchaseRequest/services/server/payment/sessionEnricher.replace.{ts,tsx}  # 差替点 sessionEnricher の丸ごと置き換え
 add src/domains/core/rateLimit/plugs/routeFactoryRateLimit/ipRate.replace.{ts,tsx}  # 差替点 rateLimitRouteFactoryRateLimit の丸ごと置き換え
 add src/lib/mail/frame/MailFrame.replace.{ts,tsx}  # 差替点 mailFrame の丸ごと置き換え
+add src/lib/task/backup.replace.{ts,tsx}  # 差替点 taskBackup の丸ごと置き換え
 edit src/app/api/cron/*/task.override.ts  # 上書き cronTasks(schedule・disabled)
 edit src/domains/**/entities/*/entity.override.ts  # 上書き entities(apiAccess・cache)
 edit src/domains/**/plugs/messages/*.override.ts  # 上書き messages(label・values・extras・enabled・adminEditableOnly・record・throttle・category・channelModes・adminText)

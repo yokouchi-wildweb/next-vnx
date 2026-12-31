@@ -1,14 +1,14 @@
 // src/domains/core/auth/services/client/credentialSummary.ts
-// 本人の資格の要約(GET /api/me/credentials)。画面は providerType で分けずにこれを読む(読み手 useCredentialSummary)
+// 本人の資格の要約(GET /api/me/credentials)。画面は資格の置き場で分けずにこれを読む(読み手 useCredentialSummary)
 
 "use client";
 
 import axios from "axios";
 
-import type { CredentialSummary } from "@/domains/core/auth/services/server/credentialSummary";
+import type { CredentialSummary, PasswordHolderKind } from "@/domains/core/auth/services/server/credentialSummary";
 import { normalizeHttpError } from "@/lib/errors";
 
-export type { CredentialSummary };
+export type { CredentialSummary, PasswordHolderKind };
 
 const ENDPOINT = "/api/me/credentials";
 

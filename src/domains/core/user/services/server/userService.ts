@@ -2,10 +2,10 @@
 
 import { userBase } from "./userBase";
 import { checkAdminUserExists } from "./finders/checkAdminUserExists";
-import { findByIdWithSecrets } from "./finders/findByIdWithSecrets";
-import { findByLocalEmail } from "./finders/findByLocalEmail";
-import { findByProviderUid } from "./finders/findByProviderUid";
-import { findProviderAccount } from "./finders/findProviderAccount";
+import { listActiveByEmail } from "./finders/listActiveByEmail";
+import { listActiveByNormalizedEmail } from "./finders/listActiveByNormalizedEmail";
+import { findIdentityUser } from "./finders/findIdentityUser";
+import { findLoginNameValues } from "./finders/findLoginNameValues";
 import { findSignupSummariesByIds } from "./finders/findSignupSummariesByIds";
 import { localCredentials } from "./localCredentials";
 import { withdrawUser } from "./withdrawUser";
@@ -19,7 +19,7 @@ import {
   createIdentitylessUser,
 } from "./creation";
 import { seedCreate } from "./creation/seedCreate";
-import { registerFromAuth, preRegisterFromAuth, createIdentityUser } from "./registration";
+import { createSignupUser, sendRegistrationCompleteMail } from "./registration";
 import { create } from "./wrappers/create";
 import { hardDelete } from "./wrappers/hardDelete";
 import { deleteUser } from "./wrappers/delete";
@@ -32,9 +32,9 @@ import { changeRole } from "./wrappers/changeRole";
 import { softDelete } from "./wrappers/softDelete";
 import { searchWithProfile } from "./wrappers/searchWithProfile";
 import { bulkUpdate, bulkUpdateByIds } from "./wrappers/bulkUpdate";
-import { checkLockState, recordFailedLogin, clearLockState } from "./wrappers/lockoutPolicy";
+import { checkLockState, recordFailedLogin } from "./wrappers/lockoutPolicy";
 
-export type { UserProviderAccount } from "./finders/findProviderAccount";
+export type { UserLoginNameValues } from "./finders/findLoginNameValues";
 export { requireUserRecord } from "./resolvers/requireUserRecord";
 export {
   formatShortLockMessage,
@@ -45,7 +45,7 @@ export {
 
 // 行を作る一括書き込み・複製系は update ラッパー (表示名の一意性ガード / ステータス履歴 / Firebase 同期 /
 // セッション失効) を通らないため公開しない。汎用 /api/user/** の該当ルートは 404、CSV インポートも拒否される。
-// サービス内部で必要な場合は base を直接使う (例: registration/setPending.ts の base.upsert)。
+// サービス内部で必要な場合は base を直接使う (例: registration/createSignupUser.ts の base.upsert)。
 // bulkUpdate / bulkUpdateByIds は副作用の無い列に限ったラッパーを公開する (wrappers/bulkUpdate.ts)。
 // 一括削除も softDelete (ステータス変更 / クリーンアップ / 監査ログ) を通らないため公開しない (該当ルートは 404)。
 // 条件での一括更新 bulkUpdateByQuery (列の制限なし) と物理の一括削除 bulkHardDeleteByIds も同じ理由で公開しない
@@ -72,14 +72,16 @@ export const userService = {
   update,
   updateSelf,
   // finders
-  // 身元で引く(auth の findByIdentity だけが呼ぶ。発行元 → provider_type の並びは auth が渡す)
-  findByProviderUid,
-  findByLocalEmail,
-  findByIdWithSecrets,
+  // 身元の表(auth_identities)の user_id から行を引く(auth の findByIdentity だけが呼ぶ)
+  findIdentityUser,
+  // メールで引く(auth の自前のアカウント・資格の意図の照らし合わせ)
+  listActiveByEmail,
+  // 正規化したメールで引く(auth の重複の確かめ。退会済みも返す)
+  listActiveByNormalizedEmail,
   checkAdminUserExists,
   // 提供元の欄だけ(auth の userLifecycle の項目が TX の中で読む。論理削除済みも返す)
-  findProviderAccount,
-  // 自前の資格の行(auth の credentialStore だけが読む。TX を受け、ハッシュをそのまま書く)
+  findLoginNameValues,
+  // 自前の資格の利用者の行のメール・電話(auth の credentialStore だけが書く。TX を受ける)
   localCredentials,
   findSignupSummariesByIds,
   // wrappers
@@ -95,7 +97,6 @@ export const userService = {
   // lockout policy
   checkLockState,
   recordFailedLogin,
-  clearLockState,
   // creation (console)
   createAdmin,
   createGeneralUser,
@@ -112,9 +113,8 @@ export const userService = {
   reactivateUser,
   // セッション失効の境界時刻を書く(auth の invalidateSessionsForUser。提供元の失効と監査は auth)
   invalidateSessionBoundary,
-  // registration (auth)
-  registerFromAuth,
-  preRegisterFromAuth,
-  // 身元つきの利用者を引く・作る書き手(auth の createWithIdentity だけが呼ぶ。ほかは auth の公開の createWithIdentity を使う)
-  createIdentityUser,
+  // 本登録フォームの送信で作る・退会者を戻す書き手(auth の createWithIdentity だけが呼ぶ。ほかは auth の公開の createWithIdentity を使う)
+  createSignupUser,
+  // 登録完了のメール(auth の本登録の送信がコミットの後に。失敗は呼び手が記録だけ)
+  sendRegistrationCompleteMail,
 };

@@ -20,27 +20,27 @@ import { useSetAccountPassword } from "@/domains/core/auth/hooks/useSetAccountPa
 import { useAdminCredentialSummary } from "@/domains/core/auth/hooks/useAdminCredentialSummary";
 import { formatForDisplay, formatToE164 } from "@/domains/core/user/utils/phoneNumber";
 import { UserInfoHeader } from "./UserInfoHeader";
+import { passwordRuleSchema } from "@/lib/passwordHash/rule";
 
 // --- 認証方法ラベル ---
+// ログインに使える身元の発行元(資格の要約の loginIssuers、auth の身元の表)を名前にする
 
-const PROVIDER_LABELS: Record<string, string> = {
-  email: "Eメール認証",
-  local: "ローカル認証",
-  "google.com": "Google",
-  "yahoo.com": "Yahoo",
-  "github": "GitHub",
-  "apple": "Apple",
-  "microsoft": "Microsoft",
-  "facebook.com": "Facebook",
-  "twitter.com": "Twitter",
-  "line": "LINE",
-  "oidc": "OIDC",
-  "saml": "SAML",
-  "custom": "カスタム",
-};
+const ISSUER_LABELS: ReadonlyArray<{ match: (issuer: string) => boolean; label: string }> = [
+  { match: (issuer) => issuer === "local", label: "ローカル認証" },
+  { match: (issuer) => issuer.startsWith("https://securetoken.google.com/"), label: "Eメール認証" },
+  { match: (issuer) => issuer === "https://accounts.google.com", label: "Google" },
+  { match: (issuer) => issuer.startsWith("https://access.line.me"), label: "LINE" },
+  { match: (issuer) => issuer === "https://x.com", label: "X" },
+];
 
-function getProviderLabel(providerType: string): string {
-  return PROVIDER_LABELS[providerType] ?? providerType;
+function issuerLabel(issuer: string): string {
+  return ISSUER_LABELS.find((entry) => entry.match(issuer))?.label ?? issuer;
+}
+
+/** 発行元の並び → 表示(無ければ「なし」) */
+function loginMethodsLabel(issuers: readonly string[] | undefined): string {
+  if (!issuers || issuers.length === 0) return "なし";
+  return [...new Set(issuers.map(issuerLabel))].join("・");
 }
 
 // --- セクション共通 ---
@@ -112,11 +112,12 @@ function PasswordSection({ user, onSuccess }: SectionProps) {
   const { trigger, isMutating } = useSetAccountPassword();
   const { showToast } = useToast();
 
-  const isValid = password.trim().length >= 8;
+  // パスワードの決まりは lib passwordHash の 1 か所(値は削らずに送る: 登録・再設定・ログインと同じバイト列)
+  const isValid = passwordRuleSchema.safeParse(password).success;
 
   const handleSave = async () => {
     try {
-      await trigger({ userId: user.id, password: password.trim() });
+      await trigger({ userId: user.id, password });
       showToast("パスワードを更新しました", "success");
       setPassword("");
       onSuccess();
@@ -243,7 +244,7 @@ type Props = {
 
 export function AuthTabContent({ user, onClose }: Props) {
   const router = useRouter();
-  // パスワードの欄は資格の要約で出し分ける(providerType で分けない)。メール・電話は全員に出す
+  // パスワードの欄は資格の要約で出し分ける。メール・電話は全員に出す
   const { data: credentials, isLoading: isCredentialsLoading, error: credentialsError } =
     useAdminCredentialSummary(user.id);
 
@@ -257,7 +258,7 @@ export function AuthTabContent({ user, onClose }: Props) {
       <UserInfoHeader
         user={user}
         infoLabel="認証方法"
-        infoValue={getProviderLabel(user.providerType)}
+        infoValue={isCredentialsLoading ? "…" : loginMethodsLabel(credentials?.loginIssuers)}
       />
       <Stack gap="lg" className="mt-4">
         <EmailSection user={user} onSuccess={handleSuccess} />

@@ -13,9 +13,11 @@ import { providerAccountItem } from "./providerAccount";
 export type RestoreSoftDeletedUserInput = {
   existingUser: User;
   name: string;
-  localPassword: string;
+  password: string;
   role: string;
   isDemo?: boolean;
+  /** 再登録する行のアカウントの種類(呼び手が findSoftDeletedUser に渡した種類): local = 自前の資格 / provider = 選んだ口の実装のアカウント */
+  account: "local" | "provider";
 };
 
 /**
@@ -28,7 +30,7 @@ export type RestoreSoftDeletedUserInput = {
  * actor は AsyncLocalStorage 経由で routeFactory から自動注入される。
  */
 export async function restoreSoftDeletedUser(data: RestoreSoftDeletedUserInput): Promise<User> {
-  const { existingUser, name, localPassword, role, isDemo } = data;
+  const { existingUser, name, password, role, isDemo, account } = data;
 
   if (!existingUser.deletedAt) {
     throw new DomainError("このユーザーはソフトデリートされていません", { status: 400 });
@@ -39,31 +41,22 @@ export async function restoreSoftDeletedUser(data: RestoreSoftDeletedUserInput):
     status: existingUser.status,
     email: existingUser.email,
     name: existingUser.name,
-    providerType: existingUser.providerType,
     deletedAt: existingUser.deletedAt,
   };
 
-  // メールとパスワードの提供元のアカウントの行は、パスワードを提供元に書く(受け口 userProviderAccount の項目、上流は auth。失敗は 500)。
+  // 提供元のアカウントの行は、パスワードを提供元に書く(受け口 userProviderAccount の項目、上流は auth。失敗は 500)。
   // 資格の操作の 3 段: 書く(①②)→ 復元と同じ取引で settle(③)。表示名は提供元に写さない
-  const providerAccount = existingUser.providerType === "email" ? providerAccountItem() : null;
-  const passwordIntent = providerAccount
-    ? await providerAccount.setPassword({
-        providerType: existingUser.providerType,
-        providerUid: existingUser.providerUid,
-        userId: existingUser.id,
-        password: localPassword,
-      })
-    : null;
+  const item = providerAccountItem();
+  const passwordIntent = account === "provider" ? await item.setPassword({ userId: existingUser.id, password }) : null;
+  // 自前の行: 身元の subject(呼び手が自前の身元を持つ行を選んだ)とパスワードの資格のハッシュ
+  const localAccount = account === "local" ? await item.localAccountOf(existingUser.id) : null;
+  const ownPasswordHash = account === "local" ? await createHash(password) : null;
 
   const updatePayload: Partial<User> = {
     status: "active",
     name,
     role,
   };
-
-  if (existingUser.providerType === "local") {
-    updatePayload.localPassword = await createHash(localPassword);
-  }
 
   if (isDemo !== undefined) {
     updatePayload.isDemo = isDemo;
@@ -85,7 +78,10 @@ export async function restoreSoftDeletedUser(data: RestoreSoftDeletedUserInput):
       tx,
     });
     await runUserLifecycle("created", { ...lifecycleBaseOf(restored), via: isDemo ? "demo" : "admin" }, tx);
-    if (providerAccount && passwordIntent) await providerAccount.settle(passwordIntent, existingUser.id, tx);
+    if (passwordIntent) await item.settle(passwordIntent, existingUser.id, tx);
+    if (localAccount && ownPasswordHash) {
+      await item.linkLocalAccount({ userId: existingUser.id, subject: localAccount.subject, passwordHash: ownPasswordHash }, tx);
+    }
 
     await auditLogger.record({
       targetType: "user",
@@ -98,7 +94,6 @@ export async function restoreSoftDeletedUser(data: RestoreSoftDeletedUserInput):
         status: restored.status,
         email: restored.email,
         name: restored.name,
-        providerType: restored.providerType,
         deletedAt: null,
       },
       reason: "管理者による再登録",

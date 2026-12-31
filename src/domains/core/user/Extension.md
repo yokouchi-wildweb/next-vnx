@@ -10,7 +10,8 @@ user の README の Extension を分けた文書。設定の項目・受け口�
 
 - マイページのアカウント（`/mypage/account`）で利用者が変えられる項目は設定 `userConfig.account.editableItems`（`"email"`・`"password"`・`"profile"`・`"phone"`、既定 `["email", "password", "profile"]`）。fork は上書き `src/config/domains/user.config.ts` に `account: { editableItems: [...] }` を書く（配列は丸ごと置き換え）
 - 判定は `isAccountItemEditable(item)`（`utils/accountItems.ts`）。アカウントのトップのメニュー（`AccountDetails`）は一覧の項目の行だけを出し、各画面の loader は一覧に無ければ `/mypage/account` へ戻す（レコードの取得より前）
-- 一覧のほかの条件: `password` はメール登録の利用者だけ
+- 一覧のほかの条件: `password` は資格の要約で 変更 / 設定 / 先にメールを登録 に分かれる(画面は auth の部品 `EditEmail`・`EditPassword`)
+- 文言: タイトル・プロフィール・電話の項目 = `userConfig.account.texts`(`title`・`profileLabel`・`nameUnset`・`phoneLabel`・`phoneUnverifiedSuffix`・`phoneUnverified`・`phoneUnset`)。メールとパスワードの項目の文は auth の `account.texts` を画面が `AccountDetails` の props `credentialTexts` で渡す
 - `phone`: 電話番号の画面は SMS 認証の機能 `phoneVerification` が開なら SMS の手順（`src/domains/core/phoneVerification/README.md`）、閉なら SMS なしの入力（`EditPhone` が出し分け）。SMS なしの番号は DB だけに書き `phoneVerifiedAt` は null（未認証。Firebase の電話番号は SMS 認証で link したときだけ）
   - 口: `PATCH /api/me/phone`（body `{ phoneNumber: E.164 | null }`、null で消す）→ `updateOwnPhoneNumber`（`services/server/phoneNumber`、重複は 409、同じ番号は書かない、`base.update` で監査を通す）。受け付けるのは `isPhoneNumberInputOpen`（一覧に phone があり、かつ phoneVerification が閉）のときだけ、それ以外は 404
   - client: `updateMyPhoneNumber`（`services/client/phoneNumberClient.ts`）・`useUpdateMyPhoneNumber`（入力の値・保存・消去）・表示の部品 `components/common/PhoneNumberForm`
@@ -77,7 +78,8 @@ export const override: MypageMenuItemOverride = { order: 90, title: "サイン�
 ### 利用者の節目(拡張点 userLifecycle)
 
 - 項目 = `<ドメイン>/plugs/userLifecycle/<名前>.ts` の `export const item: UserLifecycleItem`(型は `@/domains/core/user/types`)、置いたら `pnpm generate extensions`。0 個以上
-- 節目: `created`(作られた後)・`statusChanged`(状態の遷移の後 = `recordStatusTransition` と同じ単位。`from`・`to`・`trigger`)・`attributesChanged`(名前・メール・電話・ロールの変更の後。`changed`)・`cleanup`(退会・ソフトデリートの後片付け)・`hardDeleting`(物理削除の直前、FK の cascade の前)。どの出来事にも `userId`・`isDemo`。作った道 `via`(signup / demo / seed / admin / identity)は `created` の出来事だけ(後の節目では分からない)
+- 節目: `created`(作られた後)・`statusChanged`(状態の遷移の後 = `recordStatusTransition` と同じ単位。`from`・`to`・`trigger`)・`attributesChanged`(名前・メール・電話・ロールの変更の後。`changed`)・`cleanup`(退会・ソフトデリートの後片付け)・`hardDeleting`(物理削除の直前、FK の cascade の前)。どの出来事にも `userId`・`isDemo`。作った道 `via`(signup / demo / seed / admin)は `created` の出来事だけ(後の節目では分からない)。via signup は `signup: { entry, method }`(登録の券の入口と本人確認の方法)も持つ
+- 戻らない物(`lostOnRejoin`、1 行の文): `cleanup` で消して退会者が戻っても戻らない物を宣言すると、戻りの本登録フォームの頭に一覧で出る(`listLostOnRejoin`、開いた項目だけ・一覧の順)
 - 節目ごとに段は 2 つ
   - `tx(event, tx)`: 同じ TX の中。派生の行・同じ DB の付帯データを渡された tx で書く。外部への副作用(メール・提供元の API)は `enqueueOutbox(tx, …)` に積むだけ(core/outbox)
   - `afterCommit(event)`: 一番外のコミットの後、tx なし。失ってよい物だけ(キャッシュのタグ・印・計測)。失敗は記録して続ける。ロールバックなら走らない
@@ -132,7 +134,7 @@ export const provider: ReservedUserNameProvider = {
 
 ### システムの連絡(登録の完了のメール)
 
-本登録の後（`registration/registerFromAuth.ts` → `sendRegistrationCompleteMail.ts`）に、`userConfig.signupMode` で連絡を選んで送る口 `messagingService.sendMessage` でメールアドレスへ送る。失敗しても登録は続く（呼び手が受けてログに出す）。一時の失敗で cron の送り直し待ち（`queued`）になったものは失敗にしない。仕組み: src/domains/core/messaging/services/server/sendMessage/README.md。
+本登録の後（auth の本登録の送信 `signup/submit.ts` がコミットの後に `userService.sendRegistrationCompleteMail`）に、`userConfig.signupMode` で連絡を選んで送る口 `messagingService.sendMessage` でメールアドレスへ送る。失敗しても登録は続く（呼び手が受けてログに出す）。一時の失敗で cron の送り直し待ち（`queued`）になったものは失敗にしない。仕組み: src/domains/core/messaging/services/server/sendMessage/README.md。
 
 | 鍵 | 選ぶ条件 | vars |
 | --- | --- | --- |
