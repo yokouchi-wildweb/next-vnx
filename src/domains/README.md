@@ -174,7 +174,7 @@
 | relationType | RelationType | 🟢 Yes | リレーション種別 |
 | required | boolean | ⚪ No | 必須かどうか（belongsTo のみ有効） |
 | onDelete | `"RESTRICT"` \| `"CASCADE"` \| `"SET_NULL"` | ⚪ No | 削除時の挙動（belongsTo のみ） |
-| includeRelationTable | boolean | ⚪ No | 中間テーブル定義を含めるか（belongsToMany のみ。省略 = true） |
+| through | string | 条件付き | 多対多の結びの登録名（持つ側だけ。結び: `src/lib/domain/junction/README.md`） |
 | labelField | string | ⚪ No | セレクトボックスのラベルに使うフィールド（デフォルト: `name`） |
 | formInput | RelationFormInput | ⚪ No | フォーム入力種別（省略時はデフォルト値） |
 
@@ -207,7 +207,7 @@ belongsTo の外部キーに付く参照先削除時の挙動。`pnpm generate d
 | `CASCADE` | このレコードも削除 | `onDelete: "cascade"` |
 | `SET_NULL` | 外部キーを NULL にする | `onDelete: "set null"` |
 
-- 適用対象は belongsTo のみ（FK が自テーブルにあるため）。hasOne / hasMany は FK が相手側なので設定しない。belongsToMany の中間テーブルは両側 CASCADE 固定
+- 適用対象は belongsTo のみ（FK が自テーブルにあるため）。hasOne / hasMany は FK が相手側なので設定しない。belongsToMany の結びの onDelete は結びの登録に書く
 - 解決順: `onDelete` があればそれ → 旧形式 `onDeleteCascade: true` なら CASCADE → それ以外（`onDeleteCascade: false` / 未指定）は RESTRICT
 - 既定を RESTRICT にしているのは、意図しない連鎖削除を防ぎ、CASCADE / SET_NULL を明示的な選択にするため
 - `SET_NULL` と `required: true` は矛盾する（NOT NULL 列を NULL にできない）ため、`pnpm generate domain` がエラー終了する
@@ -237,7 +237,7 @@ hasMany リレーションを定義すると、`pnpm generate domain` 時に `<�
 - `custom`: UI は自分で実装。スキーマには含まれるが、自動 UI 描画なし
 
 `asyncCombobox` / `asyncMultiSelect` を指定した場合、リレーション先の `searchFields`（entity.json）が自動的に検索対象として使用される。
-全件取得する関連（`async*` と `custom` 以外。省略時の `select` / `checkbox` を含む）は、生成された管理画面（追加・編集）がサーバーで先読みして SWR の fallback に渡す。`async` / `custom` の関連と `includeRelationTable: false` の belongsToMany（逆側）は先読みしない。判定は `src/lib/domain/relations/relationOptions.mjs` に集約（`useRelationOptions` / 管理画面の取得本体 `fetchAdminRelationOptions` / 生成器が共有）。
+全件取得する関連（`async*` と `custom` 以外。省略時の `select` / `checkbox` を含む）は、生成された管理画面（追加・編集）がサーバーで先読みして SWR の fallback に渡す。`async` / `custom` の関連と `through` の無い belongsToMany（反対側、読むだけの参照）は先読みしない。判定は `src/lib/domain/relations/relationOptions.mjs` に集約（`useRelationOptions` / 管理画面の取得本体 `fetchAdminRelationOptions` / 生成器が共有）。
 
 `custom` を指定した場合、データ取得は行われず FieldConfig のみ生成される。
 `beforeField` / `afterField` で独自コンポーネントを注入する（通常フィールドの `custom` と同じ仕組み）。
