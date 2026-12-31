@@ -6,7 +6,7 @@
 
 import "server-only";
 
-import type { Save } from "@/features/save/entities/model";
+import type { Save } from "@/domains/save/entities/model";
 import { createLoader } from "@/app/admin/(protected)/guard";
 import { adminListParts } from "@/wiring/adminScreenParts";
 

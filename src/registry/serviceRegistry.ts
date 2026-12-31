@@ -41,6 +41,7 @@ import { domainEntries as sampleEntries } from "@/domains/sample/services/server
 import { domainEntries as sampleCategoryEntries } from "@/domains/sampleCategory/services/server/domainEntry";
 import { domainEntries as sampleImageEntries } from "@/domains/sampleImage/services/server/domainEntry";
 import { domainEntries as sampleTagEntries } from "@/domains/sampleTag/services/server/domainEntry";
+import { domainEntries as saveEntries } from "@/domains/save/services/server/domainEntry";
 
 export const serviceRegistry: DomainRegistry = {
   auditLog: auditLogEntries.auditLog,
@@ -74,4 +75,5 @@ export const serviceRegistry: DomainRegistry = {
   sampleCategory: sampleCategoryEntries.sampleCategory,
   sampleImage: sampleImageEntries.sampleImage,
   sampleTag: sampleTagEntries.sampleTag,
+  save: saveEntries.save,
 };

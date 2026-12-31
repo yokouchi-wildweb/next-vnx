@@ -22,6 +22,7 @@ import sampleConfig from "@/domains/sample/domain.json";
 import sampleCategoryConfig from "@/domains/sampleCategory/domain.json";
 import sampleImageConfig from "@/domains/sampleImage/domain.json";
 import sampleTagConfig from "@/domains/sampleTag/domain.json";
+import saveConfig from "@/domains/save/domain.json";
 
 export const domainConfigMap = {
   chat_room: chatRoomConfig,
@@ -39,6 +40,7 @@ export const domainConfigMap = {
   sample_category: sampleCategoryConfig,
   sample_image: sampleImageConfig,
   sample_tag: sampleTagConfig,
+  save: saveConfig,
 } as const;
 
 export type DomainKey = keyof typeof domainConfigMap;

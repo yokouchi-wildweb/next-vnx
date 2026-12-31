@@ -51,5 +51,6 @@ export * from "@/domains/sample/entities/drizzle";
 export * from "@/domains/sampleCategory/entities/drizzle";
 export * from "@/domains/sampleImage/entities/drizzle";
 export * from "@/domains/sampleTag/entities/drizzle";
+export * from "@/domains/save/entities/drizzle";
 
 export {};

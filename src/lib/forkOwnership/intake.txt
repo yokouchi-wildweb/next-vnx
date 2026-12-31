@@ -99,6 +99,7 @@ edit src/app/(user)/demo/seamless-video/page.tsx  # 画面の 1 行スイッチ
 edit src/app/(user)/demo/sortable-list/page.tsx  # 画面の 1 行スイッチ
 edit src/app/(user)/demo/status-badge/page.tsx  # 画面の 1 行スイッチ
 edit src/app/(user)/demo/tables/page.tsx  # 画面の 1 行スイッチ
+edit src/app/(user)/draft/page.tsx  # 画面の 1 行スイッチ
 edit src/app/(user)/maintenance/page.tsx  # 画面の 1 行スイッチ
 edit src/app/(user)/page.tsx  # 画面の 1 行スイッチ
 edit src/app/admin/(protected)/audit-logs/page.tsx  # 画面の 1 行スイッチ
@@ -125,6 +126,9 @@ edit src/app/admin/(protected)/samples/[[]id[]]/edit/page.tsx  # 画面の 1 行
 edit src/app/admin/(protected)/samples/new/page.tsx  # 画面の 1 行スイッチ
 edit src/app/admin/(protected)/samples/page.tsx  # 画面の 1 行スイッチ
 edit src/app/admin/(protected)/samples/sort/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/(protected)/saves/[[]id[]]/edit/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/(protected)/saves/new/page.tsx  # 画面の 1 行スイッチ
+edit src/app/admin/(protected)/saves/page.tsx  # 画面の 1 行スイッチ
 edit src/app/admin/(protected)/settings/[[]section[]]/page.tsx  # 画面の 1 行スイッチ
 edit src/app/admin/(protected)/settings/page.tsx  # 画面の 1 行スイッチ
 edit src/app/admin/(protected)/user-groups/page.tsx  # 画面の 1 行スイッチ
@@ -142,6 +146,11 @@ edit src/app/admin/(protected)/users/system/page.tsx  # 画面の 1 行スイッ
 edit src/app/admin/login/page.tsx  # 画面の 1 行スイッチ
 edit src/app/admin/setup/page.tsx  # 画面の 1 行スイッチ
 edit src/app/debug/page.tsx  # 画面の 1 行スイッチ
+edit src/app/lab/001-basic-scene/page.tsx  # 画面の 1 行スイッチ
+edit src/app/lab/002-ai-dialogue/page.tsx  # 画面の 1 行スイッチ
+edit src/app/lab/003-save-load/page.tsx  # 画面の 1 行スイッチ
+edit src/app/lab/004-tunnel-background/page.tsx  # 画面の 1 行スイッチ
+edit src/app/lab/page.tsx  # 画面の 1 行スイッチ
 edit src/app/(marketing)/layout.tsx  # 枠の 1 行スイッチ
 edit src/app/(user)/(protected)/mypage/layout.tsx  # 枠の 1 行スイッチ
 edit src/app/(user)/layout.tsx  # 枠の 1 行スイッチ
@@ -237,6 +246,8 @@ add src/domains/sampleCategory/adminBulkActions/*.{ts,tsx}  # 受け口 adminBul
 add src/domains/sampleCategory/adminBulkActions/*/**  # 受け口 adminBulkActions(フォルダ形)
 add src/domains/sampleTag/adminBulkActions/*.{ts,tsx}  # 受け口 adminBulkActions
 add src/domains/sampleTag/adminBulkActions/*/**  # 受け口 adminBulkActions(フォルダ形)
+add src/domains/save/adminBulkActions/*.{ts,tsx}  # 受け口 adminBulkActions
+add src/domains/save/adminBulkActions/*/**  # 受け口 adminBulkActions(フォルダ形)
 add src/featureGate/alwaysOnExceptions/*.{ts,tsx}  # 受け口 alwaysOnExceptions・alwaysOnRegistries
 add src/featureGate/alwaysOnExceptions/*/**  # 受け口 alwaysOnExceptions・alwaysOnRegistries(フォルダ形)
 add src/featureGate/dependencyExceptions/*.{ts,tsx}  # 受け口 dependencyExceptions
