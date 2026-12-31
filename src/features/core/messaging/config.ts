@@ -1,14 +1,15 @@
 // src/features/core/messaging/config.ts
 // 連絡(messaging)の処理の値(既定 + 上書き)。上書きは src/config/features/messaging.config.ts(このファイルだけが読む)。
-// 置き方: src/config/README.md。合成: @/lib/defineConfig。入切のスイッチではなく、送る口の処理の数。
+// 置き方: src/config/README.md。合成: @/lib/defineConfig。入切のスイッチではなく、送る口の処理の数と画面の値(種別の表示名など)。
 
 import override from "@/config/features/messaging.config";
 import { defineConfig, type OverrideOf } from "@/lib/defineConfig";
+import type { MessageKind } from "@/lib/messaging";
 
 export type MessagingConfig = {
   /**
    * 小さな送信の上限(選んだ利用者の人数)。これ以下は要求の中で展開して最初の束を送る。
-   * これを超える送信と全員・ロール・グループ宛ては回の行だけを書き、展開と送信は cron に任せる
+   * これを超える送信と全員・ロール・グループ宛ては送信の行だけを書き、展開と送信は cron に任せる
    */
   smallSendMaxRecipients: number;
   /** 要求の中で送る最初の束の配達の行の数(残りは queued のまま cron が送る) */
@@ -18,7 +19,7 @@ export type MessagingConfig = {
   /** 非 required の一時の失敗の再送(cron が next_attempt_at で拾う)。maxAttempts = 初回を含む回数 */
   transientRetry: { maxAttempts: number; baseDelaySeconds: number; factor: number };
   /**
-   * 上流の経路の項目の入切(経路の項目の enabled が読む。門の機能ではない)
+   * 上流の送信チャンネルの項目の入切(送信チャンネルの項目の enabled が読む。門の機能ではない)
    * - line: LINE push(既定 切。開ける時は LINE の Messaging API の env と userLineProfile の機能も要る)
    */
   channels: { line: { enabled: boolean } };
@@ -34,7 +35,7 @@ export type MessagingConfig = {
   sweep: { budgetMs: number; deliveryChunkSize: number; expandChunksPerRun: number; leaseSeconds: number };
   /**
    * 保持(cron messaging-retention)。日数を過ぎた行を消す
-   * - dispatchesDays: お知らせ(message_inbox_items)が参照する回は残す。消す時に冪等の鍵を message_idempotency_keys へ移す
+   * - dispatchesDays: お知らせ(message_inbox_items)が参照する送信は残す。消す時に冪等の鍵を message_idempotency_keys へ移す
    * - idempotencyKeyDays: 移した鍵の期限(null = 無期限)
    * - chunkSize: 1 文で消す行の数
    */
@@ -66,6 +67,16 @@ export type MessagingConfig = {
    * - budgetMs: 1 回の実行の予算
    */
   subscribers: { lagSeconds: number; maxAttempts: number; batchSize: number; budgetMs: number };
+  /**
+   * 送る画面(自由連絡)とテンプレートの編集で最初に開くレイアウトの鍵(既定 "simple")。管理画面で選べる(adminSelectable)使える(disabled でない)
+   * レイアウトであること。違えば連絡の一覧の検査(checkMessageRegistry)が止める(ほかのレイアウトに黙って替えない)
+   */
+  initialLayout: string;
+  /**
+   * 種別(kind)の表示名(D186・D187・D189): label = 利用者の画面(通知設定の種別の枠の見出し)、adminLabel = 管理画面(無ければ label)。
+   * 並びは lib の MESSAGE_KINDS(管理画面の種別の選択肢はこの順)。読むのは presenters.ts の messageKindLabel / messageKindAdminLabel
+   */
+  kindLabels: Record<MessageKind, { label: string; adminLabel?: string }>;
 };
 
 const defaults: MessagingConfig = {
@@ -87,6 +98,16 @@ const defaults: MessagingConfig = {
   inbox: { showUnreadModal: true, unreadModalPaths: ["/"] },
   schedule: { maxDaysAhead: 90 },
   subscribers: { lagSeconds: 120, maxAttempts: 5, batchSize: 100, budgetMs: 240_000 },
+  initialLayout: "simple",
+  kindLabels: {
+    functional: { label: "機能通知" },
+    transactional: { label: "手続き通知" },
+    security: { label: "セキュリティ" },
+    announcement: { label: "運営告知" },
+    direct: { label: "個別連絡" },
+    activity: { label: "アクティビティ" },
+    promotion: { label: "プロモーション" },
+  },
 };
 
 export const messagingConfigDef = defineConfig(defaults, { label: "messaging" });

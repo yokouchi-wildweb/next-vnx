@@ -1,11 +1,10 @@
 // 保存されたテンプレートの hook の検査(jsdom の上で描く。client service・toast・離れる前の確認は偽物)。
-// - compactLayoutValues / canonicalJson / emptyEmbeddedDraft(純粋な関数)
+// - compactLayoutValues / canonicalJson / emptyVarDraft(純粋な関数)
 // - useMessageTemplates: 種別を渡し、先頭は cursor なし → 続きは nextCursor
-// - useMessageTemplateForm(作る): 種別を先に選ばない(D110)→ 種別でカテゴリーを自動(D118)・ひな形が 1 つなら自動 → 中身(ひな形の欄)/
+// - useMessageTemplateForm(作る): 種別を先に選ばない(D110)→ 種別でカテゴリーを自動(D118)・レイアウトが 1 つなら自動 → 中身(レイアウトの欄)/
 //   書きかけの印と離れる前の確認 / 知らない {{名前}} = 共通 + 専用の外 / 専用の埋め込み情報のモーダル / 保存 = 1 回の POST(鍵なし、D134)・作った id
 // - useMessageTemplateForm(直す): 開いた時は書きかけでない(jsonb の鍵の順でも、J142)/ 保存 = 1 回の PATCH(新しい版 or 変更はありません)・
-//   1 件のキャッシュと版を取り直す / ひな形を替えると確かめて中身を消す(D113)/ 削除(D137)
-// - システムテンプレートは読むだけ(保存・削除しない、D117)
+//   1 件のキャッシュと版を取り直す / レイアウトを替えると確かめて中身を消す(D113)/ 削除(D137)
 // 実行: pnpm test src/features/core/messaging/hooks/templateHooks.test.tsx
 import { after, before, beforeEach, mock, test } from "node:test";
 import assert from "node:assert/strict";
@@ -48,6 +47,7 @@ const OPTIONS = {
     { key: "marketingSale", label: "セール", description: null, kind: "promotion", channels: ["email"] },
   ],
   layouts: [NOTICE],
+  initialLayout: "notice",
   baseCatalog: [{ key: "displayName", alias: "表示名", source: "common", description: null }],
 };
 const OPTIONS_TWO_LAYOUTS = { ...OPTIONS, layouts: [NOTICE, ALERT] };
@@ -64,13 +64,11 @@ const detail = (extra: Record<string, unknown> = {}) => ({
   updatedBy: null,
   createdAt: "2026-11-12T00:00:00.000Z",
   updatedAt: null,
-  system: false,
-  kind: null,
   layout: "notice",
   // DB の jsonb は鍵を並べ直して返す(フォームの宣言の順と違う。書きかけの判定は順に依らない、J142)
   values: { blocks: [], subject: "{{discount}} 割引" },
   layoutVersion: 1,
-  embedded: [{ key: "discount", alias: "割引", type: "number", required: true }],
+  vars: [{ key: "discount", alias: "割引", type: "number", required: true }],
   catalog: [],
   hasUnpublishedChanges: false,
   ...extra,
@@ -163,7 +161,7 @@ const mount = async <T,>(useHook: () => T) => {
   return { value: () => latest.current!, unmount: () => act(async () => root.unmount()) };
 };
 
-test("compactLayoutValues / canonicalJson / emptyEmbeddedDraft", () => {
+test("compactLayoutValues / canonicalJson / emptyVarDraft", () => {
   // 空の欄(空白だけの文字・0 個の並び・中が全部空の object)は落とす。0 や false は空でない
   assert.deepEqual(
     pure.compactLayoutValues({ subject: "s", heading: " ", blocks: [], cta: { label: "", url: "" }, count: 0, on: false }),
@@ -176,7 +174,7 @@ test("compactLayoutValues / canonicalJson / emptyEmbeddedDraft", () => {
   );
   assert.equal(pure.canonicalJson({ b: 1, a: [2, 1] }), '{"a":[2,1],"b":1}');
   assert.notEqual(pure.canonicalJson([1, 2]), pure.canonicalJson([2, 1]));
-  assert.deepEqual(pure.emptyEmbeddedDraft(), { key: "", alias: "", type: "line", required: false, default: "", options: [] });
+  assert.deepEqual(pure.emptyVarDraft(), { key: "", alias: "", type: "line", required: false, default: "", options: [] });
 });
 
 test("useMessageTemplates: 種別を渡し、cursor で続きを取る", async () => {
@@ -190,7 +188,7 @@ test("useMessageTemplates: 種別を渡し、cursor で続きを取る", async (
   await view.unmount();
 });
 
-test("useMessageTemplateForm(作る): 種別 → カテゴリー(自動)→ ひな形 → 中身、知らない名前、専用の埋め込み情報、1 回の POST で作った id", async () => {
+test("useMessageTemplateForm(作る): 種別 → カテゴリー(自動)→ レイアウト → 中身、知らない名前、専用の埋め込み情報、1 回の POST で作った id", async () => {
   const created: string[] = [];
   const changed: [string, string][] = [];
   const view = await mount(() =>
@@ -203,17 +201,19 @@ test("useMessageTemplateForm(作る): 種別 → カテゴリー(自動)→ ひ�
   );
   const form = () => view.value();
   assert.equal(form().mode, "create");
-  // 種別は先に選ばない(D110)。ひな形は 1 つなら自動
+  // 種別は先に選ばない(D110)。レイアウトは選択肢の initialLayout(config)から
   assert.equal(form().fields.kind, "");
   assert.equal(form().fields.category, "");
   assert.deepEqual(form().fields.categoryChoices, []);
   assert.deepEqual(form().fields.kindOptions.map((option) => option.value), ["announcement", "promotion"]);
   assert.equal(form().fields.layout, "notice");
+  assert.equal(hooks.newTemplateLayoutOf({ ...OPTIONS_TWO_LAYOUTS, initialLayout: "alert" } as never), "alert", "受け口の最初でなくても initialLayout");
+  assert.equal(hooks.newTemplateLayoutOf({ ...OPTIONS, initialLayout: "alert" } as never), "", "選べるレイアウトに無ければ空(選ばせる)");
   assert.equal(form().fieldsReady, false);
   assert.equal(form().fieldsHint, "種別・カテゴリーを選ぶと入力欄が出ます");
   assert.equal(form().dirty, false);
 
-  // 種別を選ぶとその種別の最初のカテゴリー(D118)。経路はカテゴリーの物
+  // 種別を選ぶとその種別の最初のカテゴリー(D118)。送信チャンネルはカテゴリーの物
   await act(async () => form().fields.setKind("promotion"));
   assert.equal(form().fields.category, "marketing");
   assert.deepEqual(form().fields.categoryChoices.map((choice) => choice.value), ["marketing", "marketingSale"]);
@@ -236,7 +236,7 @@ test("useMessageTemplateForm(作る): 種別 → カテゴリー(自動)→ ひ�
   assert.equal(guarded.at(-1), true);
   assert.equal(form().closeConfirm.enabled, true);
 
-  // 中身はひな形の欄。共通(鍵・別名)は使え、一覧に無い名前は知らない名前
+  // 中身はレイアウトの欄。共通(鍵・別名)は使え、一覧に無い名前は知らない名前
   await act(async () => form().valuesForm.form.setValue("subject", "{{coupon}} {{表示名}} {{displayName}}"));
   assert.deepEqual(form().values, { subject: "{{coupon}} {{表示名}} {{displayName}}" });
   assert.deepEqual(form().unknownNames, ["coupon"]);
@@ -247,24 +247,24 @@ test("useMessageTemplateForm(作る): 種別 → カテゴリー(自動)→ ひ�
   assert.deepEqual(toasts.at(-1), ["使えない埋め込み情報があります: coupon", "error"]);
 
   // 専用の埋め込み情報のモーダル: 適用は検査を通った時だけ(共通の名前と重なる行は止める)
-  await act(async () => form().embeddedEditor.openEditor());
-  await act(async () => form().embeddedEditor.addRow());
-  await act(async () => form().embeddedEditor.updateRow(0, { key: "displayName", alias: "クーポン" }));
+  await act(async () => form().varsEditor.openEditor());
+  await act(async () => form().varsEditor.addRow());
+  await act(async () => form().varsEditor.updateRow(0, { key: "displayName", alias: "クーポン" }));
   let applied = true;
   await act(async () => {
-    applied = form().embeddedEditor.apply();
+    applied = form().varsEditor.apply();
   });
   assert.equal(applied, false);
-  assert.ok(form().embeddedEditor.errors.length > 0);
-  assert.equal(form().embeddedEditor.open, true);
-  assert.equal(form().embeddedEditor.count, 0);
-  await act(async () => form().embeddedEditor.updateRow(0, { key: "coupon", alias: "クーポン" }));
+  assert.ok(form().varsEditor.errors.length > 0);
+  assert.equal(form().varsEditor.open, true);
+  assert.equal(form().varsEditor.count, 0);
+  await act(async () => form().varsEditor.updateRow(0, { key: "coupon", alias: "クーポン" }));
   await act(async () => {
-    applied = form().embeddedEditor.apply();
+    applied = form().varsEditor.apply();
   });
   assert.equal(applied, true);
-  assert.equal(form().embeddedEditor.open, false);
-  assert.equal(form().embeddedEditor.count, 1);
+  assert.equal(form().varsEditor.open, false);
+  assert.equal(form().varsEditor.count, 1);
   assert.deepEqual(form().unknownNames, []);
 
   await act(async () => {
@@ -279,7 +279,7 @@ test("useMessageTemplateForm(作る): 種別 → カテゴリー(自動)→ ひ�
         category: "marketing",
         layout: "notice",
         values: { subject: "{{coupon}} {{表示名}} {{displayName}}" },
-        embedded: [{ key: "coupon", alias: "クーポン", type: "line", required: false }],
+        vars: [{ key: "coupon", alias: "クーポン", type: "line", required: false }],
       },
     ],
   ]);
@@ -293,7 +293,6 @@ test("useMessageTemplateForm(作る): 種別 → カテゴリー(自動)→ ひ�
 
 // 直す 1 件は描くたびに作らない(呼び手は SWR の同じ値を渡す。毎回新しい物は書く欄を作り直し続ける)
 const EDITING = detail();
-const SYSTEM_BLANK = detail({ id: "system:announcement", system: true, kind: "announcement", category: "", embedded: [] });
 
 test("useMessageTemplateForm(直す): 開いた時は書きかけでない・1 回の PATCH(新しい版 / 変更はありません)・版を取り直す・削除", async () => {
   const changed: [string, string][] = [];
@@ -310,7 +309,6 @@ test("useMessageTemplateForm(直す): 開いた時は書きかけでない・1 �
   assert.equal(form().mode, "edit");
   assert.equal(form().fields.kind, "promotion", "直す時は保存したカテゴリーの種別");
   assert.equal(form().fields.category, "marketing");
-  assert.equal(form().readOnly, false);
   assert.equal(form().dirty, false, "保存した中身の鍵の順が違っても書きかけにしない(J142)");
   assert.deepEqual(form().unknownNames, [], "専用の別名 割引 は使える");
 
@@ -330,7 +328,7 @@ test("useMessageTemplateForm(直す): 開いた時は書きかけでない・1 �
         category: "marketing",
         layout: "notice",
         values: { subject: "{{discount}} 割引" },
-        embedded: [{ key: "discount", alias: "割引", type: "number", required: true }],
+        vars: [{ key: "discount", alias: "割引", type: "number", required: true }],
       },
     ],
   ]);
@@ -359,7 +357,7 @@ test("useMessageTemplateForm(直す): 開いた時は書きかけでない・1 �
   await view.unmount();
 });
 
-test("useMessageTemplateForm: ひな形を替えると中身があれば確かめて消す(D113)、中身が無ければすぐ替える", async () => {
+test("useMessageTemplateForm: レイアウトを替えると中身があれば確かめて消す(D113)、中身が無ければすぐ替える", async () => {
   const view = await mount(() => hooks.useMessageTemplateForm({ template: EDITING as never, options: OPTIONS_TWO_LAYOUTS as never }));
   const form = () => view.value();
   assert.deepEqual(form().fields.layoutOptions.map((option) => option.value), ["notice", "alert"]);
@@ -385,27 +383,3 @@ test("useMessageTemplateForm: ひな形を替えると中身があれば確か�
   await view.unmount();
 });
 
-test("useMessageTemplateForm: システムテンプレートは読むだけ(保存・削除しない、D117)", async () => {
-  const view = await mount(() =>
-    hooks.useMessageTemplateForm({
-      template: SYSTEM_BLANK as never,
-      options: OPTIONS as never,
-    }),
-  );
-  const form = () => view.value();
-  assert.equal(form().system, true);
-  assert.equal(form().readOnly, true);
-  assert.equal(form().fields.kind, "announcement", "カテゴリーの無い白紙は種別で");
-  await act(async () => form().fields.setName("書き換え"));
-  assert.equal(form().dirty, false, "読むだけは書きかけにしない");
-  await act(async () => {
-    await form().save();
-  });
-  let removed = true;
-  await act(async () => {
-    removed = await form().remove();
-  });
-  assert.equal(removed, false);
-  assert.deepEqual(calls, []);
-  await view.unmount();
-});
