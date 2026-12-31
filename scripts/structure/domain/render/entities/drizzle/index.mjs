@@ -70,7 +70,10 @@ export function renderDrizzleEntity(ctx, workspace) {
     content += `import { ${crudServerNames.join(", ")} } from "@/lib/crud/server";\n`;
   }
   relationImports.forEach((domainPascal, domainCamel) => {
-    content += `import { ${domainPascal}Table } from "${importRootFor(ctx, domainCamel)}/entities/drizzle";\n`;
+    // 同じドメインの別の登録(主の集まりの従属など、D348)は登録のファイルを直に読む(集める入口 entities/drizzle.ts はこの表も集めるので輪になる)
+    const root = importRootFor(ctx, domainCamel);
+    const sameDomain = domainCamel !== ctx.camel && root === importRootFor(ctx);
+    content += `import { ${domainPascal}Table } from "${root}/entities/${sameDomain ? `${domainCamel}/drizzle` : "drizzle"}";\n`;
   });
   for (const line of [...shapeEnums.importLines, ...shape.importLines]) content += `${line}\n`;
   content += `\n`;
@@ -99,7 +102,7 @@ export function renderDrizzleEntity(ctx, workspace) {
   if (ownsCollections) {
     // 他ドメインの withRelations で埋め込まれた行にも集まりを載せるため、表に宣言を登録する（<登録名>Collections.ts は遅延 import = 循環を避ける）
     content +=
-      `\n// 主の集まりの項目（従属ドメインの行の並び）。他ドメインの withRelations で埋め込まれた行にも載せるため表に登録する\n` +
+      `\n// 主の集まりの項目（従属の登録の行の並び）。他ドメインの withRelations で埋め込まれた行にも載せるため表に登録する\n` +
       `defineTableCollections(${pascal}Table, () => import("${importRootFor(ctx)}/services/server/${camel}Collections").then((m) => m.collections));\n`;
   }
   content += renderJunctionTables(ctx, junctionTables);
