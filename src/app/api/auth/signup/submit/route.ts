@@ -2,8 +2,8 @@
 //
 // 本登録フォームの送信(auth の submitSignup、auth.signupFlow)。利用者を作るのはここだけ。登録の券は Cookie reg_ticket(フォームは誰かもメールも送らない)。
 // 本文 { name, password?(メールで登録する時), agreeToTerms: true, consents?, role?, profileData?, inviteCode? }
-// 200 { user, destination, requiresReactivation, inviteCode, rejoin } + セッションの Cookie、券の Cookie・流入と招待の Cookie を消す /
-// 400 ticket_invalid・入力の誤り / 409 already_registered { details: { means, providers } }・名前の重複 / 403 withdrawn_refused
+// 200 { userId, destination, requiresReactivation, rejoin, inviteCode }(users の行は返さない、T106)+ セッションの Cookie、券の Cookie・流入と招待の Cookie を消す /
+// 400 ticket_invalid・入力の誤り / 409 already_registered { details: { means, providers } }・名前の重複 / 403 withdrawn_refused・email_unavailable(D122)
 // 流入経路は proxy が貯めた Cookie をここで復元して渡す(クライアントの申告値ではない)
 
 import { NextResponse } from "next/server";
@@ -44,26 +44,29 @@ export const POST = createApiRoute(
     // 招待リンク由来の保留コード(券の印が先)
     const pendingInviteCode = gate.enabled("referral") ? req.cookies.get(INVITE_LINK_COOKIE_NAME)?.value?.trim() || null : null;
 
-    const response = NextResponse.json({});
+    // establishSession が置くセッションの Cookie の運び手(本文の応答へヘッダーごと引き継ぐ。ここでは Cookie を書かない)
+    const cookieCarrier = new NextResponse(null);
     const result = await submitSignup({
       token: ticketTokenOf(req.cookies),
       form,
       providers: connectionProviderRegistry.list(),
-      responseCookies: response.cookies,
+      responseCookies: cookieCarrier.cookies,
       ip: ip ?? undefined,
       acquisition,
       pendingInviteCode,
     });
 
-    const body = NextResponse.json({
-      user: result.user,
-      destination: result.destination,
-      requiresReactivation: result.requiresReactivation,
-      inviteCode: result.inviteCode,
-      rejoin: result.isRejoin,
-    });
-    // セッションの Cookie(establishSession が置いた物)を本文の応答へ写す
-    for (const cookie of response.cookies.getAll()) body.cookies.set(cookie);
+    // 応答は画面が使う物だけ(users の行は返さない: 古い列・状態の欄を外へ出さない)
+    const body = NextResponse.json(
+      {
+        userId: result.user.id,
+        destination: result.destination,
+        requiresReactivation: result.requiresReactivation,
+        rejoin: result.isRejoin,
+        inviteCode: result.inviteCode,
+      },
+      { headers: cookieCarrier.headers },
+    );
     clearTicketCookie(body.cookies);
     if (cookieTouches.length > 0) body.cookies.delete(ACQUISITION_COOKIE_NAME);
     if (pendingInviteCode) body.cookies.delete(INVITE_LINK_COOKIE_NAME);

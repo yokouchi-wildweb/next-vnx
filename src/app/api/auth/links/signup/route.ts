@@ -4,7 +4,8 @@
 // 本登録済みならメールを送らず、その画面のまま案内の中身(当たった人のログインの手段)を返す。退会済みだけの時はリンクを送る
 // (戻す / 断るは身元を確かめた後の判断)。応答:
 // - 200 { status: "sent" } | { status: "registered", means: "password" | "providers" | "none", providers: [{ name, label }] }(none = 手段を持たない利用者、登録済みだけを出す)
-// - 429 { message, code: "link_resend_too_soon", retryAfterSeconds }(送り直しの間)・宛先ごとの回数は 429 { message, code: "link_email_limited" }
+// - 403 { message, code: "email_unavailable", details: { contactPath } }(管理者が削除した(論理削除の)利用者のメール、D122。メールを送らない。断りの形は退会者の断り D63 と同じ)
+// - 宛先ごとの回数は 429 { message, code: "link_email_limited" }(送り直しの間は無い、D139)
 // IP ごとの回数はルートの rateLimit signupEmail。使い捨てのメール・Hide My Email(block)は送らずに sent を返し、記録だけ残す(今までと同じ)
 
 import { NextResponse } from "next/server";
@@ -12,8 +13,9 @@ import { z } from "zod";
 
 import { authConfig } from "@/domains/auth/config";
 import { findAccountsByEmail } from "@/domains/core/auth/services/server/duplicates";
+import { EmailUnavailableError } from "@/domains/core/auth/services/server/signup";
 import { recordSignupFailure, signupRejectionRecorder } from "@/domains/core/auth/services/server/signupAudit";
-import { issueLink, LinkResendTooSoonError, SIGNUP_ENTRIES } from "@/domains/core/auth/services/server/verificationLinks";
+import { issueLink, SIGNUP_ENTRIES } from "@/domains/core/auth/services/server/verificationLinks";
 import { INVITE_LINK_COOKIE_NAME } from "@/domains/core/referral/lib/inviteLinkCookie";
 import { gate } from "@/featureGate";
 import { RECAPTCHA_ACTIONS } from "@/lib/recaptcha";
@@ -71,6 +73,11 @@ export const POST = createApiRoute(
 
     // 重複(D86): 本登録済みならメールを送らず案内の中身を返す
     const duplicate = await findAccountsByEmail(email, { providers: connectionProviderRegistry.list() });
+    // 管理者が削除した利用者のメール(D122): 送らずに断る(戻さない・作り直さない)
+    if (duplicate.unavailable) {
+      const refusal = new EmailUnavailableError();
+      return NextResponse.json({ message: refusal.message, code: refusal.code, details: refusal.details }, { status: refusal.status });
+    }
     if (duplicate.registered) {
       return { status: "registered" as const, means: duplicate.means, providers: duplicate.providers };
     }
@@ -78,17 +85,7 @@ export const POST = createApiRoute(
     // 招待リンク由来の保留コードをリンクの値として運ぶ(紹介の機能が開いている時だけ。メールを別のブラウザで開いても届く)
     const invite = gate.enabled("referral") ? req.cookies.get(INVITE_LINK_COOKIE_NAME)?.value?.trim() || null : null;
 
-    try {
-      await issueLink({ kind: "signup", email, context: { entry, destination: destination ?? null, invite } });
-    } catch (error) {
-      if (error instanceof LinkResendTooSoonError) {
-        return NextResponse.json(
-          { message: error.message, code: error.code, retryAfterSeconds: error.retryAfterSeconds },
-          { status: 429 },
-        );
-      }
-      throw error;
-    }
+    await issueLink({ kind: "signup", email, context: { entry, destination: destination ?? null, invite } });
     return { status: "sent" as const };
   },
 );

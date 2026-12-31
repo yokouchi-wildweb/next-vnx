@@ -3,8 +3,9 @@
 // 提供元のログイン・用途を足す・外す(completeConnectionLogin・addConnectionUse・removeConnectionUse)の検査
 // (DB・提供元なし。身元の表の口 store・身元の口・セッション・送り箱・監査・連絡は偽物)。
 // - ログイン: 居る身元はそのまま(認証の時刻と情報の入れ物、休会中は /reactivate)/ login の許可が無い = no_login_grant /
-//   居ない身元・退会者は作らず登録の券を開いて本登録フォームの道(メールが無い email_required・
-//   本登録済みのメール already_registered と手段のクエリ(身元は入口 login の券に残す)・退会者 refuse = withdrawn)
+//   居ない身元・入口 signup の退会者は作らず登録の券を開いて本登録フォームの道(メールが無い email_required・
+//   本登録済みのメール already_registered と手段のクエリ(身元は入口 login の券に残す)・退会者 refuse = withdrawn)/
+//   入口 login の退会者の身元 = account_unavailable(券もセッションも無し、D124)/ 管理者が削除した利用者の身元・メール = email_unavailable(D122)
 // - 足す: 別の利用者の身元は held_by_other / 上限 limit_reached / 許可・鍵(用途の枠だけ)・情報・granted・監査 / login を足したら知らせ
 // - 外す: 他人の身元は 404 / 最後のログインの方法は 409 / removed・残る許可の情報と鍵の枠だけ残す・鍵の取り消しを積む・空の身元を消す
 // 実行: pnpm test src/domains/core/auth/services/server/connections/connections.test.ts
@@ -46,6 +47,10 @@ class FakeLoginGrantMissingError extends DomainError {
 
 const find = (key: { issuer: string; subject: string }) => db.identities.find((i) => i.issuer === key.issuer && i.subject === key.subject) ?? null;
 
+// 切り替えを待つ守り(D103)は済んだものとする(守りの検査は identity/switchGate.test.ts)
+mock.module("../identity/switchGate", {
+  namedExports: { assertSwitchDone: async () => {}, isSwitchDone: async () => true, AuthSwitchPendingError: class extends Error {} },
+});
 mock.module("../../../config", { namedExports: { authConfig: config } });
 mock.module("@/lib/drizzle", { namedExports: { db: { transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn(TX) } } });
 mock.module("../identity", {
@@ -72,10 +77,12 @@ class FakeAlreadyRegisteredError extends DomainError {
   }
 }
 class FakeWithdrawnRefusedError extends DomainError {}
+class FakeEmailUnavailableError extends DomainError {}
 mock.module("../signup/errors", { namedExports: { AlreadyRegisteredError: FakeAlreadyRegisteredError } });
 mock.module("../signup/withdrawn", {
   namedExports: {
     WithdrawnRefusedError: FakeWithdrawnRefusedError,
+    EmailUnavailableError: FakeEmailUnavailableError,
     assertWithdrawnMayReturn: () => {
       if (config.withdrawn === "refuse") throw new FakeWithdrawnRefusedError("refused", { status: 403 });
     },
@@ -107,9 +114,9 @@ mock.module("../session/establishSession", {
     },
   },
 });
-mock.module("@/domains/core/outbox/services/server", {
+mock.module("../outboxScope", {
   namedExports: {
-    withOutbox: async (fn: (scope: { tx: unknown; enqueue: (input: { kind: string; payload: { keyId: string } }) => Promise<unknown> }) => Promise<unknown>) =>
+    runWithOutbox: async (fn: (scope: { tx: unknown; enqueue: (input: { kind: string; payload: { keyId: string } }) => Promise<unknown> }) => Promise<unknown>) =>
       fn({
         tx: TX,
         enqueue: async (input) => {
@@ -133,7 +140,7 @@ mock.module("@/domains/core/user/services/server/userService", {
 
 const granted: string[] = [];
 const removed: string[] = [];
-const useItem = (name: string, extra: Record<string, unknown> = {}) => ({
+const makeUseItem = (name: string, extra: Record<string, unknown> = {}) => ({
   name,
   infoAsked: ["name"],
   keyStorage: "none" as const,
@@ -146,9 +153,9 @@ const useItem = (name: string, extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 const USES = {
-  login: useItem("login"),
-  notify: useItem("notify", { perPersonLimit: 1 }),
-  api: useItem("api", { keyStorage: ["oauth2"], infoAsked: ["name", "preferred_username"] }),
+  login: makeUseItem("login"),
+  notify: makeUseItem("notify", { perPersonLimit: 1 }),
+  api: makeUseItem("api", { keyStorage: ["oauth2"], infoAsked: ["name", "preferred_username"] }),
 };
 mock.module("@/featureGate", { namedExports: { gate: { plugs: (list: unknown[]) => list } } });
 mock.module("../../../extensions/connectionUses", {
@@ -240,7 +247,7 @@ beforeEach(() => {
   config.withdrawn = "rejoin";
 });
 
-const provider = { name: "idp", issuer: "https://idp.example", label: "IdP", defaultDisplayName: "IdPユーザー" } as unknown as ConnectionProvider;
+const provider = { name: "idp", issuer: "https://idp.example", label: "IdP" } as unknown as ConnectionProvider;
 const verified = (overrides: Record<string, unknown> = {}) =>
   ({
     issuer: "https://idp.example",
@@ -262,6 +269,7 @@ const loginInput = (overrides: Record<string, unknown> = {}) => ({
   verified: verified(),
   exchangedAt: 1700000000,
   redirectAfter: "/mypage",
+  intent: "login" as const,
   responseCookies: cookies,
   providers: [provider],
   ...overrides,
@@ -302,10 +310,37 @@ test("ログインの断り: メールが無い email_required・本登録済み
   state.bindError = null;
   state.user = { id: "u1", status: "withdrawn" };
   config.withdrawn = "refuse";
-  await assert.rejects(login.completeConnectionLogin(loginInput()), flowCode("withdrawn"));
+  await assert.rejects(login.completeConnectionLogin(loginInput({ intent: "signup" })), flowCode("withdrawn"));
   config.withdrawn = "rejoin";
-  assert.equal(await login.completeConnectionLogin(loginInput({ verified: verified({ email: "a@example.com" }) })), "/signup/register");
+  assert.equal(await login.completeConnectionLogin(loginInput({ intent: "signup", verified: verified({ email: "a@example.com" }) })), "/signup/register");
   assert.ok(!calls.includes("session"));
+});
+
+test("ログインの入口の退会者の身元は account_unavailable(値 rejoin でも、券もセッションも出さない、D124)", async () => {
+  db.identities.push({ id: "idn-1", user_id: "u1", issuer: "https://idp.example", subject: "S1" });
+  state.user = { id: "u1", status: "withdrawn" };
+  for (const value of ["rejoin", "refuse"]) {
+    config.withdrawn = value;
+    await assert.rejects(login.completeConnectionLogin(loginInput({ verified: verified({ email: "a@example.com" }) })), flowCode("account_unavailable"));
+  }
+  config.withdrawn = "rejoin";
+  assert.ok(!calls.some((call) => call === "session" || call.startsWith("ticket:") || call.startsWith("cookie:")));
+});
+
+test("管理者が削除した利用者: 身元に戻れば email_unavailable、新しい身元のメールがその人の物でも email_unavailable(D122、券なし)", async () => {
+  db.identities.push({ id: "idn-1", user_id: "u1", issuer: "https://idp.example", subject: "S1" });
+  state.user = { id: "u1", status: "active", deletedAt: new Date("2026-12-01T00:00:00Z") };
+  for (const intent of ["login", "signup"]) {
+    await assert.rejects(login.completeConnectionLogin(loginInput({ intent })), flowCode("email_unavailable"));
+  }
+  db.identities.length = 0;
+  state.user = null;
+  state.targetError = new FakeEmailUnavailableError("unavailable", { status: 403, code: "email_unavailable" });
+  await assert.rejects(
+    login.completeConnectionLogin(loginInput({ intent: "signup", verified: verified({ email: "deleted@example.com" }) })),
+    flowCode("email_unavailable"),
+  );
+  assert.ok(!calls.some((call) => call === "session" || call.startsWith("ticket:")));
 });
 
 test("足す: 新しい身元に許可・用途の枠の鍵だけ・情報・最終使用、granted と監査。2 回目は上書きで granted なし", async () => {
@@ -406,7 +441,7 @@ test("退会: 使えなくした鍵は送り箱で取り消す(身元は取り�
   db.grants = [{ identity_id: "idn-2", use: "api" }];
   db.keyIdsToMark = ["key-9"];
   const enqueued: string[] = [];
-  await withdraw.withdrawConnections("u1", {} as never, async (input) => void enqueued.push(`${input.kind}:${(input.payload as { keyId: string }).keyId}`));
+  await withdraw.withdrawConnections("u1", {} as never, async (input) => void enqueued.push(`${input.kind}:${String(input.payload.keyId)}`));
   assert.deepEqual(enqueued, ["auth.revokeProviderKey:key-9"]);
 });
 
