@@ -1,5 +1,5 @@
 // src/lib/authBackend/connectionProviders/types.ts
-// 提供元の項目の増設点 connectionProviders の型(D106・D54 (1)。loginMethods を作り直した物)。
+// 提供元の項目の増設点 connectionProviders の型(D106・D54 (1))。
 // 項目 = <lib>/plugs/connectionProviders/<名前>.ts の export const provider(名前 = ファイル名)。
 // 口 auth の選ぶ点とは別の物: どの実装を選んでも並べられる。項目は提供元と話すだけで DB を持たない(身元・用途の許可・鍵の書き込みはドメイン認証)。
 // - 証し(proof): oidc = ID トークンの検証 / oauth2 = サーバーでのコードの交換 + PKCE + state + 利用者の API で subject / null = 証しが無い
@@ -101,8 +101,6 @@ export type ConnectionProviderItem = {
   issuer: string;
   /** 画面のボタンなどに出す名前 */
   label: string;
-  /** この提供元で新しく作った利用者の表示名の既定(省略 = 呼び手の既定。呼び手の設定の値が先に効く) */
-  defaultDisplayName?: string;
   /** 鍵・秘密の値が揃っているか。false の項目は読み手の list / find に出ない。省略 = いつも true */
   isConfigured?: () => boolean;
   /** 身元の証し方。null = 証しが無い(用途 login を並べられない) */

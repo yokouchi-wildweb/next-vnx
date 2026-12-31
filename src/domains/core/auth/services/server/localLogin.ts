@@ -17,35 +17,17 @@ import {
 } from "@/domains/core/auth/constants/loginFailure";
 import { recordLoginFailure } from "./loginAudit";
 import { DomainError } from "@/lib/errors";
-import { getServerAuth, isFirebaseServerConfigured } from "@/lib/firebase/server";
+import { getServerAuth } from "@/lib/firebase/server";
 import { SESSION_DEFAULT_MAX_AGE_SECONDS } from "@/lib/jwt";
 import type { User } from "@/domains/core/user/entities";
 import { getRoleCategory } from "@/domains/core/user/constants";
 import { authConfig } from "@/domains/auth/config";
+import { customTokenAccountsExist } from "./createFirebaseToken";
 import { bindVerifiedIdentity } from "./identity";
 import { writePasswordLockState, type PasswordCredentialRow } from "./connections/store";
 import { localCredentialOf } from "./identity/identityReads";
-import { openTicket } from "./registrationTicket";
 import { issueBoundSessionToken } from "./session/establishSession";
-import { assertWithdrawnMayReturn } from "./signup/withdrawn";
-
-/**
- * 退会者がパスワードで戻った(withdrawn rejoin): 登録の券を開いた。ルートは券の Cookie を置き、
- * 409 { code: "rejoin_required", next: 本登録フォームの道 } を返す(本登録フォームで同じ users.id に戻す、D63 (3))
- */
-export class RejoinRequiredError extends DomainError {
-  constructor(
-    readonly ticketToken: string,
-    readonly ticketExpiresAt: Date,
-  ) {
-    super("退会済みのアカウントです。本登録フォームから利用を再開できます。", {
-      status: 409,
-      code: "rejoin_required",
-      details: { next: authConfig.signup.afterVerificationPath },
-    });
-    this.name = "RejoinRequiredError";
-  }
-}
+import { AccountUnavailableError } from "./signup/withdrawn";
 
 /** メール + パスワードの失敗を理由で分けた 401(D82: アカウントが無い / パスワードが違う) */
 function loginFailure(code: LoginFailureCode): DomainError {
@@ -168,7 +150,7 @@ export async function localLogin(input: unknown): Promise<LocalLoginResult> {
   }
 
   // 自前の身元(auth_identities の発行元 "local")とパスワードの資格(auth_password_credentials)。users の古い列は読まない(02-6、D29)。
-  // 身元か資格が無い(外部ログインだけの人)= 自前のアカウントが無いのと同じ 401 account_not_found(D78 D82)
+  // 身元か資格が無い(外部ログインだけの人・埋め戻しの前)= 自前のアカウントが無いのと同じ 401 account_not_found(D78 D82)
   const local = await localCredentialOf(user.id);
   const credential = local?.credential;
   if (!local || !credential) {
@@ -213,7 +195,7 @@ export async function localLogin(input: unknown): Promise<LocalLoginResult> {
         messagingService
           .sendMessage(accountLockedMessage, {
             recipient: { userId: user.id },
-            vars: { occurredAt: new Date().toLocaleString("ja-JP"), ip: ip ?? "" },
+            vars: { occurredAt: new Date().toLocaleString("ja-JP") },
           })
           .then((result) => {
             const delivery = result.deliveries.find((item) => item.channel === "email");
@@ -233,17 +215,10 @@ export async function localLogin(input: unknown): Promise<LocalLoginResult> {
     throw loginFailure("wrong_password");
   }
 
-  // 退会者(D63 (1)): パスワードで本人を確かめた後の 1 か所の判断。断る = 403 withdrawn_refused / 戻す = 登録の券を開いて
-  // RejoinRequiredError(呼び手のルートが Cookie を置き、本登録フォームの道を返す。セッションは出さない)
+  // 退会者(D124): ログインは断る(403 account_unavailable。券もセッションも出さず、ほかの案内も無い)。戻るのは登録の道だけ
   if (user.status === "withdrawn") {
     await recordLoginFailure({ user, email, reason: "status_withdrawn" });
-    assertWithdrawnMayReturn();
-    const { token, ticket } = await openTicket({
-      email: user.email ?? email,
-      entry: "login",
-      identity: { issuer: LOCAL_AUTH_ISSUER, subject: local.identity.subject, received: {} },
-    });
-    throw new RejoinRequiredError(token, ticket.expiresAt);
+    throw new AccountUnavailableError();
   }
 
   // assertNotLocked を通過した時点で lockedUntil は null または過去日時。
@@ -296,7 +271,7 @@ export async function localLogin(input: unknown): Promise<LocalLoginResult> {
 
   // Firebase Storage のセキュリティルールで認証を通すためのカスタムトークンを生成する。
   // Firebase のサーバー側が未設定なら作らない(ログインの前提にしない)。設定済みで失敗したときは今まで通り失敗させる(障害を隠さない)
-  const firebaseCustomToken = isFirebaseServerConfigured()
+  const firebaseCustomToken = customTokenAccountsExist()
     ? await getServerAuth().createCustomToken(sessionUser.userId, { admin: getRoleCategory(user.role) === "admin" })
     : null;
 

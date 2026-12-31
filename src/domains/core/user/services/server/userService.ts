@@ -4,10 +4,12 @@ import { userBase } from "./userBase";
 import { checkAdminUserExists } from "./finders/checkAdminUserExists";
 import { listActiveByEmail } from "./finders/listActiveByEmail";
 import { listActiveByNormalizedEmail } from "./finders/listActiveByNormalizedEmail";
+import { listByNormalizedEmail } from "./finders/listByNormalizedEmail";
 import { findIdentityUser } from "./finders/findIdentityUser";
 import { findLoginNameValues } from "./finders/findLoginNameValues";
 import { findSignupSummariesByIds } from "./finders/findSignupSummariesByIds";
 import { localCredentials } from "./localCredentials";
+import { normalizeStoredEmails } from "./normalizeStoredEmails";
 import { withdrawUser } from "./withdrawUser";
 import { pauseUser, reactivateUser } from "./pauseResume";
 import { invalidateSessionBoundary } from "./sessionBoundary";
@@ -78,11 +80,15 @@ export const userService = {
   listActiveByEmail,
   // 正規化したメールで引く(auth の重複の確かめ。退会済みも返す)
   listActiveByNormalizedEmail,
+  // 正規化したメールで引く、論理削除の行も(auth の重複・メールの変更の確かめ。users_email_uq が数える行の全部)
+  listByNormalizedEmail,
   checkAdminUserExists,
   // 提供元の欄だけ(auth の userLifecycle の項目が TX の中で読む。論理削除済みも返す)
   findLoginNameValues,
   // 自前の資格の利用者の行のメール・電話(auth の credentialStore だけが書く。TX を受ける)
   localCredentials,
+  // 保存済みのメールを normalizeEmail の形に(auth の切り替えの命令 auth:switch だけが呼ぶ、D121)
+  normalizeStoredEmails,
   findSignupSummariesByIds,
   // wrappers
   updateLastAuthenticated,

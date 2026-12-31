@@ -1,7 +1,7 @@
 // src/domains/core/auth/services/server/account/emailChange.ts
 //
 // メールアドレスの変更・登録(auth.account、D81 D90 D91 (f)(h) D58 (1) D65)。依存は createEmailChange に渡す(単体テストは偽物、本物の束は ./index.ts)。
-// - requestEmailChange: 新しいアドレスを正規化 → 今と同じ 400 email_unchanged → ほかの利用者(削除されていない行、退会者も)が持つ 409 email_taken →
+// - requestEmailChange: 新しいアドレスを正規化 → 今と同じ 400 email_unchanged → ほかの利用者(退会者・論理削除の行も = users_email_uq が数える行の全部)が持つ 409 email_taken →
 //   確かめのリンク(kind email_change、user_id = 本人、文脈 = 行き先)を新しいアドレスへ。古いアドレスは使う時まで触らない。
 //   メールの無い利用者も同じ道(『メールを登録』、D91 (f))
 // - confirmEmailChange: 『続ける』の POST だけが呼ぶ(セッションは要らない: リンクが本人を運ぶ)。リンクを使い切る → もう一度ぶつかりを確かめる →
@@ -31,14 +31,14 @@ export class EmailTakenError extends DomainError {
 export type EmailChangeDeps = {
   /** 本人の今のアドレス(利用者が居なければ undefined、アドレスが無ければ null) */
   currentEmailOf: (userId: string) => Promise<string | null | undefined>;
-  /** 正規化したアドレスを持つ、削除されていない利用者の id */
+  /** 正規化したアドレスを持つ利用者の id(論理削除の行も) */
   holdersOf: (normalizedEmail: string) => Promise<string[]>;
   issueLink: (input: IssueLinkInput<"email_change">) => Promise<{ expiresAt: Date }>;
   consumeLink: (token: string, kind: "email_change") => Promise<ConsumedLink<"email_change">>;
   /** user の書き手でアドレスを書く(提供元のログインの名前 → 本体の 3 段は書き手の中) */
   writeEmail: (userId: string, email: string) => Promise<void>;
   /** 古いアドレスへの知らせ(送りっぱなし) */
-  notifyChanged: (oldEmail: string, ip: string | null) => void;
+  notifyChanged: (oldEmail: string) => void;
 };
 
 function toDestination(value: string | null | undefined): string | null {
@@ -73,7 +73,7 @@ export function createEmailChange(deps: EmailChangeDeps) {
   }
 
   /** リンクを使い切ってアドレスを切り替える(『続ける』の POST) */
-  async function confirmEmailChange(input: { token: string; ip?: string | null }): Promise<{ email: string; destination: string }> {
+  async function confirmEmailChange(input: { token: string }): Promise<{ email: string; destination: string }> {
     const link = await deps.consumeLink(input.token, "email_change");
     if (!link.userId) throw new DomainError("このリンクは無効か、期限が切れています。もう一度やり直してください。", { status: 400, code: "link_invalid" });
     const previous = await deps.currentEmailOf(link.userId);
@@ -81,7 +81,7 @@ export function createEmailChange(deps: EmailChangeDeps) {
     await assertFree(link.userId, link.email);
     const changed = !previous || normalizeEmail(previous) !== link.email;
     if (changed) await deps.writeEmail(link.userId, link.email);
-    if (changed && previous) deps.notifyChanged(previous, input.ip ?? null);
+    if (changed && previous) deps.notifyChanged(previous);
     return { email: link.email, destination: toDestination(link.context?.destination) ?? EMAIL_CHANGE_DEFAULT_DESTINATION };
   }
 

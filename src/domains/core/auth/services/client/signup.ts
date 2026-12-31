@@ -10,6 +10,7 @@
 
 import axios from "axios";
 
+import type { RegistrationInviteCodeResult } from "@/domains/core/auth/entities/registration";
 import { isHttpError, normalizeHttpError } from "@/lib/errors";
 
 /** 本登録済みの人の手段(D86): password = ログイン・再設定へ / providers = その提供元で / none = 手段が無い */
@@ -49,11 +50,10 @@ export type SignupTicketView = {
   /** 退会者の戻り */
   rejoin: boolean;
   /** 退会の時に消えて戻らない物 */
-  lostOnRejoin: string[];
   /** パスワードの欄を出すか(メールで登録する時だけ) */
   needsPassword: boolean;
-  /** 同意を取る文書と版 */
-  consents: Array<{ document: string; version: string }>;
+  /** 同意を取る文書と版と題名(題名 = 文書の題名、表示だけ) */
+  consents: Array<{ document: string; version: string; title: string }>;
   destination: string | null;
 };
 
@@ -68,10 +68,14 @@ export type SignupSubmitPayload = {
   inviteCode?: string;
 };
 
+/** POST /api/auth/signup/submit の 200(users の行は返らない) */
 export type SignupSubmitResult = {
+  userId: string;
   destination: string;
   requiresReactivation: boolean;
   rejoin: boolean;
+  /** 招待コードの適用の結果(無ければ null) */
+  inviteCode: RegistrationInviteCodeResult | null;
 };
 
 /** 誤りの本文の code と details(無ければ null) */

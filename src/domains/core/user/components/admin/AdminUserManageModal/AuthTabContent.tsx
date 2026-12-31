@@ -20,7 +20,7 @@ import { useSetAccountPassword } from "@/domains/core/auth/hooks/useSetAccountPa
 import { useAdminCredentialSummary } from "@/domains/core/auth/hooks/useAdminCredentialSummary";
 import { formatForDisplay, formatToE164 } from "@/domains/core/user/utils/phoneNumber";
 import { UserInfoHeader } from "./UserInfoHeader";
-import { passwordRuleSchema } from "@/lib/passwordHash/rule";
+import { passwordRuleSchema } from "@/lib/passwordHash";
 
 // --- 認証方法ラベル ---
 // ログインに使える身元の発行元(資格の要約の loginIssuers、auth の身元の表)を名前にする
@@ -38,7 +38,7 @@ function issuerLabel(issuer: string): string {
 }
 
 /** 発行元の並び → 表示(無ければ「なし」) */
-function loginMethodsLabel(issuers: readonly string[] | undefined): string {
+function loginIssuersLabel(issuers: readonly string[] | undefined): string {
   if (!issuers || issuers.length === 0) return "なし";
   return [...new Set(issuers.map(issuerLabel))].join("・");
 }
@@ -258,7 +258,7 @@ export function AuthTabContent({ user, onClose }: Props) {
       <UserInfoHeader
         user={user}
         infoLabel="認証方法"
-        infoValue={isCredentialsLoading ? "…" : loginMethodsLabel(credentials?.loginIssuers)}
+        infoValue={isCredentialsLoading ? "…" : loginIssuersLabel(credentials?.loginIssuers)}
       />
       <Stack gap="lg" className="mt-4">
         <EmailSection user={user} onSuccess={handleSuccess} />
