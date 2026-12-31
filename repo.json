@@ -2,6 +2,6 @@
   "repo_id": "next-vnx",
   "tier": "leaf",
   "vercel": {
-    "plan": "hobby"
+    "plan": "pro"
   }
 }
