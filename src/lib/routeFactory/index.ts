@@ -9,6 +9,7 @@ export type {
   RouteDeviceDeps,
   RouteFactoryDeps,
   RouteGateDeps,
+  RouteMaintenanceDeps,
   RouteRateLimitDeps,
   RouteRateLimitResult,
   RouteServerErrorDeps,
