@@ -23,6 +23,7 @@ import {
   type TransactionClient,
 } from "./utils";
 import { resolveWalletReason } from "./reasonKey";
+import { raiseWalletBalanceChanged } from "@/domains/core/wallet/services/server/scenes/balanceChanged";
 
 // ウォレット系の audit retention（コンプライアンス対応で 2 年）
 const WALLET_AUDIT_RETENTION_DAYS = 730;
@@ -90,6 +91,7 @@ export async function adjustBalance(
 
     const historyMeta = sanitizeMeta(params.meta);
     const reason = resolveWalletReason(params);
+    const requestBatchId = resolveRequestBatchId(params.requestBatchId);
 
     const [history] = await trx
       .insert(WalletHistoryTable)
@@ -101,7 +103,7 @@ export async function adjustBalance(
         balance_before: wallet.balance,
         balance_after: nextBalance,
         source_type: params.sourceType,
-        request_batch_id: resolveRequestBatchId(params.requestBatchId),
+        request_batch_id: requestBatchId,
         reason: params.reason ?? null,
         reason_category: reason.reasonCategory,
         reason_key: reason.reasonKey,
@@ -136,6 +138,19 @@ export async function adjustBalance(
       reason: params.reason ?? null,
       retentionDays: WALLET_AUDIT_RETENTION_DAYS,
       tx: trx,
+    });
+
+    // 場面『残高の変更』(同じ tx、項目の tx の段。required の項目が投げれば調整ごと戻る)
+    await raiseWalletBalanceChanged(trx, {
+      walletType: params.walletType,
+      changeMethod: params.changeMethod,
+      amount,
+      sourceType: params.sourceType,
+      reason: params.reason ?? null,
+      reasonCategory: reason.reasonCategory,
+      reasonKey: reason.reasonKey,
+      requestBatchId,
+      changes: [{ userId: params.userId, walletId: updated.id, balanceBefore: wallet.balance, balanceAfter: nextBalance }],
     });
 
     return { wallet: updated, history };
