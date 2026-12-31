@@ -3,8 +3,8 @@
  * Lab - 実験場一覧
  * 画面モックを作成し、engine/ への汎用化を検討する場所
  */
-import type { ScreenProps } from "@/lib/screens";
 import Link from 'next/link'
+import { createScreen } from "@/wiring/screen";
 import { loadLabIndexScreen } from './loader'
 
 const experiments = [
@@ -34,10 +34,9 @@ const experiments = [
   },
 ]
 
-export async function LabIndexScreen(props: ScreenProps) {
-  await loadLabIndexScreen(props)
-
-  return (
+export const { Screen: LabIndexScreen, generateMetadata } = createScreen({
+  load: loadLabIndexScreen,
+  render: () => (
     <main className="min-h-screen bg-gray-900 text-white p-8">
       <h1 className="text-3xl font-bold mb-8">Lab - 実験場</h1>
       <p className="text-gray-400 mb-8">
@@ -62,5 +61,5 @@ export async function LabIndexScreen(props: ScreenProps) {
         ))}
       </div>
     </main>
-  )
-}
+  ),
+});
