@@ -38,6 +38,10 @@
       "schedule": "* * * * *"
     },
     {
+      "path": "/api/cron/provider-event-replay",
+      "schedule": "*/5 * * * *"
+    },
+    {
       "path": "/api/cron/storage-sweep",
       "schedule": "35 * * * *"
     },
