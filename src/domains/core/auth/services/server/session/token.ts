@@ -2,8 +2,8 @@
 
 import type { ResponseCookies } from "next/dist/compiled/@edge-runtime/cookies";
 
-import type { SessionUser, TokenPayload } from "@/domains/core/auth/entities/session";
-import { SessionUserSchema, TokenPayloadSchema } from "@/domains/core/auth/entities/session";
+import type { SessionCarried, SessionUser, TokenPayload } from "@/domains/core/auth/entities/session";
+import { SessionUserSchema, TokenPayloadSchema, carriedFromPayload } from "@/domains/core/auth/entities/session";
 import { issueSessionCookie } from "@/domains/core/auth/services/server/session/issueSessionCookie";
 import { findUserById } from "@/domains/core/user/services/server/finders/findUserById";
 import {
@@ -78,11 +78,13 @@ async function verifyAndParseToken(token: string): Promise<TokenPayload | null> 
 
 /**
  * セッションの利用者を DB で確かめた結果。
- * - { user }: 確かめられた（user = null は未ログイン同然: JWT 不正・削除済み・失効）
+ * - { user }: 確かめられた（user = null は未ログイン同然: JWT 不正・削除済み・失効）。user があれば carried = 検証したトークンが運ぶ値
+ *   (新しいクレームの無いトークンは強さ不明 UNKNOWN_CARRIED)
  * - { unavailable }: 確かめられない（DB アクセス障害）。「利用者なし」とは区別する
  */
 export type SessionUserOutcome =
-  | { user: SessionUser | null; unavailable?: undefined }
+  | { user: SessionUser; carried: SessionCarried; unavailable?: undefined }
+  | { user: null; carried?: undefined; unavailable?: undefined }
   | { user?: undefined; unavailable: true; error: unknown };
 
 /**
@@ -141,7 +143,7 @@ export async function resolveSessionUserOutcome(token: string): Promise<SessionU
     return { user: null };
   }
 
-  return { user: parsed.data };
+  return { user: parsed.data, carried: carriedFromPayload(payload) };
 }
 
 /**
@@ -180,27 +182,29 @@ export async function resolveSessionUserFromTokenOnly(
 }
 
 /**
- * SessionUser から新しいトークンを発行し、レスポンス用の Cookie ストアへ書き込む。
+ * セッションを出し直す(ローリングの再発行・状態の変更の後。D13)。新しいトークンの Cookie をレスポンス用の Cookie ストアへ書く。
  *
- * user は必ず DB の現在値 (resolveSessionUser / DB 行) から組み立てること。
- * 旧トークンのクレームをそのまま渡すと、強制失効 (sessions_invalidated_at) を
- * すり抜けた新トークンを発行してしまう。
- * デモユーザーは短いセッション時間 (demo の設定 session.maxAgeSeconds、sessionToken の demoSessionMaxAgeSeconds) を維持する。
+ * - DB の値: user は必ず DB の現在値(resolveSessionUser / Factory の ctx.user / DB 行)。旧トークンのクレームをそのまま渡すと、
+ *   強制失効 (sessions_invalidated_at) をすり抜けた新トークンを発行してしまう
+ * - 運ぶ値: carried は検証した旧トークンの値をそのまま写す(getSessionCarried)。強さ不明は強さ不明のまま、時刻・手段を作らない
+ * - 変わるのは発行時刻(iat)と期限だけ。デモユーザーは短いセッション時間 (demo の設定 session.maxAgeSeconds) を維持する
  */
-export async function refreshSessionCookie(
+export async function refreshSession(
   cookiesStore: ResponseCookies,
-  user: SessionUser,
+  { user, carried }: { user: SessionUser; carried: SessionCarried },
 ): Promise<{ expiresAt: Date }> {
-  // SessionUser からトークンを署名する(isDemo ならデモの短い時間)。establishSession と同じ部品
-  const { token, expiresAt, maxAge } = await issueSessionToken({
-    id: user.userId,
-    role: user.role,
-    status: user.status,
-    isDemo: user.isDemo,
-    providerType: user.providerType,
-    providerUid: user.providerUid,
-    name: user.name ?? null,
-  });
+  const { token, expiresAt, maxAge } = await issueSessionToken(
+    {
+      id: user.userId,
+      role: user.role,
+      status: user.status,
+      isDemo: user.isDemo,
+      providerType: user.providerType,
+      providerUid: user.providerUid,
+      name: user.name ?? null,
+    },
+    carried,
+  );
 
   issueSessionCookie({
     cookies: cookiesStore,

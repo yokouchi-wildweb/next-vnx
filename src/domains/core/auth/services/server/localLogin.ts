@@ -3,6 +3,7 @@
 import { z } from "zod";
 
 import type { SessionUser } from "@/domains/core/auth/entities/session";
+import { LOCAL_AUTH_ISSUER } from "@/lib/authBackend/server";
 import { verifyPassword } from "@/lib/passwordHash/server";
 import { userService, formatShortLockMessage, PERMANENT_LOCK_MESSAGE } from "@/domains/core/user/services/server/userService";
 import { message as accountLockedMessage } from "@/domains/core/auth/plugs/messages/accountLocked";
@@ -15,7 +16,8 @@ import { SESSION_DEFAULT_MAX_AGE_SECONDS } from "@/lib/jwt";
 import type { User } from "@/domains/core/user/entities";
 import { getRoleCategory } from "@/domains/core/user/constants";
 import { authConfig } from "@/domains/auth/config";
-import { issueSessionToken } from "./session/sessionToken";
+import { bindVerifiedIdentity } from "./identity";
+import { issueBoundSessionToken } from "./session/establishSession";
 
 export type LocalLoginInput = z.infer<typeof LocalLoginSchema> & {
   ip?: string;
@@ -182,8 +184,25 @@ export async function localLogin(input: unknown): Promise<LocalLoginResult> {
   // inactive の場合は復帰フラグを立てる
   const requiresReactivation = user.status === "inactive";
 
+  // 今パスワードで確かめた身元を利用者に結ぶ(時刻 = 今、手段 pwd、身元 = 自前の発行者 "local" と provider_uid)。
+  // 時刻は今なので失効の境目では拒まれない(ロック・状態・失敗の記録は上の分岐が済ませた)
+  const identity = await bindVerifiedIdentity(
+    {
+      accountId: user.providerUid,
+      email: user.email,
+      phoneNumber: user.phoneNumber,
+      authTime: Math.floor(Date.now() / 1000),
+      issuer: LOCAL_AUTH_ISSUER,
+      method: "pwd",
+    },
+    { providerType: "local" },
+  );
+  if (!identity) {
+    throw new DomainError("メールアドレスまたはパスワードが正しくありません", { status: 401 });
+  }
+
   // セッションに格納する情報を組み立ててトークンを署名する(通常の maxAge)。establishSession と同じ部品
-  const { sessionUser, token, expiresAt, maxAge } = await issueSessionToken(user, {
+  const { sessionUser, token, expiresAt, maxAge } = await issueBoundSessionToken(identity, {
     maxAge: SESSION_DEFAULT_MAX_AGE_SECONDS,
   });
 
