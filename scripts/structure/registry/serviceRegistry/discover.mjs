@@ -31,16 +31,19 @@ export const OVERRIDE_DECLARATION = "src/lib/domain/extensionPoints.ts";
 /** サービスのファイルの置き場(ドメインのフォルダからの相対) */
 export const SERVICE_DIR = "services/server";
 
+/** 登録表の行の access を丸ごと差し替える上書きの鍵(宣言の overrideOf の 1 つ。ほかの鍵 cache は pnpm generate cache が読む、D353) */
+const ACCESS_OVERRIDE_KEY = "apiAccess";
+
 /**
- * entity.override.ts が差し替える鍵(宣言の overrideOf)。登録表の行の access を丸ごと差し替える 1 つだけ(apiAccess)
+ * entity.override.ts のうち登録表が読む鍵(宣言の overrideOf にあること)
  * @returns {string}
  */
 export function overrideAttribute() {
   const keys = overrideKeysOf(OVERRIDE_DECLARATION, OVERRIDE_POINT);
-  if (keys.length !== 1) {
-    throw new Error(`${OVERRIDE_DECLARATION} の ${OVERRIDE_POINT} の overrideOf は 1 つだけ(${OVERRIDE_FILE} は登録表の access を丸ごと差し替える。今: ${keys.join(" / ")})`);
+  if (!keys.includes(ACCESS_OVERRIDE_KEY)) {
+    throw new Error(`${OVERRIDE_DECLARATION} の ${OVERRIDE_POINT} の overrideOf に ${ACCESS_OVERRIDE_KEY} が無い(${OVERRIDE_FILE} の ${ACCESS_OVERRIDE_KEY} が登録表の access を丸ごと差し替える。今: ${keys.join(" / ")})`);
   }
-  return keys[0];
+  return ACCESS_OVERRIDE_KEY;
 }
 /** 生成物の 1 行目 */
 export const GENERATED_HEADER = "// 生成物・編集不可: pnpm generate registry が src/domains/**/entities/*/entity.json(と fork の entity.override.ts)から生成する";
@@ -325,6 +328,9 @@ export function tableOfRegistration(registration, entity) {
 /** 登録のサービスの結び付き(entity.json の service か、既定 <登録名>Service) */
 export const serviceOfRegistration = (registration, entity) => entity.service ?? { file: `${registration}Service`, export: `${registration}Service` };
 
+/** 表のサービスを作る呼び出し(土台の印。登録の無い土台を名前でなく中身で見分ける) */
+const TABLE_SERVICE_FACTORY = /\b(?:createCrudService|createFirestoreCrudService)\s*[(<]/;
+
 /**
  * 全ドメインの登録(registered が false でない物)を登録表の行にし、形の誤りを errors に積む。
  * 検査: 登録名の重なり(登録表のキー = 登録名、全ドメインで一意。registered:false の登録も同じ名前の空間)・表の重なり・
@@ -351,9 +357,13 @@ export function discoverRegistrations(repoRoot, view = diskView) {
       errors.push(`${domainRel}: フォルダ名 ${name} が ${declaration.dir} と重なる(登録のキーが同じになる。後から足した側の名前を変える)`);
       continue;
     }
-    // 土台(services/server/<登録名>Base.ts)は登録ごと: 登録の無い土台は、宣言の無い表のサービス
+    // 土台(services/server/<登録名>Base.ts)は登録ごと: 登録の無い土台は、宣言の無い表のサービス。土台かは名前でなく中身で見る
+    // (表のサービスを作る呼び出し createCrudService / createFirestoreCrudService を持つ物だけ。…Base.ts という名の手の助けは数えない)
     const serviceDir = path.join(repoRoot, domainRel, SERVICE_DIR);
-    const strayBases = (fs.existsSync(serviceDir) ? fs.readdirSync(serviceDir) : []).filter((name) => /^[a-z][A-Za-z0-9]*Base\.ts$/.test(name) && !declaration.registrations.some((registration) => `${registration.name}Base.ts` === name));
+    const isTableService = (file) => TABLE_SERVICE_FACTORY.test(fs.readFileSync(path.join(serviceDir, file), "utf8"));
+    const strayBases = (fs.existsSync(serviceDir) ? fs.readdirSync(serviceDir) : []).filter(
+      (name) => /^[a-z][A-Za-z0-9]*Base\.ts$/.test(name) && !declaration.registrations.some((registration) => `${registration.name}Base.ts` === name) && isTableService(name),
+    );
     for (const name of strayBases) {
       errors.push(`${domainRel}/${SERVICE_DIR}/${name} の登録(${ENTITIES_DIR}/${name.slice(0, -"Base.ts".length)}/${ENTITY_DECLARATION_FILE})が無い(土台は登録ごと: 宣言を書くか、ファイルの名前を登録名に合わせる。形: src/domains/README.md)`);
     }
@@ -401,12 +411,14 @@ export function discoverRegistrations(repoRoot, view = diskView) {
         overrideImport: null,
       };
       if (hasOverride) {
-        const { error } = readObjectKeys(view.read(overrideAbs), OVERRIDE_EXPORT);
+        const { keys, error } = readObjectKeys(view.read(overrideAbs), OVERRIDE_EXPORT);
         if (error) errors.push(`${overrideRel}: ${error}`);
         errors.push(...checkOverrideStaticImports(overrideRel, repoRoot, view, importMemo));
-        // 宣言に無い鍵は pnpm check extensions(鍵の検査 overrideKeys.mjs)
-        row.overridePath = overrideRel;
-        row.overrideImport = `@/${overrideRel.slice("src/".length).replace(/\.ts$/, "")}`;
+        // 宣言に無い鍵は pnpm check extensions(鍵の検査 overrideKeys.mjs)。登録表の行を差し替えるのは apiAccess を書いた上書きだけ(cache だけの上書きは pnpm generate cache)
+        if (error || keys.includes(ACCESS_OVERRIDE_KEY)) {
+          row.overridePath = overrideRel;
+          row.overrideImport = `@/${overrideRel.slice("src/".length).replace(/\.ts$/, "")}`;
+        }
       }
       rows.push(row);
     }
