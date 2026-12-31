@@ -1,5 +1,5 @@
-// services/server/collections.ts（毎回上書き）: 主の集まりの項目（mediaCollection）から createCrudService の collections の宣言を書く。
-// 生成の drizzleBase.ts はこれを import して options に渡す。drizzleBase.ts を手書きする主（generate: false）は
+// services/server/<登録名>Collections.ts（毎回上書き）: 主の集まりの項目（mediaCollection）から createCrudService の collections の宣言を書く。
+// 生成の <登録名>Base.ts はこれを import して options に渡す。<登録名>Base.ts を手書きする主（generate: false）は
 // 自分で import と options を足す（渡し忘れは pnpm test scripts/structure/registry/collectionWiring/collectionWiring.test.mjs が見つける）。集まりの無い主には出さない
 
 import path from "node:path";
@@ -9,7 +9,7 @@ import { belongsToRelations } from "../../domain/relations.mjs";
 import { isCollectionFieldType, isMediaFieldType } from "../../spec/fieldTypes.mjs";
 import { resolveCollectionChildren } from "../collections/children.mjs";
 import { file } from "../output.mjs";
-import { domainRel } from "../../domain/context.mjs";
+import { domainRel, importRootFor } from "../../domain/context.mjs";
 
 /** 従属の列（主への参照・値・並び）のプロパティ名。従属の登録の entity.json が無ければ雛形の名前 */
 function childColumns(ownerConfig, child) {
@@ -25,7 +25,7 @@ function childColumns(ownerConfig, child) {
 }
 
 /** 集まりの項目 1 つ分の宣言（CrudCollectionConfig）の行 */
-function entryLines(ownerConfig, field, child) {
+function entryLines(ctx, ownerConfig, field, child) {
   const childCamel = child?.camel ?? toCamelCase(field.collection.domain);
   const table = `${toPascalCase(childCamel)}Table`;
   const columns = childColumns(ownerConfig, child);
@@ -33,7 +33,7 @@ function entryLines(ownerConfig, field, child) {
   return [
     "  {",
     `    fieldName: "${resolveFieldName(field.name, "Neon")}",`,
-    `    service: () => import("@/domains/${childCamel}/services/server/${childCamel}Service").then((m) => m.${childCamel}Service),`,
+    `    service: () => import("${importRootFor(ctx, childCamel)}/services/server/${childCamel}Service").then((m) => m.${childCamel}Service),`,
     `    parentColumn: ${table}.${columns.parent},`,
     `    valueColumn: ${table}.${columns.value},`,
     `    sortColumn: ${table}.${columns.sort},`,
@@ -57,18 +57,18 @@ export function renderCollectionsOutput(ctx, workspace) {
   const children = resolveCollectionChildren(ctx, workspace);
   const tables = [...new Set(fields.map((f) => children.get(f.name)?.camel ?? toCamelCase(f.collection.domain)))];
   const content = [
-    `// ${domainRel(ctx)}/services/server/collections.ts`,
+    `// ${domainRel(ctx)}/services/server/${ctx.camel}Collections.ts`,
     "// pnpm generate domain が登録の entity.json の集まりの項目（mediaCollection）から生成する。手で直さない。",
-    "// createCrudService の collections オプション（ドメイン集約）。生成の drizzleBase.ts が import して渡す。",
+    "// createCrudService の collections オプション（ドメイン集約）。生成の <登録名>Base.ts が import して渡す。",
     "// 詳細: src/lib/crud/collections/README.md",
     "",
     'import type { CrudCollectionConfig } from "@/lib/crud/server";',
-    ...tables.map((child) => `import { ${toPascalCase(child)}Table } from "@/domains/${child}/entities/drizzle";`),
+    ...tables.map((child) => `import { ${toPascalCase(child)}Table } from "${importRootFor(ctx, child)}/entities/drizzle";`),
     "",
     "export const collections: CrudCollectionConfig[] = [",
-    ...fields.flatMap((field) => entryLines(config, field, children.get(field.name))),
+    ...fields.flatMap((field) => entryLines(ctx, config, field, children.get(field.name))),
     "];",
     "",
   ].join("\n");
-  return [file(path.join(ctx.dir, "services", "server", "collections.ts"), content, { label: "集まりの宣言を生成しました" })];
+  return [file(path.join(ctx.dir, "services", "server", `${ctx.camel}Collections.ts`), content, { label: "集まりの宣言を生成しました" })];
 }
