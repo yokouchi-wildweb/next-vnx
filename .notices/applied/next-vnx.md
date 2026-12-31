@@ -718,4 +718,9 @@
 - id:20261125-010348-intake-generated-wiring | date:2026-12-31T07:38:46Z | commit:0c94d246a | upstream:9c5246b2f89dfba185378ffd2ab27f0e17447a31 | notes:pnpm generate extensions not run (nothing of the fork's feeds it)
 - id:20261125-122853-core-tools | date:2026-12-31T07:38:46Z | commit:c70266318 | upstream:a73fef06ee93aaecaf758cf9d0f6f0c7de43cdd0 | notes:the verify is pnpm check rules, a check (D357), not run
 - id:20261125-134235-tools-cluster2 | date:2026-12-31T07:38:46Z | commit:dd8eb1b93 | upstream:307c8713a1f0d0b603399e93dfee07ebf8a0c70a | notes:pnpm workflow devcheck plan exit 0; the grep for DEVCHECK_WAIT / devcheck status prints nothing; pnpm typecheck is a check (D357), not run. No job check run (no commit of mine). On the junction scripts/workflow/devcheck/status.ts is still there until this segment's intake is joined: the merge deletes it
+- id:20261125-142536-tools-cluster4 | date:2026-12-31T07:38:47Z | commit:93649cff3 | upstream:99d59b08315419e80a9d0fee4bf396e4abb9c2a0 | notes:-
+- id:20261125-145506-tools-cluster1a | date:2026-12-31T07:38:47Z | commit:a8823da18 | upstream:93594ef50916818325ff39513c247804e9f81904 | notes:-
+- id:20261125-145914-tools-cluster1b | date:2026-12-31T07:38:47Z | commit:89c3c591a | upstream:c7306836b8e2e87bf6b36c215ef15a6875c8415d | notes:-
+- id:20261125-151107-tools-cluster1c | date:2026-12-31T07:38:47Z | commit:dc9aa2ebd | upstream:32b2ef35baba3c8dd92fbe14cae906fb7d2ea258 | notes:-
+- id:20261125-164554-flux-intake-facts | date:2026-12-31T07:38:47Z | commit:5b8e7b058 | upstream:ff8e99d3216e7472cbb463be80dde122fc44c867 | notes:it removes the rejoin that #112 (J151) changed
 - id:pick-45983b2735e6 | date:2026-12-31T04:06:45Z | commit:a96003473 | upstream:eebfcb47968c09dedef04af54ee41d19c25ed653 | picked:45983b2735e6f47eef234ca897eef711441db1aa | notes:pick after yard (workflow/skills: #14 legacy-read-states-fix の直し（touches:.claude/skills/flux/relay.md）)
