@@ -24,21 +24,39 @@ export type {
   MessageRegistryEntry,
 } from "./definition/registry";
 export type {
+  MessageRecordRecipient,
+  MessageRecordTarget,
+  MessageRecordTargetModule,
+  MessageRecordTargetOverride,
+  MessageRecordTargetOverrideModule,
+  MessageRecordTargetRegistry,
+  MessageRecordTargetRegistryEntry,
+  MessageRecordTargetSent,
+} from "./recordTargets/types";
+export type {
+  MessageChannelMode,
   MessageDefinition,
+  MessageDefinitionAdminTarget,
+  MessageDefinitionAdminText,
   MessageKey,
   MessageKind,
   MessageOverride,
   MessageLayoutValuesSource,
   MessageRecord,
   MessageThrottle,
+  MessageVarInput,
   MessageVarName,
   MessageVarNames,
   ResolvedMessageDefinition,
 } from "./definition/types";
+export { DEFAULT_DEFINITION_ADMIN_TARGETS, MESSAGE_CHANNEL_MODES, MESSAGE_DEFINITION_ADMIN_TARGETS } from "./definition/types";
+export { channelModeOf, definitionChannels } from "./definition/channels";
 export {
+  ADMIN_TEXT_MAX_LENGTH,
   COMMON_CONTEXT_KEYS,
   THROTTLE_CONTEXT_KEYS,
   applyMessageOverride,
+  messageCategoryKeyOf,
   resolveMessageDefinition,
   validateMessageCategories,
   validateMessageDefinition,
@@ -81,7 +99,6 @@ export type {
   MessageEventType,
   MessageSource,
   MessageSubscriber,
-  MessageSystemTemplate,
 } from "./receptacles/types";
 export { categoryAdminLabel, enricherTargets } from "./receptacles/types";
 export {
@@ -108,9 +125,12 @@ export {
 export {
   DEFAULT_LAYOUT_VERSION,
   defineMessageLayout,
+  isLayoutAdminSelectable,
+  isLayoutUsable,
   layoutVersionOf,
   type MessageLayout,
   type MessageLayoutFields,
+  type MessageLayoutOverride,
   type MessageLayoutSummary,
   type MessageLayoutValues,
 } from "./layout/types";
@@ -123,4 +143,4 @@ export {
   type MessageLayoutContent,
 } from "./layout/content";
 // 埋め込み情報(共通の一覧・専用の宣言・一覧の検査・{{鍵}} と {{別名}} の差し込み、D111・D126)
-export * from "./embedded";
+export * from "./vars";

@@ -1,13 +1,14 @@
 // 送るモーダルの部品(props だけ)の検査。jsdom の上で描く(押す操作のある部品)・文字で見る。
-// - SendTemplatePicker: 「テンプレートを読み込む」の小窓で選ぶ(システムは印、公開中は版)/ 読み込んだ後は名前・版・直した印・別の読み込み・
-//   「テンプレートの読み込みを解除」/ 白紙が無い種別は読み込みを促す
-// - SendEmbeddedInputs: 読み込んだテンプレートの専用の埋め込み情報の入力(別名・必須の印・{{別名}}・型ごとの入力・既定値は仮の文・未入力の印・値の受け渡し)
+// - SendLayoutPicker: 選べるレイアウトの選択(値 = 今のレイアウト、選ぶと onChange(鍵))/ 選べるレイアウトが無ければテンプレートの読み込みを促す
+// - SendTemplatePicker: 任意の読み込みの道具。「テンプレートを読み込む」の小窓で選ぶ(公開中は版)/ 無ければその知らせ /
+//   読み込んだ後は名前・版・直した印・別の読み込み・「テンプレートの読み込みを解除」
+// - SendVarInputs: 読み込んだテンプレートの専用の埋め込み情報の入力(別名・必須の印・{{別名}}・型ごとの入力・既定値は仮の文・未入力の印・値の受け渡し)
 // - SendTargetPicker: bulk は選んだ記録の数だけ / select は種類の選び、グループは名前(種類)で選び id は出さない、
 //   グループが無く門 userGroups も閉なら選択肢に出さない(門が開なら 0 件でも出す)
-// - SendCategoryChannels: カテゴリーが無い文言・経路の切り替え・未入力の印(オンの経路だけ)
+// - SendCategoryChannels: カテゴリーが無い文言・送信チャンネルの切り替え・未入力の印(オンの送信チャンネルだけ)
 // - SendSchedule: 予約の時だけ時刻・注記・誤り
 // - SendLegalNotice: 法の義務の告知の注意(D83)をいつも出し、メールがオフなら警告の色
-// - SendConfirmView / SendResultView: 見込み・上限超え・一括の数・予約・版 / 状態・後処理・回へのリンク(一覧の上の詳細 ?dispatch=<id>)
+// - SendConfirmView / SendResultView: 見込み・上限超え・一括の数・予約・版 / 状態・後処理・送信へのリンク(一覧の上の詳細 ?dispatch=<id>)
 // 実行: pnpm test src/features/core/messaging/components/MessageSendModal/parts.test.tsx
 import { after, before, mock, test } from "node:test";
 import assert from "node:assert/strict";
@@ -118,8 +119,9 @@ mock.module("@/features/core/user/components/common/UserAsyncMultiSelect", {
 let act: typeof import("react").act;
 let createRoot: typeof import("react-dom/client").createRoot;
 let parts: {
+  SendLayoutPicker: typeof import("../common/SendLayoutPicker").SendLayoutPicker;
   SendTemplatePicker: typeof import("../common/SendTemplatePicker").SendTemplatePicker;
-  SendEmbeddedInputs: typeof import("../common/SendTemplatePicker").SendEmbeddedInputs;
+  SendVarInputs: typeof import("../common/SendTemplatePicker").SendVarInputs;
   SendTargetPicker: typeof import("../common/SendTargetPicker").SendTargetPicker;
   SendCategoryChannels: typeof import("../common/SendCategoryChannels").SendCategoryChannels;
   SendSchedule: typeof import("../common/SendSchedule").SendSchedule;
@@ -131,6 +133,7 @@ before(async () => {
   ({ act } = await import("react"));
   ({ createRoot } = await import("react-dom/client"));
   parts = {
+    ...(await import("../common/SendLayoutPicker")),
     ...(await import("../common/SendTemplatePicker")),
     ...(await import("../common/SendTargetPicker")),
     ...(await import("../common/SendCategoryChannels")),
@@ -155,44 +158,42 @@ test("SendTemplatePicker: 「テンプレートを読み込む」の小窓で選
   const loaded: string[] = [];
   let unloaded = 0;
   const templates = [
-    { id: "system:rich", name: "リッチ", currentVersion: 0, system: true },
-    { id: "t1", name: "春", currentVersion: 2, system: false },
+    { id: "t0", name: "秋", currentVersion: 1 },
+    { id: "t1", name: "春", currentVersion: 2 },
   ];
   const view = await render(
     createElement(parts.SendTemplatePicker, {
       templates,
-      blank: { label: "シンプル" },
       loaded: null,
       onLoad: (id: string) => void loaded.push(id),
       onUnload: () => void (unloaded += 1),
     }),
   );
-  // 読み込んでいない = 今のシステムテンプレートで書く形
-  assert.match(view.container.textContent ?? "", /システム/);
-  assert.match(view.container.textContent ?? "", /シンプル/);
+  // 読み込んでいない = 読み込む口だけ(レイアウトは SendLayoutPicker)
+  assert.doesNotMatch(view.container.textContent ?? "", /シンプル/);
   assert.ok(button(view.container, "テンプレートを読み込む"));
   assert.equal(button(view.container, "呼び出す"), undefined, "呼び出すの段は無い");
   assert.equal(popoverProps!.confirmLabel, "読み込む");
   assert.deepEqual(
     popoverProps!.options.map((o) => o.description),
-    ["システム", "v2"],
-    "システムは印、公開中は版",
+    ["v1", "v2"],
+    "公開中は版",
   );
   await act(async () => button(view.container, "読む:春")!.click());
   assert.deepEqual(loaded, ["t1"]);
   await view.unmount();
 
-  // 白紙が無い種別は読み込みを促す
-  const noBlank = await render(
-    createElement(parts.SendTemplatePicker, { templates, blank: null, loaded: null, onLoad: () => {}, onUnload: () => {} }),
+  // その種別のテンプレートが無い = 読み込む口は押せず、知らせ
+  const none = await render(
+    createElement(parts.SendTemplatePicker, { templates: [], loaded: null, onLoad: () => {}, onUnload: () => {} }),
   );
-  assert.match(noBlank.container.textContent ?? "", /白紙のテンプレートが無いため、テンプレートを読み込んでください/);
-  await noBlank.unmount();
+  assert.equal(button(none.container, "テンプレートを読み込む")!.disabled, true);
+  assert.match(none.container.textContent ?? "", /この種別のテンプレートはありません/);
+  await none.unmount();
 
   const on = await render(
     createElement(parts.SendTemplatePicker, {
       templates,
-      blank: { label: "シンプル" },
       loaded: { id: "t1", name: "春", version: 2, edited: true },
       onLoad: () => {},
       onUnload: () => void (unloaded += 1),
@@ -206,11 +207,41 @@ test("SendTemplatePicker: 「テンプレートを読み込む」の小窓で選
   await on.unmount();
 });
 
-test("SendEmbeddedInputs: 専用の埋め込み情報の欄 / 必須と未入力の印 / 既定値は仮の文 / 値の受け渡し", async () => {
+test("SendLayoutPicker: 選べるレイアウトの選択 / 無ければテンプレートの読み込みを促す", async () => {
+  const chosen: string[] = [];
+  selects.length = 0;
+  const view = await render(
+    createElement(parts.SendLayoutPicker, {
+      layouts: [
+        { key: "simple", label: "シンプル" },
+        { key: "notice", label: "汎用のお知らせ" },
+      ],
+      value: "simple",
+      onChange: (key: string) => void chosen.push(key),
+    }),
+  );
+  assert.equal(view.container.querySelector("[data-select=send-layout]")?.textContent, "シンプル|汎用のお知らせ");
+  assert.equal(inputs.get("send-layout")!.value, "simple");
+  await act(async () => selects.at(-1)!.onChange("notice"));
+  await act(async () => selects.at(-1)!.onChange(""));
+  assert.deepEqual(chosen, ["notice"], "空の値は渡さない");
+  await view.unmount();
+
+  // テンプレートを読み込んだ間(選べないレイアウト)= 値は空の表示
+  const off = await render(createElement(parts.SendLayoutPicker, { layouts: [{ key: "simple", label: "シンプル" }], value: "legacy", onChange: () => {} }));
+  assert.equal(inputs.get("send-layout")!.value, "");
+  await off.unmount();
+
+  const none = await render(createElement(parts.SendLayoutPicker, { layouts: [], value: null, onChange: () => {} }));
+  assert.match(none.container.textContent ?? "", /管理画面で選べるレイアウトが無いため、テンプレートを読み込んでください/);
+  await none.unmount();
+});
+
+test("SendVarInputs: 専用の埋め込み情報の欄 / 必須と未入力の印 / 既定値は仮の文 / 値の受け渡し", async () => {
   const changes: [string, string][] = [];
   inputs.clear();
   const view = await render(
-    createElement(parts.SendEmbeddedInputs, {
+    createElement(parts.SendVarInputs, {
       declarations: [
         { key: "discount", alias: "割引", type: "number", required: true },
         { key: "plan", alias: "プラン", type: "select", required: false, options: [{ value: "gold", label: "ゴールド" }], default: "gold" },
@@ -226,16 +257,16 @@ test("SendEmbeddedInputs: 専用の埋め込み情報の欄 / 必須と未入力
   assert.match(text, /\{\{割引\}\}/, "書ける名前は {{別名}}");
   assert.doesNotMatch(text, /プラン \*/, "任意は印なし");
   assert.equal(text.match(/入力してください/g)?.length, 1, "未入力の印は missing の鍵だけ");
-  const discount = inputs.get("send-embedded-discount")!;
+  const discount = inputs.get("send-vars-discount")!;
   assert.equal(discount.type, "number");
   assert.equal(discount.value, "10");
-  assert.equal(inputs.get("send-embedded-plan")!.placeholder, "初期値: ゴールド", "選択肢の既定値は表示名で");
-  assert.ok(inputs.get("send-embedded-until"), "日付の型は日付の入力");
+  assert.equal(inputs.get("send-vars-plan")!.placeholder, "初期値: ゴールド", "選択肢の既定値は表示名で");
+  assert.ok(inputs.get("send-vars-until"), "日付の型は日付の入力");
   (discount.onChange as (e: { target: { value: string } }) => void)({ target: { value: "20" } });
   assert.deepEqual(changes, [["discount", "20"]]);
   await view.unmount();
 
-  const none = await render(createElement(parts.SendEmbeddedInputs, { declarations: [], values: {}, onChange: () => {} }));
+  const none = await render(createElement(parts.SendVarInputs, { declarations: [], values: {}, onChange: () => {} }));
   assert.match(none.container.textContent ?? "", /このテンプレートに専用の埋め込み情報はありません/);
   await none.unmount();
 });
@@ -275,7 +306,7 @@ test("SendTargetPicker: bulk は記録の数、select は種類の選び、グ�
   await withGroups.unmount();
 });
 
-test("SendCategoryChannels: カテゴリーが無い文言・経路の切り替え・未入力の印", async () => {
+test("SendCategoryChannels: カテゴリーが無い文言・送信チャンネルの切り替え・未入力の印", async () => {
   const toggles: [string, boolean][] = [];
   const view = await render(
     createElement(parts.SendCategoryChannels, {
@@ -289,7 +320,7 @@ test("SendCategoryChannels: カテゴリーが無い文言・経路の切り替�
       onToggleChannel: (key: string, on: boolean) => void toggles.push([key, on]),
     }),
   );
-  assert.equal(view.container.textContent?.match(/未入力/g)?.length, 1, "オンの経路だけ印");
+  assert.equal(view.container.textContent?.match(/未入力/g)?.length, 1, "オンの送信チャンネルだけ印");
   assert.equal(button(view.container, "メール")!.getAttribute("aria-pressed"), "true");
   const inApp = button(view.container, "お知らせ")!;
   assert.equal(inApp.getAttribute("aria-pressed"), "false");

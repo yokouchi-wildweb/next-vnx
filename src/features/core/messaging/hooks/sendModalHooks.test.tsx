@@ -1,17 +1,20 @@
 // 送るモーダルの hook useMessageSendModal(と文面の useSendTemplateText)の検査(jsdom の上で描く。client service・門・離れる前の確認は偽物)。
-// - 純粋な関数: scheduleErrorOf / kindsOf / blankOfKind / initialTextOf / sameAsNoteOf / initialTargetOf / overLimitText /
-//   embeddedValuesForInput / missingEmbedded / embeddedPreviewValues
-// - new(D110 D115 D118): 種別を選ぶまで止まる → 種別 → カテゴリー(1 つなら自動)→ 宛先(種別が許す種類だけ)→ テンプレート(その種別の物 + システム)。
+// - 純粋な関数: scheduleErrorOf / kindsOf / blankLayoutOf / initialTextOf / sameAsNoteOf / initialTargetOf / overLimitText /
+//   varValuesForInput / missingVars / varPreviewValues
+// - new(D110 D115 D118 D195): 開いた時から初めのレイアウト(initialLayout)。種別を選ぶまで止まる → 種別 → カテゴリー(1 つなら自動)→ 宛先(種別が許す種類だけ)→ テンプレート(その種別の公開中の物、任意)。
 //   読み込み直後は文を固定、専用の埋め込み情報の入力だけ(D119)→ 文面を直す → 直した印(D118)→ 予約の検査 → プレビュー・テスト送信 →
-//   見込み → 確認 → 送る(送る口の入力 { template, values, edited, embedded, category, channels }、鍵を作り直す)・書きかけの確認・閉じると初めに戻る
+//   見込み → 確認 → 送る(送る口の入力 { origin, values, edited, vars, category, channels }、鍵を作り直す)・書きかけの確認・閉じると初めに戻る
 // - 『テンプレートを更新』(D120): 直した文を 1 回の保存で新しい版に(D134)、新しい版へつなぎ直し直した印が消える / 変わらなければ unchanged
-// - 種別が 2 つ以上のカテゴリーを持つ時は選ぶ、送信方法はカテゴリーの最初の経路(defaultChannels)。門 messagingTemplates が閉ならシステムだけ
-// - 読み込み: 手で直した後は確かめる / 解除は白紙へ(ひな形が同じなら文を残す)/ システムテンプレートの専用の埋め込み情報
-// - sameAs: カテゴリー → 種別・宛先の形・回の中身(ひな形 + values)を写す / テンプレートの回は今の版を読み込む(専用の値も)/
-//   直して送った回は直した文で文面を直す状態から / 公開中でないテンプレートは白紙 + 知らせ / 写せない回は知らせ
+// - 種別が 2 つ以上のカテゴリーを持つ時は選ぶ、送信方法はカテゴリーの最初の送信チャンネル(defaultChannels)。門 messagingTemplates が閉なら読み込める物は無い
+// - 読み込み: 手で直した後は確かめる / 解除はそのテンプレートのレイアウトへ(レイアウトが同じなら文を残す)、送る口は origin { layout }
+// - レイアウト: 選べるのは管理画面で選べる物だけ / 替えると白紙(前の値を持ち越さない)・書きかけがあれば確かめる / 読み込んだテンプレートは外れる /
+//   種別を替えてもレイアウトと文はそのまま(テンプレートは外れる)
+// - initialRecipients(new): 宛先は「選んだ利用者」のその人たちから(重なりは 1 つ)、変えられる、/send の体の宛先
+// - sameAs: カテゴリー → 種別・宛先の形・送信の中身(レイアウト + values)を写す / テンプレートの送信は今の版を読み込む(専用の値も)/
+//   直して送信した物は直した文で文面を直す状態から / 公開中でないテンプレートは送信のレイアウト + 知らせ / 管理画面で選べないレイアウトの送信は知らせ
 // - グループ宛て: 選ぶまで止まる・体 target group・上限超えは確認で送れない / sameAs のグループ(選べなければ知らせ、全員に広げない)
-// - sameAs の経路: 元の回の経路だけオン(今のカテゴリーの中で)、触るまで書きかけにしない
-// - bulk: 選んだ記録が宛先、defaults の values を白紙に重ねる、bulk-send の API と bulk のプレビュー・テスト、予約は無い、見込みは取らない
+// - sameAs の送信チャンネル: 元の送信が使った送信チャンネルだけオン(今のカテゴリーの中で)、触るまで書きかけにしない
+// - bulk: 選んだ記録が宛先、新しく送ると同じく種別から選び初めのレイアウトの白紙から(決まった文面・カテゴリーは無い、D195)、bulk-send の API と bulk のプレビュー・テスト、予約は無い、見込みは取らない
 // 実行: pnpm test src/features/core/messaging/hooks/sendModalHooks.test.tsx
 import { after, before, beforeEach, mock, test } from "node:test";
 import assert from "node:assert/strict";
@@ -39,7 +42,7 @@ const template = {
   layout: "notice",
   layoutVersion: 1,
   values: { subject: "{{割引}} 割引", blocks: [{ type: "paragraph", text: "本文" }] },
-  embedded: [discount],
+  vars: [discount],
 };
 const noticeTemplate = {
   id: NOTICE_TEMPLATE_ID,
@@ -50,9 +53,17 @@ const noticeTemplate = {
   layout: "notice",
   layoutVersion: 1,
   values: { subject: "告知", blocks: [] },
-  embedded: [],
+  vars: [],
 };
+// 管理画面で選べないレイアウト(legacy)を頭に置き、初めのレイアウト = 選べる最初の物(notice)を確かめる
 const layouts = [
+  {
+    key: "legacy",
+    label: "旧版",
+    version: 1,
+    fields: { subject: { type: "line", label: "件名", required: true } },
+    selectable: false,
+  },
   {
     key: "notice",
     label: "汎用のお知らせ",
@@ -61,9 +72,18 @@ const layouts = [
       subject: { type: "line", label: "件名", required: true },
       blocks: { type: "blocks", label: "本文", allow: ["heading", "paragraph"] },
     },
+    selectable: true,
+  },
+  {
+    key: "letter",
+    label: "手紙",
+    version: 1,
+    fields: { subject: { type: "line", label: "件名", required: true } },
+    selectable: true,
   },
 ];
-const blankOf = (key: string, label: string) => ({ key, label, layout: "notice", values: BLANK_VALUES });
+/** 読み込まない時の出どころ = 初めのレイアウト(notice) */
+const NOTICE_SOURCE = { type: "layout", layout: "notice", label: "汎用のお知らせ" };
 const catalog = [{ key: "displayName", alias: "表示名", source: "common", description: null }];
 const categories = [
   {
@@ -73,7 +93,6 @@ const categories = [
     channels: ["email", "inApp"],
     defaultChannels: ["email", "inApp"],
     targets: ["all", "role"],
-    systemTemplate: blankOf("announcement", "シンプル"),
     catalog,
   },
   {
@@ -83,7 +102,6 @@ const categories = [
     channels: ["email", "inApp", "line"],
     defaultChannels: ["inApp"],
     targets: ["all", "role"],
-    systemTemplate: blankOf("announcement", "シンプル"),
     catalog,
   },
   {
@@ -93,7 +111,6 @@ const categories = [
     channels: ["email", "inApp"],
     defaultChannels: ["email", "inApp"],
     targets: ["users", "bulk", "group"],
-    systemTemplate: blankOf("direct", "個別の白紙"),
     catalog,
   },
   {
@@ -103,17 +120,10 @@ const categories = [
     channels: ["email", "inApp"],
     defaultChannels: ["email", "inApp"],
     targets: ["all", "group", "users", "bulk"],
-    systemTemplate: blankOf("promotion", "宣伝の白紙"),
     catalog,
   },
 ];
 const startAt = { key: "startAt", alias: "開始", type: "line", required: true } as const;
-const systemTemplates = [
-  { ...blankOf("announcement", "シンプル"), kind: "announcement", embedded: [] },
-  { key: "maintenance", label: "メンテナンス", kind: "announcement", layout: "notice", values: { subject: "メンテナンス {{開始}}", blocks: [] }, embedded: [startAt] },
-  { ...blankOf("direct", "個別の白紙"), kind: "direct", embedded: [] },
-  { ...blankOf("promotion", "宣伝の白紙"), kind: "promotion", embedded: [] },
-];
 const SEND_OPTIONS = {
   channels: [
     { key: "email", label: "メール" },
@@ -122,10 +132,10 @@ const SEND_OPTIONS = {
   roles: [{ id: "user", label: "利用者" }],
   templates: [template, noticeTemplate],
   categories,
-  systemTemplates,
   layouts,
   groups: [{ id: "g1", label: "常連", kindLabel: "動的" }],
   maxScheduleDays: 90,
+  initialLayout: "notice",
 };
 
 const calls: unknown[][] = [];
@@ -162,12 +172,12 @@ mock.module("@/features/core/messaging/services/client/adminMessagingClient", {
       channels: SEND_OPTIONS.channels,
       categories: categories.filter((c) => c.targets.includes("bulk")),
       templates: [template],
-      systemTemplates: systemTemplates.filter((s) => s.kind !== "announcement"),
       layouts,
+      initialLayout: "notice",
     }),
     adminBulkSend: async (input: unknown) => {
       calls.push(["bulk", input]);
-      return { dispatchId: "b1", status: "queued", counts: { recipientCount: 2, channelCounts: {}, queuedCount: 0 }, afterSend: { ok: true } };
+      return { dispatchId: "b1", status: "queued", counts: { recipientCount: 2, channelCounts: {}, queuedCount: 0 } };
     },
     previewAdminBulkMessage: async (input: unknown) => {
       calls.push(["bulkPreview", input]);
@@ -196,7 +206,7 @@ mock.module("@/features/core/messaging/services/client/templateClient", {
       calls.push(["updateTemplate", id, input]);
       return { ...template, ...saveResult };
     },
-    // ひな形のプレビュー(描いた物は見ない。送る画面の左のプレビューが呼ぶ)
+    // レイアウトのプレビュー(描いた物は見ない。送る画面の左のプレビューが呼ぶ)
     previewMessageLayout: async (input: { channel: string }) => ({ channel: input.channel, html: null, text: null, title: null, summary: null, cannotRender: null }),
     listMessageTemplates: notCalled("listMessageTemplates"),
     getMessageTemplateOptions: notCalled("getMessageTemplateOptions"),
@@ -273,11 +283,27 @@ const SAME_AS_DISPATCH = {
   templateId: null,
   templateVersion: null,
   templateEdited: false,
+  editedFields: null,
   content: { layout: "notice", layoutVersion: 1, values: { subject: "元の件名", blocks: [] } },
-  embeddedValues: null,
+  vars: null,
   channels: ["email", "inApp"],
+  // サーバーが答える「同じ内容で送る」の写し(自由連絡の送信だけ、dispatchDto の sameAsOf)
+  sameAs: { layout: "notice", layoutVersion: 1, values: { subject: "元の件名", blocks: [] }, vars: {}, template: null },
 };
 const SAME_AS = { type: "sameAs", dispatch: SAME_AS_DISPATCH } as const;
+
+/** 送信の詳細を直し、sameAs をサーバーと同じ組み方で付け直す(中身が無い送信は null、テンプレートの版があればその出どころ) */
+const dispatchOf = (over: Record<string, unknown>, vars: Record<string, string> = {}) => {
+  const dispatch = { ...SAME_AS_DISPATCH, ...over } as typeof SAME_AS_DISPATCH & Record<string, unknown>;
+  const content = dispatch.content as typeof SAME_AS_DISPATCH.content | null;
+  const version = (dispatch.templateVersion as number | null) ?? (dispatch.templateId ? 1 : null);
+  return {
+    ...dispatch,
+    sameAs: content
+      ? { ...content, vars, template: version !== null ? { id: dispatch.templateId as string | null, version, edited: dispatch.templateEdited as boolean } : null }
+      : null,
+  };
+};
 
 test("純粋な関数", () => {
   const now = Date.UTC(2026, 10, 13);
@@ -288,55 +314,87 @@ test("純粋な関数", () => {
   assert.match(hooks.scheduleErrorOf("at", new Date(now + 91 * 86_400_000).toISOString(), 90, now) ?? "", /90 日先まで/);
   assert.equal(hooks.scheduleErrorOf("at", new Date(now + 86_400_000).toISOString(), 90, now), null);
 
-  // 種別(受け口の順、重なりなし)と種別の白紙
+  // 種別(受け口の順、重なりなし)と初めのレイアウト(選択肢の initialLayout)
   assert.deepEqual(hooks.kindsOf(categories as never), ["announcement", "direct", "promotion"]);
-  assert.equal(hooks.blankOfKind(categories as never, "direct")?.key, "direct");
-  assert.equal(hooks.blankOfKind(categories as never, "security"), null);
+  assert.deepEqual(hooks.blankLayoutOf(layouts as never, "notice"), { key: "notice", label: "汎用のお知らせ" });
+  assert.deepEqual(hooks.blankLayoutOf(layouts as never, "letter"), { key: "letter", label: "手紙" }, "config の initialLayout から(受け口の最初でなくても)");
+  assert.equal(hooks.blankLayoutOf([layouts[0]] as never, "notice"), null, "選択肢に無ければ null(ほかに替えない)");
+  assert.equal(hooks.blankLayoutOf(layouts as never, "legacy"), null, "選べないレイアウトなら null");
 
   // 専用の埋め込み情報: 数の型は数に、空は送らない / 必須の未入力(既定値のある物は除く)/ プレビューは入れた値(空なら既定値)で埋める
-  assert.deepEqual(text.embeddedValuesForInput([discount, startAt], { discount: "15", startAt: " " }), { discount: 15 });
-  assert.deepEqual(text.missingEmbedded([discount, { ...startAt, default: "明日" }], {}).map((item) => item.key), ["discount"]);
+  assert.deepEqual(text.varValuesForInput([discount, startAt], { discount: "15", startAt: " " }), { discount: 15 });
+  assert.deepEqual(text.missingVars([discount, { ...startAt, default: "明日" }], {}).map((item) => item.key), ["discount"]);
   assert.deepEqual(
-    text.embeddedPreviewValues({ subject: "{{割引}} と {{discount}} と {{表示名}}", blocks: [{ type: "paragraph", text: "{{開始}}" }] }, [discount, { ...startAt, default: "明日" }], {
+    text.varPreviewValues({ subject: "{{割引}} と {{discount}} と {{表示名}}", blocks: [{ type: "paragraph", text: "{{開始}}" }] }, [discount, { ...startAt, default: "明日" }], {
       discount: "15",
     }),
     { subject: "15 と 15 と {{表示名}}", blocks: [{ type: "paragraph", text: "明日" }] },
     "共通の名前(受信者ごと)は書いたまま",
   );
   const untouched = { subject: "{{割引}}" };
-  assert.equal(text.embeddedPreviewValues(untouched, [discount], {}), untouched, "埋める値が無ければそのまま");
+  assert.equal(text.varPreviewValues(untouched, [discount], {}), untouched, "埋める値が無ければそのまま");
 
   // 初めの文面
   const bulk = hooks.initialTextOf(
-    { type: "bulk", target: "t", recordIds: ["r"], recordNoun: "記録", defaults: { values: { subject: "題" } } },
+    { type: "bulk", target: "t", recordIds: ["r"], recordNoun: "記録" },
     "direct",
+    layouts as never,
+    "notice",
     categories as never,
     [],
   );
-  assert.deepEqual([bulk?.source, bulk?.start, bulk?.unlocked], [{ type: "system", key: "direct", label: "個別の白紙" }, { subject: "題", blocks: [] }, true]);
-  assert.equal(hooks.initialTextOf(NEW, "", categories as never, []), null, "種別を選ぶまで文面は無い");
+  assert.deepEqual([bulk?.source, bulk?.start, bulk?.unlocked], [NOTICE_SOURCE, {}, true], "bulk も初めのレイアウトの白紙から");
+  assert.equal(
+    hooks.initialTextOf({ type: "bulk", target: "t", recordIds: ["r"], recordNoun: "記録" }, "direct", [layouts[0]] as never, "notice", categories as never, []),
+    null,
+    "選べるレイアウトが無ければ文面は無い(テンプレートを読み込む)",
+  );
+  assert.equal(hooks.initialTextOf(NEW, "", layouts as never, "notice", categories as never, []), null, "種別を選ぶまで文面は無い");
   const edited = hooks.initialTextOf(
-    { type: "sameAs", dispatch: { ...SAME_AS_DISPATCH, templateId: TEMPLATE_ID, templateEdited: true, embeddedValues: { discount: "30", gone: "x" } } } as never,
+    { type: "sameAs", dispatch: dispatchOf({ templateId: TEMPLATE_ID, templateEdited: true }, { discount: "30", gone: "x" }) } as never,
     "promotion",
+    layouts as never,
+    "notice",
     categories as never,
     [template] as never,
   );
   assert.deepEqual(edited?.source, { type: "template", id: TEMPLATE_ID, name: "春", version: 3 });
-  assert.deepEqual([edited?.start, edited?.versionValues, edited?.unlocked], [SAME_AS_DISPATCH.content.values, template.values, true], "直した回は直した文で直す状態から");
-  assert.deepEqual(edited?.embedded, { discount: "30" }, "今の版が宣言する鍵だけ");
-  const otherKind = hooks.initialTextOf({ type: "sameAs", dispatch: { ...SAME_AS_DISPATCH, templateId: TEMPLATE_ID } } as never, "direct", categories as never, [template] as never);
-  assert.equal(otherKind?.source.type, "system", "種別を選び直した後は白紙から");
+  assert.deepEqual([edited?.start, edited?.versionValues, edited?.unlocked], [SAME_AS_DISPATCH.content.values, template.values, true], "直した送信は直した文で直す状態から");
+  assert.deepEqual(edited?.vars, { discount: "30" }, "今の版が宣言する鍵だけ");
+  const otherKind = hooks.initialTextOf(
+    { type: "sameAs", dispatch: dispatchOf({ templateId: TEMPLATE_ID }) } as never,
+    "direct",
+    layouts as never,
+    "notice",
+    categories as never,
+    [template] as never,
+  );
+  assert.deepEqual([otherKind?.source, otherKind?.start], [NOTICE_SOURCE, SAME_AS_DISPATCH.content.values], "種別を選び直した後は送信のレイアウトから");
+  // その場で書いた送信: 送信のレイアウトが管理画面で選べる物ならそのレイアウトに送信の values
+  const letterMode = { type: "sameAs", dispatch: dispatchOf({ content: { layout: "letter", layoutVersion: 1, values: { subject: "手紙の件名" } } }) } as never;
+  const letterText = hooks.initialTextOf(letterMode, "promotion", layouts as never, "notice", categories as never, []);
+  assert.deepEqual([letterText?.source, letterText?.layout, letterText?.start], [{ type: "layout", layout: "letter", label: "手紙" }, "letter", { subject: "手紙の件名" }]);
+  assert.equal(hooks.sameAsNoteOf(letterMode, letterText, []), null);
 
   // 写せなかった時の知らせ
-  const goneMode = { type: "sameAs", dispatch: { ...SAME_AS_DISPATCH, templateId: "gone" } } as never;
-  const goneText = hooks.initialTextOf(goneMode, "promotion", categories as never, [template] as never);
+  const goneMode = { type: "sameAs", dispatch: dispatchOf({ templateId: "gone" }) } as never;
+  const goneText = hooks.initialTextOf(goneMode, "promotion", layouts as never, "notice", categories as never, [template] as never);
   assert.deepEqual(goneText?.start, SAME_AS_DISPATCH.content.values);
   assert.match(hooks.sameAsNoteOf(goneMode, goneText, [template] as never) ?? "", /白紙のテンプレートにコピーしました/);
-  const emptyMode = { type: "sameAs", dispatch: { ...SAME_AS_DISPATCH, templateId: "gone", content: null } } as never;
-  assert.match(hooks.sameAsNoteOf(emptyMode, hooks.initialTextOf(emptyMode, "promotion", categories as never, []), []) ?? "", /入力し直してください/);
-  const otherLayout = { type: "sameAs", dispatch: { ...SAME_AS_DISPATCH, content: { layout: "welcome", layoutVersion: 1, values: {} } } } as never;
-  assert.match(hooks.sameAsNoteOf(otherLayout, hooks.initialTextOf(otherLayout, "promotion", categories as never, []), []) ?? "", /形と違うため/);
-  assert.equal(hooks.sameAsNoteOf(SAME_AS as never, hooks.initialTextOf(SAME_AS as never, "promotion", categories as never, []), []), null);
+  const emptyMode = { type: "sameAs", dispatch: dispatchOf({ templateId: "gone", content: null }) } as never;
+  assert.match(hooks.sameAsNoteOf(emptyMode, hooks.initialTextOf(emptyMode, "promotion", layouts as never, "notice", categories as never, []), []) ?? "", /入力し直してください/);
+  // 定義連絡の送信はサーバーが写しを答えない(sameAs null、D193)= 中身があっても写さず初めのレイアウトの白紙
+  const definitionMode = { type: "sameAs", dispatch: { ...SAME_AS_DISPATCH, sameAs: null } } as never;
+  const definitionText = hooks.initialTextOf(definitionMode, "promotion", layouts as never, "notice", categories as never, []);
+  assert.deepEqual([definitionText?.source, definitionText?.start], [NOTICE_SOURCE, {}]);
+  // 管理画面で選べないレイアウト(legacy)・無いレイアウトの送信 = 初めのレイアウトの白紙 + 知らせ
+  for (const layout of ["legacy", "welcome"]) {
+    const otherLayout = { type: "sameAs", dispatch: dispatchOf({ content: { layout, layoutVersion: 1, values: { subject: "元" } } }) } as never;
+    const otherText = hooks.initialTextOf(otherLayout, "promotion", layouts as never, "notice", categories as never, []);
+    assert.deepEqual([otherText?.source, otherText?.start], [NOTICE_SOURCE, {}], layout);
+    assert.match(hooks.sameAsNoteOf(otherLayout, otherText, []) ?? "", /形と違うため/, layout);
+  }
+  assert.equal(hooks.sameAsNoteOf(SAME_AS as never, hooks.initialTextOf(SAME_AS as never, "promotion", layouts as never, "notice", categories as never, []), []), null);
   assert.equal(hooks.sameAsNoteOf(NEW, null, []), null);
 
   // 初めの宛先
@@ -346,7 +404,7 @@ test("純粋な関数", () => {
     groupId: "",
     userIds: [],
   });
-  // グループ宛ての回 = 同じグループ(id は値としてだけ)
+  // グループ宛ての送信 = 同じグループ(id は値としてだけ)
   assert.deepEqual(hooks.initialTargetOf({ type: "sameAs", dispatch: { target: { type: "group" }, targetGroup: { id: "g1", name: "常連" } } as never }), {
     type: "group",
     roles: [],
@@ -354,7 +412,7 @@ test("純粋な関数", () => {
     userIds: [],
   });
   assert.equal(hooks.initialTargetOf({ type: "sameAs", dispatch: { target: null } as never }).type, "users");
-  // 選んだ利用者に送った回(recipients)= 同じ利用者を選んだ形。id が無い(多すぎる)回は選び直し
+  // 選んだ利用者への送信(recipients)= 同じ利用者を選んだ形。id が無い(多すぎる)送信は選び直し
   assert.deepEqual(hooks.initialTargetOf({ type: "sameAs", dispatch: { target: { type: "recipients", count: 2 }, targetUserIds: ["u1", "u2"] } as never }), {
     type: "users",
     roles: [],
@@ -363,6 +421,13 @@ test("純粋な関数", () => {
   });
   assert.deepEqual(hooks.initialTargetOf({ type: "sameAs", dispatch: { target: { type: "recipients", count: 20_000 }, targetUserIds: null } as never }).userIds, []);
   assert.deepEqual(hooks.initialTargetOf(NEW), { type: "all", roles: [], groupId: "", userIds: [] });
+  assert.deepEqual(hooks.initialTargetOf({ type: "new", initialRecipients: ["u1", "u2", "u1"] }), {
+    type: "users",
+    roles: [],
+    groupId: "",
+    userIds: ["u1", "u2"],
+  }, "初めの宛先 = 選んだ利用者(重なりは 1 つ)");
+  assert.equal(hooks.initialTargetOf({ type: "new", initialRecipients: [] }).type, "all", "空なら全員の形のまま");
   assert.equal(hooks.overLimitText({ count: 150_000, memberLimit: 100_000 }), "宛先数 150,000 人が上限 100,000 人を超えているため送信できません");
 });
 
@@ -375,23 +440,23 @@ test("new: 種別 → 宛先 → テンプレートを読み込む(固定)→ �
   assert.equal(m().kind, "");
   assert.deepEqual(m().kinds.map((kind) => kind.key), ["announcement", "direct", "promotion"]);
   assert.equal(m().targetError, "種別を選んでください");
-  assert.equal(m().text.source, null);
+  assert.deepEqual(m().text.source, NOTICE_SOURCE, "開いた時から初めのレイアウト(initialLayout、種別に関わらない)");
+  assert.deepEqual(m().layoutChoices, [
+    { key: "notice", label: "汎用のお知らせ" },
+    { key: "letter", label: "手紙" },
+  ], "選べるのは管理画面で選べるレイアウトだけ");
+  assert.equal(m().layoutKey, "notice");
   assert.equal(m().canSend, false);
   assert.equal(m().dirty, false);
 
   await act(async () => m().setKind("promotion"));
   assert.equal(m().category, "campaign", "カテゴリーが 1 つなら自動");
   assert.deepEqual(m().allowedTargetTypes, ["all", "group", "users"]);
-  assert.deepEqual(m().text.source, { type: "system", key: "promotion", label: "宣伝の白紙" }, "読み込まない = 種別の白紙");
+  assert.deepEqual(m().text.source, NOTICE_SOURCE, "読み込まない = 初めのレイアウト");
+  assert.deepEqual([m().currentLayout, m().blank], [{ label: "汎用のお知らせ" }, { key: "notice", label: "汎用のお知らせ" }]);
   assert.equal(m().text.locked, false);
-  // テンプレートはその種別の物だけ(システム → 公開中)
-  assert.deepEqual(
-    m().pickerTemplates.map((item) => [item.id, item.system]),
-    [
-      ["system:promotion", true],
-      [TEMPLATE_ID, false],
-    ],
-  );
+  // テンプレートはその種別の公開中の物だけ
+  assert.deepEqual(m().pickerTemplates, [{ id: TEMPLATE_ID, name: "春", currentVersion: 3 }]);
   assert.equal(m().dirty, true);
   assert.equal(guarded.at(-1), true);
 
@@ -401,16 +466,16 @@ test("new: 種別 → 宛先 → テンプレートを読み込む(固定)→ �
   assert.equal(m().text.locked, true, "読み込んだ直後は文を固定(D119)");
   assert.deepEqual(m().text.values, template.values);
   assert.equal(m().text.edited, false);
-  assert.deepEqual(m().sendChannels, ["email", "inApp"], "カテゴリーの最初の経路");
+  assert.deepEqual(m().sendChannels, ["email", "inApp"], "カテゴリーの最初の送信チャンネル");
   assert.match(m().contentError ?? "", /埋め込み情報「割引」を入力してください/);
   assert.deepEqual(
-    m().embeddedCatalog.map((entry) => [entry.alias, entry.source]),
+    m().varCatalog.map((entry) => [entry.alias, entry.source]),
     [
       ["表示名", "common"],
       ["割引", "own"],
     ],
   );
-  await act(async () => m().text.setEmbedded("discount", "20"));
+  await act(async () => m().text.setVars("discount", "20"));
   assert.equal(m().contentError, null);
   await act(async () => m().toggleChannel("inApp", false));
   assert.deepEqual(m().sendChannels, ["email"]);
@@ -434,10 +499,10 @@ test("new: 種別 → 宛先 → テンプレートを読み込む(固定)→ �
     await m().sendTest();
   });
   const expected = {
-    template: { id: TEMPLATE_ID, version: 3 },
+    origin: { id: TEMPLATE_ID, version: 3 },
     values: { subject: "{{割引}} 割引!", blocks: [{ type: "paragraph", text: "本文" }] },
     edited: true,
-    embedded: { discount: 20 },
+    vars: { discount: 20 },
     category: "campaign",
     channels: ["email"],
   };
@@ -491,7 +556,7 @@ test("テンプレートを更新: 直した文を新しい版にし、つなぎ
   assert.deepEqual(calls.at(-1), ["updateTemplate", TEMPLATE_ID, { values: { subject: "直した件名", blocks: [{ type: "paragraph", text: "本文" }] } }]);
   assert.equal(m().loadedTemplate?.version, 4, "新しい版へつなぎ直す");
   assert.equal(m().text.edited, false, "直した印は消える");
-  assert.deepEqual((m().buildContent() as { template: unknown }).template, { id: TEMPLATE_ID, version: 4 });
+  assert.deepEqual((m().buildContent() as { origin: unknown }).origin, { id: TEMPLATE_ID, version: 4 });
 
   saveResult = { currentVersion: 4, unchanged: true };
   await act(async () => {
@@ -513,12 +578,13 @@ test("テンプレートを更新: 直した文を新しい版にし、つなぎ
   const closed = await open(NEW);
   await act(async () => closed.value().setKind("promotion"));
   assert.equal(closed.value().templatesAvailable, false);
-  assert.deepEqual(closed.value().pickerTemplates.map((item) => item.id), ["system:promotion"], "門が閉ならシステムだけ");
+  assert.deepEqual(closed.value().pickerTemplates, [], "門が閉なら読み込める物は無い");
+  assert.deepEqual(closed.value().text.source, NOTICE_SOURCE, "初めのレイアウトから書ける");
   assert.equal(closed.value().text.canUpdateTemplate, false);
   await closed.unmount();
 });
 
-test("種別: 宛先は種別が許す種類だけ、カテゴリーが 2 つ以上なら選ぶ、送信方法はカテゴリーの最初の経路、空の文は確認に進めない", async () => {
+test("種別: 宛先は種別が許す種類だけ、カテゴリーが 2 つ以上なら選ぶ、送信方法はカテゴリーの最初の送信チャンネル、空の文は確認に進めない", async () => {
   const view = await open(NEW);
   const m = () => view.value();
   await act(async () => m().setKind("direct"));
@@ -541,20 +607,20 @@ test("種別: 宛先は種別が許す種類だけ、カテゴリーが 2 つ以
   assert.deepEqual(m().categories.map((c) => c.key), ["notice", "lineNotice"]);
   assert.equal(m().category, "notice", "種別を替えると最初のカテゴリー");
   assert.deepEqual(m().allowedTargetTypes, ["all", "role"]);
-  assert.deepEqual(m().pickerTemplates.map((item) => item.id), ["system:announcement", "system:maintenance", NOTICE_TEMPLATE_ID], "種別のテンプレートだけ");
+  assert.deepEqual(m().pickerTemplates.map((item) => item.id), [NOTICE_TEMPLATE_ID], "種別のテンプレートだけ");
   await act(async () => m().setCategory("lineNotice"));
   assert.deepEqual(m().channels.map((c) => [c.key, c.on]), [
     ["email", false],
     ["inApp", true],
     ["line", false],
   ]);
-  assert.equal(m().channels.find((c) => c.key === "inApp")?.label, "お知らせ", "経路の名前は選択肢の label");
+  assert.equal(m().channels.find((c) => c.key === "inApp")?.label, "お知らせ", "送信チャンネルの名前は選択肢の label");
   await act(async () => m().toggleChannel("inApp", false));
   assert.equal(m().contentError, "送信方法を 1 つ以上選んでください");
   await view.unmount();
 });
 
-test("読み込み: 手で直した後は確かめる / 解除は白紙へ(ひな形が同じなら文を残す)/ システムテンプレートの専用の埋め込み情報", async () => {
+test("読み込み: 手で直した後は確かめる / 解除は初めのレイアウトへ(レイアウトが同じなら文を残す)、送る口は origin { layout }", async () => {
   const view = await open(NEW);
   const m = () => view.value();
   await act(async () => m().setKind("promotion"));
@@ -571,70 +637,140 @@ test("読み込み: 手で直した後は確かめる / 解除は白紙へ(ひ�
   assert.equal(m().loadedTemplate?.id, TEMPLATE_ID);
   assert.deepEqual(m().text.values, template.values);
 
-  // 解除: 白紙へ。ひな形が同じ(notice)なので今の文は白紙の文として残る。専用の埋め込み情報は無くなる
+  // 解除: 初めのレイアウトへ。レイアウトが同じ(notice)なので今の文は残る。テンプレートの埋め込み情報は無くなる
   await act(async () => m().unloadTemplate());
   assert.equal(m().loadedTemplate, null);
-  assert.deepEqual(m().text.source, { type: "system", key: "promotion", label: "宣伝の白紙" });
+  assert.deepEqual(m().text.source, NOTICE_SOURCE);
+  assert.deepEqual(m().currentLayout, { label: "汎用のお知らせ" });
   assert.deepEqual(m().text.values, template.values);
   assert.equal(m().text.locked, false);
-  assert.deepEqual(m().text.state?.embeddedDeclarations, []);
-  assert.deepEqual((m().buildContent() as { template: unknown }).template, { system: "promotion" });
-
-  // システムテンプレート(メンテナンス): 中身と専用の埋め込み情報の入力、送る口に embedded
-  await act(async () => m().setKind("announcement"));
-  await act(async () => m().loadTemplate("system:maintenance"));
-  assert.equal(m().pendingLoad, "system:maintenance", "解除の後の文(手で触った形)の上に読み込む時も確かめる");
-  await act(async () => m().confirmLoad());
-  assert.deepEqual(m().text.source, { type: "system", key: "maintenance", label: "メンテナンス" });
-  assert.equal(m().text.values.subject, "メンテナンス {{開始}}");
-  assert.match(m().contentError ?? "", /埋め込み情報「開始」を入力してください/);
-  await act(async () => m().text.setEmbedded("startAt", "10 時"));
-  assert.equal(m().contentError, null);
+  assert.deepEqual(m().text.state?.varDeclarations, []);
+  // レイアウトから書く送る口 = origin { layout }(vars は送らない)
   assert.deepEqual(m().buildContent(), {
-    template: { system: "maintenance" },
-    values: { subject: "メンテナンス {{開始}}", blocks: [] },
-    embedded: { startAt: "10 時" },
-    category: "notice",
+    origin: { layout: "notice" },
+    values: template.values,
+    category: "campaign",
     channels: ["email", "inApp"],
   });
+
+  // 解除の後の文(手で触った形)の上に読み込む時も確かめる
+  await act(async () => m().setKind("announcement"));
+  await act(async () => m().loadTemplate(NOTICE_TEMPLATE_ID));
+  assert.equal(m().pendingLoad, NOTICE_TEMPLATE_ID);
+  await act(async () => m().confirmLoad());
+  assert.deepEqual(m().loadedTemplate, { type: "template", id: NOTICE_TEMPLATE_ID, name: "告知", version: 1 });
+  assert.equal(m().currentLayout, null, "テンプレートを読み込んだ間はレイアウトの出どころは無い");
   await view.unmount();
 });
 
-test("sameAs: カテゴリー → 種別・宛先・中身を写す。テンプレートの回は今の版を読み込み、直した回は直した文、公開中でなければ白紙 + 知らせ", async () => {
+test("レイアウト: 選んで替える(白紙から・書きかけは確かめる)、読み込んだテンプレートは外れる、種別を替えてもそのまま", async () => {
+  const view = await open(NEW);
+  const m = () => view.value();
+  await act(async () => m().setKind("promotion"));
+  await act(async () => m().chooseLayout("notice"));
+  assert.equal(m().pendingLayout, null, "今と同じレイアウトは何もしない");
+  await typeField(m, "subject", "手で書いた件名");
+  await act(async () => m().chooseLayout("letter"));
+  assert.equal(m().pendingLayout, "letter", "書きかけがあれば確かめる");
+  await act(async () => m().cancelLayout());
+  assert.equal(m().pendingLayout, null);
+  assert.equal(m().layoutKey, "notice");
+  assert.equal(m().text.values.subject, "手で書いた件名", "やめれば書きかけはそのまま");
+  await act(async () => m().chooseLayout("letter"));
+  await act(async () => m().confirmLayout());
+  assert.deepEqual(m().text.source, { type: "layout", layout: "letter", label: "手紙" });
+  assert.equal(m().layoutKey, "letter");
+  assert.deepEqual(m().text.values, { subject: "" }, "替えたレイアウトは白紙から(前の値を持ち越さない)");
+  await typeField(m, "subject", "手紙の件名");
+  assert.deepEqual(m().buildContent(), {
+    origin: { layout: "letter" },
+    values: { subject: "手紙の件名" },
+    category: "campaign",
+    channels: ["email", "inApp"],
+  });
+  await act(async () => m().chooseLayout("legacy"));
+  assert.equal(m().layoutKey, "letter", "選べないレイアウトには替えない");
+  assert.equal(m().pendingLayout, null, "確かめもしない");
+
+  // テンプレートを読み込むとそのレイアウト、レイアウトを選ぶとテンプレートは外れる
+  await act(async () => m().loadTemplate(TEMPLATE_ID));
+  if (m().pendingLoad) await act(async () => m().confirmLoad());
+  assert.equal(m().loadedTemplate?.id, TEMPLATE_ID);
+  assert.equal(m().layoutKey, "notice");
+  // 種別を替えるとテンプレートは外れ、そのレイアウト(notice)へ。文は残る
+  await act(async () => m().setKind("announcement"));
+  assert.equal(m().loadedTemplate, null);
+  assert.deepEqual(m().text.source, NOTICE_SOURCE);
+  assert.deepEqual(m().text.values, template.values);
+  // レイアウトから書いている間に種別を替えても、レイアウトと文はそのまま
+  await act(async () => m().chooseLayout("letter"));
+  if (m().pendingLayout) await act(async () => m().confirmLayout());
+  await typeField(m, "subject", "残る件名");
+  await act(async () => m().setKind("promotion"));
+  assert.equal(m().layoutKey, "letter");
+  assert.equal(m().text.values.subject, "残る件名");
+  // 読み込んだ後にレイアウトを選ぶ = テンプレートは外れ、選んだレイアウトの白紙
+  await act(async () => m().loadTemplate(TEMPLATE_ID));
+  if (m().pendingLoad) await act(async () => m().confirmLoad());
+  await act(async () => m().chooseLayout("letter"));
+  if (m().pendingLayout) await act(async () => m().confirmLayout());
+  assert.equal(m().loadedTemplate, null);
+  assert.deepEqual(m().text.values, { subject: "" });
+  await view.unmount();
+});
+
+test("initialRecipients: 宛先は選んだ利用者から始まり、変えられ、/send の体の宛先になる", async () => {
+  const view = await open({ type: "new", initialRecipients: ["u1", "u2"] });
+  const m = () => view.value();
+  await act(async () => m().setKind("direct"));
+  assert.deepEqual(m().target, { type: "users", roles: [], groupId: "", userIds: ["u1", "u2"] });
+  assert.equal(m().targetError, null);
+  await act(async () => m().setTarget({ userIds: ["u2"] }));
+  assert.deepEqual(m().target.userIds, ["u2"], "管理者が変えられる");
+  await typeField(m, "subject", "お知らせ");
+  await act(async () => m().requestConfirm());
+  assert.deepEqual(calls.find(([name]) => name === "estimate")?.[1], { target: { type: "users", userIds: ["u2"] } });
+  await act(async () => m().confirmSend());
+  const sent = calls.find(([name]) => name === "send")?.[1] as Record<string, unknown>;
+  assert.deepEqual(sent.target, { type: "users", userIds: ["u2"] });
+  assert.deepEqual(sent.origin, { layout: "notice" }, "初めのレイアウトから");
+  await view.unmount();
+});
+
+test("sameAs: カテゴリー → 種別・宛先・中身を写す。テンプレートの送信は今の版を読み込み、直した送信は直した文、公開中でなければ送信のレイアウト + 知らせ", async () => {
   const roleDispatch = { ...SAME_AS_DISPATCH, category: "notice", target: { type: "role", roles: ["user"] } };
   const view = await open({ type: "sameAs", dispatch: roleDispatch });
   const m = () => view.value();
   assert.deepEqual([m().kind, m().category], ["announcement", "notice"]);
   assert.deepEqual([m().target.type, m().target.roles], ["role", ["user"]]);
-  assert.deepEqual(m().text.source, { type: "system", key: "announcement", label: "シンプル" });
+  assert.deepEqual(m().text.source, NOTICE_SOURCE);
   assert.deepEqual(m().text.values, { subject: "元の件名", blocks: [] });
   assert.equal(m().sameAsNote, null);
   assert.equal(m().dirty, false, "写しただけでは書きかけにしない");
   await view.unmount();
 
-  const fromTemplate = await open({ type: "sameAs", dispatch: { ...SAME_AS_DISPATCH, templateId: TEMPLATE_ID, templateVersion: 2, embeddedValues: { discount: "30" } } });
+  const fromTemplate = await open({ type: "sameAs", dispatch: dispatchOf({ templateId: TEMPLATE_ID, templateVersion: 2 }, { discount: "30" }) });
   const t = () => fromTemplate.value();
   assert.deepEqual(t().loadedTemplate, { type: "template", id: TEMPLATE_ID, name: "春", version: 3 }, "今の公開版を読み込む");
   assert.equal(t().text.locked, true);
   assert.deepEqual(t().text.values, template.values);
-  assert.deepEqual(t().text.state?.embedded, { discount: "30" }, "専用の値も写す");
+  assert.deepEqual(t().text.state?.vars, { discount: "30" }, "専用の値も写す");
   assert.equal(t().contentError, null);
   assert.equal(t().sameAsNote, null);
   await fromTemplate.unmount();
 
-  // 直して送った回: 直した文で文面を直す状態から(直した印つき)。選んだ利用者の回は同じ利用者
+  // 直して送信した物: 直した文で文面を直す状態から(直した印つき)。選んだ利用者への送信は同じ利用者
   const editedValues = { subject: "直した件名", blocks: [{ type: "paragraph", text: "直した本文" }] };
   const edited = await open({
     type: "sameAs",
-    dispatch: {
-      ...SAME_AS_DISPATCH,
+    dispatch: dispatchOf({
       target: { type: "recipients", count: 1 },
       targetUserIds: ["u9"],
       templateId: TEMPLATE_ID,
       templateVersion: 2,
       templateEdited: true,
       content: { layout: "notice", layoutVersion: 1, values: editedValues },
-    },
+    }),
   });
   const e = () => edited.value();
   assert.equal(e().loadedTemplate?.version, 3);
@@ -644,20 +780,38 @@ test("sameAs: カテゴリー → 種別・宛先・中身を写す。テンプ�
   assert.deepEqual([e().target.type, e().target.userIds], ["users", ["u9"]]);
   await edited.unmount();
 
-  // 公開中でないテンプレート: 白紙に回の values を写し、知らせを出す
-  const gone = await open({ type: "sameAs", dispatch: { ...SAME_AS_DISPATCH, templateId: "gone", templateVersion: 1, templateEdited: true } });
-  assert.deepEqual(gone.value().text.source, { type: "system", key: "promotion", label: "宣伝の白紙" });
+  // 公開中でないテンプレート: 送信のレイアウトに送信の values を写し、知らせを出す
+  const gone = await open({ type: "sameAs", dispatch: dispatchOf({ templateId: "gone", templateVersion: 1, templateEdited: true }) });
+  assert.deepEqual(gone.value().text.source, NOTICE_SOURCE);
   assert.deepEqual(gone.value().text.values, SAME_AS_DISPATCH.content.values);
   assert.match(gone.value().sameAsNote ?? "", /白紙のテンプレートにコピーしました/);
   await gone.unmount();
 
-  const nothing = await open({ type: "sameAs", dispatch: { ...SAME_AS_DISPATCH, templateId: "gone", templateVersion: 1, content: null } });
+  // 写すのは sameAs(送信の content ではない)。送る口の出どころもそこから: レイアウト = { layout }、テンプレート = { id, version }
+  const fromSameAs = await open({
+    type: "sameAs",
+    dispatch: {
+      ...SAME_AS_DISPATCH,
+      content: { layout: "notice", layoutVersion: 1, values: { subject: "content の件名", blocks: [] } },
+      sameAs: { layout: "letter", layoutVersion: 1, values: { subject: "sameAs の件名" }, vars: {}, template: null },
+    },
+  });
+  const f = () => fromSameAs.value();
+  assert.deepEqual(f().text.source, { type: "layout", layout: "letter", label: "手紙" });
+  assert.deepEqual(f().text.values, { subject: "sameAs の件名" }, "開いた時の文 = sameAs");
+  assert.deepEqual(f().buildContent().origin, { layout: "letter" });
+  await fromSameAs.unmount();
+  const templateOrigin = await open({ type: "sameAs", dispatch: dispatchOf({ templateId: TEMPLATE_ID, templateVersion: 2 }, { discount: "30" }) });
+  assert.deepEqual(templateOrigin.value().buildContent().origin, { id: TEMPLATE_ID, version: 3 }, "今の公開版の id と版");
+  await templateOrigin.unmount();
+
+  const nothing = await open({ type: "sameAs", dispatch: dispatchOf({ templateId: "gone", templateVersion: 1, content: null }) });
   assert.match(nothing.value().sameAsNote ?? "", /内容を入力し直してください/);
   assert.deepEqual(nothing.value().text.values, BLANK_VALUES);
   await nothing.unmount();
 });
 
-test("bulk: 選んだ記録が宛先、defaults を白紙に重ねる、bulk の API、予約は無い、見込みは取らない、onSent", async () => {
+test("bulk: 選んだ記録が宛先、種別から選び白紙から書く、bulk の API、予約は無い、見込みは取らない、onSent", async () => {
   const sentResults: unknown[] = [];
   const view = await open(
     {
@@ -665,14 +819,19 @@ test("bulk: 選んだ記録が宛先、defaults を白紙に重ねる、bulk の
       target: "bankTransferReview",
       recordIds: ["r1", "r2"],
       recordNoun: "振込レビュー",
-      defaults: { values: { subject: "題", blocks: [{ type: "paragraph", text: "本文" }] } },
     },
     (result) => sentResults.push(result),
   );
   const m = () => view.value();
   assert.equal(m().showSchedule, false);
-  assert.deepEqual([m().kind, m().category], ["direct", "operatorDirect"], "既定のカテゴリーとその種別");
-  assert.equal(m().channels.find((channel) => channel.key === "inApp")?.label, "お知らせ", "経路の名前は送るモーダルと同じ");
+  assert.deepEqual([m().kind, m().category], ["", ""], "種別は先に選ばない(既定のカテゴリーは無い)");
+  assert.equal(m().targetError, "種別を選んでください");
+  assert.deepEqual(m().text.values, BLANK_VALUES, "初めのレイアウトの白紙(決まった文面は無い)");
+  await act(async () => m().setKind("direct"));
+  assert.deepEqual([m().kind, m().category], ["direct", "operatorDirect"]);
+  await typeField(m, "subject", "題");
+  await typeField(m, "blocks", [{ type: "paragraph", text: "本文" }]);
+  assert.equal(m().channels.find((channel) => channel.key === "inApp")?.label, "お知らせ", "送信チャンネルの名前は送るモーダルと同じ");
   assert.equal(m().targetError, null);
   await act(async () => m().toggleChannel("email", false));
   assert.equal(m().contentError, null);
@@ -694,7 +853,8 @@ test("bulk: 選んだ記録が宛先、defaults を白紙に重ねる、bulk の
   const input = calls[2][1] as Record<string, unknown>;
   assert.equal(input.target, "bankTransferReview");
   assert.deepEqual(input.recordIds, ["r1", "r2"]);
-  assert.deepEqual(input.template, { system: "direct" });
+  assert.deepEqual(input.origin, { layout: "notice" });
+  assert.equal("vars" in input, false);
   assert.deepEqual(input.values, { subject: "題", blocks: [{ type: "paragraph", text: "本文" }] });
   assert.equal(input.category, "operatorDirect");
   assert.deepEqual(input.channels, ["inApp"]);
@@ -741,7 +901,7 @@ test("sameAs のグループ: 今も選べれば同じグループ、選べな�
   await gone.unmount();
 });
 
-test("sameAs の経路: 元の回の経路だけオン(お知らせだけの回はお知らせだけ)、触るまで書きかけにしない、戻せる", async () => {
+test("sameAs の送信チャンネル: 元の送信が使った送信チャンネルだけオン(お知らせだけの送信はお知らせだけ)、触るまで書きかけにしない、戻せる", async () => {
   const view = await open({ ...SAME_AS, dispatch: { ...SAME_AS_DISPATCH, channels: ["inApp"] } });
   const m = () => view.value();
   assert.deepEqual(m().sendChannels, ["inApp"]);
@@ -760,7 +920,7 @@ test("sameAs の経路: 元の回の経路だけオン(お知らせだけの回�
   assert.equal(m().dirty, false, "元に戻せば書きかけでない");
   await view.unmount();
 
-  // 今のカテゴリーに無い経路しか使っていない回 = 全部外さず全部オン(送れない形にしない)
+  // 今のカテゴリーに無い送信チャンネルしか使っていない送信 = 全部外さず全部オン(送れない形にしない)
   const other = await open({ ...SAME_AS, dispatch: { ...SAME_AS_DISPATCH, channels: ["line"] } });
   assert.deepEqual(other.value().sendChannels, ["email", "inApp"]);
   await other.unmount();

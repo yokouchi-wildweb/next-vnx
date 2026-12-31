@@ -19,29 +19,31 @@ import { USER_GROUP_KIND_LABELS } from "@/features/core/userGroup/services/serve
 import { messagingConfig } from "../../../config";
 import type { MessageDispatch } from "../../../entities/model";
 import { MessageTemplateTable, MessageTemplateVersionTable } from "../../../entities/template";
-import { bulkSendTargets } from "../../../extensions/bulkSendTargets";
 import { messageRegistry } from "@/registry/messageRegistry";
+import { recordTargetRegistry } from "@/registry/recordTargetRegistry";
 
 import { categories } from "../../../extensions/categories";
 import { channels } from "../../../extensions/channels";
 import { enrichers } from "../../../extensions/enrichers";
 import { layouts } from "../../../extensions/layouts";
-import { systemTemplates } from "../../../extensions/systemTemplates";
 import { sources } from "../../../extensions/sources";
 import {
   resolvedOfDispatch,
   estimateRecipients,
   previewMessage,
+  sendFreeMessage,
   sendMessageDeps,
-  sendTemplateMessage,
   sendResolved,
 } from "../sendMessage";
+import { loadRecordTarget, messageDomainOpen } from "../domainGate";
+import { resolveDefinition } from "../sendMessage/definition";
 import { continueSending } from "../sweep";
 import { buildContent } from "../sendMessage/content";
 import { renderValue, toVariableMap } from "../sendMessage/context";
-import { messageEmbeddedCatalog } from "../sendMessage/enrichers";
+import { messageVarCatalog } from "../sendMessage/enrichers";
 import { stopContextOf } from "../sendMessage/sender";
-import { honoursPreferences } from "../sendMessage/stops";
+import { resolveUserAddresses } from "../sendMessage/expand";
+import { checkStops, honoursPreferences } from "../sendMessage/stops";
 import type { AdminCheckDeps } from "./assertAdmin";
 import {
   adminBulkSend as adminBulkSendWith,
@@ -52,6 +54,14 @@ import {
   type AdminBulkSendInput,
 } from "./bulkSend";
 import { adminContinueSending as adminContinueSendingWith } from "./continueSending";
+import {
+  adminDefinitionPreview as adminDefinitionPreviewWith,
+  adminDefinitionSend as adminDefinitionSendWith,
+  adminDefinitionTest as adminDefinitionTestWith,
+  adminDefinitionOptions as adminDefinitionOptionsWith,
+  type AdminDefinitionOptionsQuery,
+  type AdminDefinitionSendDeps,
+} from "./definitionSend";
 import { adminDispatchPreview as adminDispatchPreviewWith, type AdminDispatchPreviewDeps } from "./dispatchPreview";
 import {
   adminBulkDeleteDispatches as adminBulkDeleteDispatchesWith,
@@ -79,8 +89,10 @@ import {
   type ListDeliveriesQuery,
   type ListDispatchesQuery,
 } from "./readDispatches";
+import { recipientChannels as recipientChannelsWith, type RecipientChannelsQuery } from "./recipientChannels";
+import { sendResults as sendResultsWith, type SendResultsQuery } from "./sendResults";
 import { sourceLabelOf } from "./sourceLabels";
-import { drizzleAdminDispatchStore } from "./store";
+import { drizzleAdminDispatchStore, drizzleSendResultsStore } from "./store";
 
 const adminCheck: AdminCheckDeps = {
   context: () => getAuditContext(),
@@ -95,7 +107,7 @@ const recordAudit = (input: Parameters<typeof auditLogger.record>[0]) => auditLo
 /** 一括送信の部品(送る画面の部品を使う。門 messagingBroadcast には入れない、テンプレートの選択肢だけ門 messagingTemplates を見る) */
 const bulkDeps = (): AdminBulkSendDeps => ({
   ...sendDeps,
-  targets: bulkSendTargets,
+  recordTarget,
   templatesOpen: () => gate.enabled("messagingTemplates"),
 });
 
@@ -119,7 +131,7 @@ export function adminBulkSendOptions() {
   return adminBulkSendOptionsWith(bulkDeps());
 }
 
-/** 回から描く定義(回に残した物だけ。ひな形が無い・版を読めない・誤りなら null) */
+/** 送信から描く定義(送信に残した物だけ。レイアウトが無い・版を読めない・誤りなら null) */
 async function definitionOf(row: Parameters<typeof resolvedOfDispatch>[1]) {
   try {
     const loaded = await resolvedOfDispatch(sendMessageDeps, row);
@@ -129,7 +141,7 @@ async function definitionOf(row: Parameters<typeof resolvedOfDispatch>[1]) {
   }
 }
 
-/** 回の操作(削除・削除の見込み・再送)の部品 */
+/** 送信の操作(削除・削除の見込み・再送)の部品 */
 const operationsDeps: AdminOperationsDeps<Parameters<Parameters<typeof drizzleMessageOperationsStore.withLockedDispatch>[1]>[0]> = {
   ...adminCheck,
   store: drizzleMessageOperationsStore,
@@ -141,16 +153,16 @@ const operationsDeps: AdminOperationsDeps<Parameters<Parameters<typeof drizzleMe
   recordAudit,
 };
 
-/** 回の削除(D88、どの状態でも。削除済みは消せる経路の remove だけを呼び直す) */
+/** 送信の削除(D88、どの状態でも。削除済みは消せる送信チャンネルの remove だけを呼び直す) */
 export const adminDeleteDispatch = (dispatchId: string) => adminDeleteDispatchWith(operationsDeps, dispatchId);
-/** 回のまとめての削除({ ids } 100 件まで) */
+/** 送信のまとめての削除({ ids } 100 件まで) */
 export const adminBulkDeleteDispatches = (input: unknown) => adminBulkDeleteDispatchesWith(operationsDeps, input);
 /** 削除の見込み({ ids } 100 件まで、確認の画面) */
 export const adminDispatchDeleteSummary = (input: unknown) => adminDispatchDeleteSummaryWith(operationsDeps, input);
 /** 失敗の再送({ includeUnknown? }) */
 export const adminResendFailed = (dispatchId: string, input?: unknown) => adminResendFailedWith(operationsDeps, dispatchId, input);
 
-/** 回の読む口の部品(1 件は操作ができるかも返す) */
+/** 送信の読む口の部品(1 件は操作ができるかも返す) */
 /** 連絡の名前(定義の label、上書きの後)。鍵ごとに 1 度だけ読む */
 const messageLabels = new Map<string, Promise<string | null>>();
 function messageLabel(messageKey: string): Promise<string | null> {
@@ -182,7 +194,7 @@ async function groupOptions(): Promise<AdminSendGroupOption[]> {
   return rows.map((row) => ({ id: row.id, label: row.name, kindLabel: USER_GROUP_KIND_LABELS[row.kind] ?? row.kind }));
 }
 
-/** 回の宛先のグループの名前(しまったグループも)。門 userGroups が閉なら空(表が閉じていることがある) */
+/** 送信の宛先のグループの名前(しまったグループも)。門 userGroups が閉なら空(表が閉じていることがある) */
 async function groupNames(groupIds: readonly string[]): Promise<Map<string, string>> {
   if (!gate.enabled("userGroups") || groupIds.length === 0) return new Map();
   const rows = await db
@@ -192,11 +204,16 @@ async function groupNames(groupIds: readonly string[]): Promise<Map<string, stri
   return new Map(rows.map((row) => [row.id, row.name]));
 }
 
+/** 記録の宛先を鍵で読む(門番を通す唯一の口。生成の一覧 recordTargetRegistry は絞らない) */
+const recordTarget = (key: string) => loadRecordTarget(recordTargetRegistry, key);
+/** 記録の宛先の表示名(送り元の表示名が引く。閉じたドメインの物は null) */
+const recordTargetLabel = async (key: string) => (await recordTarget(key))?.label ?? null;
+
 const readDeps = {
   ...adminCheck,
   groupNames,
   dispatchStore: drizzleAdminDispatchStore,
-  sourceLabel: (source: string) => sourceLabelOf({ sources, messageLabel, bulkTargets: bulkSendTargets }, source),
+  sourceLabel: (source: string) => sourceLabelOf({ sources, messageLabel, recordTargetLabel }, source),
   async operationInputs(row: MessageDispatch) {
     const [resolved, counts] = await Promise.all([definitionOf(row), drizzleMessageOperationsStore.countFailed(null, row.id)]);
     return { policy: policyOf(resolved, row), counts };
@@ -206,13 +223,12 @@ const readDeps = {
 /** 管理の送信の部品 */
 const sendDeps: AdminSendDeps = {
   ...adminCheck,
-  sendTemplateMessage,
+  sendFreeMessage,
   previewMessage,
   estimateRecipients,
   recordAudit,
   channels,
   categories,
-  systemTemplates,
   layouts,
   enrichers,
   roles: () => ALL_ROLES.map((role) => ({ id: role.id, label: role.label })),
@@ -228,7 +244,7 @@ const sendDeps: AdminSendDeps = {
         layout: MessageTemplateVersionTable.layout,
         layoutVersion: MessageTemplateVersionTable.layout_version,
         values: MessageTemplateVersionTable.values,
-        embedded: MessageTemplateVersionTable.embedded,
+        vars: MessageTemplateVersionTable.vars,
       })
       .from(MessageTemplateTable)
       .innerJoin(
@@ -244,9 +260,10 @@ const sendDeps: AdminSendDeps = {
     return rows.map((row) => ({ ...row, currentVersion: row.currentVersion ?? 0 }));
   },
   maxScheduleDays: () => messagingConfig.schedule.maxDaysAhead,
+  initialLayout: () => messagingConfig.initialLayout,
 };
 
-/** 管理の送信(テンプレートかその場で書く連絡、今か予約) */
+/** 管理の送信(テンプレートか自由連絡、今か予約) */
 export const adminSend = (input: unknown) => adminSendWith(sendDeps, input);
 /** 描いたプレビュー(見本 = 操作した管理者) */
 export const adminSendPreview = (input: unknown) => adminSendPreviewWith(sendDeps, input);
@@ -257,17 +274,46 @@ export const adminSendTest = (input: unknown) => adminSendTestWith(sendDeps, inp
 /** 送る画面の選択肢 */
 export const adminSendOptions = () => adminSendOptionsWith(sendDeps);
 
-/** 回の一覧 */
+/** 定義連絡を管理者が送る部品(記録の入口は門 messagingBroadcast の外、全員・ロール・グループの入口は service が門を見る) */
+const definitionDeps: AdminDefinitionSendDeps = {
+  ...adminCheck,
+  async loadDefinition(messageKey) {
+    const entry = Object.hasOwn(messageRegistry, messageKey) ? messageRegistry[messageKey] : undefined;
+    if (!entry || !messageDomainOpen(messageKey)) return null;
+    const { message } = await entry.definition();
+    return resolveDefinition(message, sendMessageDeps);
+  },
+  recordTarget,
+  messageKeys: () => Object.keys(messageRegistry),
+  categories,
+  broadcastOpen: () => gate.enabled("messagingBroadcast"),
+  layouts,
+  enrichers,
+  sendResolved,
+  previewMessage,
+  recordAudit,
+};
+
+/** 定義連絡を送る(POST /api/admin/messaging/definitions/send) */
+export const adminDefinitionSend = (input: unknown) => adminDefinitionSendWith(definitionDeps, input);
+/** 定義連絡のプレビュー(見本 = 操作した管理者、記録の入口は最初の記録の値) */
+export const adminDefinitionPreview = (input: unknown) => adminDefinitionPreviewWith(definitionDeps, input);
+/** 定義連絡の自分へのテスト送信 */
+export const adminDefinitionTest = (input: unknown) => adminDefinitionTestWith(definitionDeps, input);
+/** 定義連絡の選択肢(GET /api/admin/messaging/definitions/options。?recordTarget= は門の外、?entry=broadcast は門 messagingBroadcast の中) */
+export const adminDefinitionOptions = (query?: AdminDefinitionOptionsQuery) => adminDefinitionOptionsWith(definitionDeps, query);
+
+/** 送信の一覧 */
 export function listDispatches(query?: ListDispatchesQuery) {
   return listDispatchesWith(readDeps, query);
 }
 
-/** 回 1 件 */
+/** 送信 1 件 */
 export function findDispatch(id: string) {
   return findDispatchWith(readDeps, id);
 }
 
-/** 送った回のプレビューの部品(回だけから描く。送る口と同じ組み立て) */
+/** 送信のプレビューの部品(送信だけから描く。送る口と同じ組み立て) */
 const previewDeps: AdminDispatchPreviewDeps = {
   ...adminCheck,
   findDispatch: (id) => drizzleAdminDispatchStore.findDispatch(id),
@@ -276,7 +322,7 @@ const previewDeps: AdminDispatchPreviewDeps = {
   buildContent: (resolved, channel, map) => buildContent(sendMessageDeps, resolved, channel, map),
   renderValue,
   toVariableMap: (values) => toVariableMap(values),
-  embeddedCatalog: (resolved) => messageEmbeddedCatalog(resolved, sendMessageDeps.enrichers ?? {}),
+  varCatalog: (resolved) => messageVarCatalog(resolved, sendMessageDeps.enrichers ?? {}),
   commonValues: () => sendMessageDeps.context(),
   honoursPreferences: (resolved) => honoursPreferences(stopContextOf(resolved)),
   channelLabel: (channel) => channels[channel]?.label ?? null,
@@ -286,19 +332,41 @@ const previewDeps: AdminDispatchPreviewDeps = {
   },
 };
 
-/** 送った回のプレビュー(GET /api/admin/messaging/dispatches/[id]/preview) */
+/** 送信のプレビュー(GET /api/admin/messaging/dispatches/[id]/preview) */
 export function adminDispatchPreview(id: string) {
   return adminDispatchPreviewWith(previewDeps, id);
 }
 
-/** 回の画面の絞りの選択肢(カテゴリーの鍵・表示名・種別) */
+/** 送信の画面の絞りの選択肢(カテゴリーの鍵・表示名・種別) */
 export function dispatchCategoryOptions() {
   return dispatchCategoryOptionsWith({ ...adminCheck, categories });
 }
 
-/** 回の配達 */
+/** 送信の配達 */
 export function listDeliveries(dispatchId: string, query?: ListDeliveriesQuery) {
   return listDeliveriesWith(readDeps, dispatchId, query);
+}
+
+/** 送信の結果(送信チャンネルごとの数 + 届かなかった人と理由のページ送り。門の外、管理者だけ) */
+export function sendResults(dispatchId: string, query?: SendResultsQuery) {
+  return sendResultsWith({ ...adminCheck, sendResultsStore: drizzleSendResultsStore }, dispatchId, query);
+}
+
+/** 1 人の利用者の受け取れる送信チャンネル(送る口と同じ宛先の引き方と停止の判定。門の外、管理者だけ) */
+export function recipientChannels(userId: string, query?: RecipientChannelsQuery) {
+  return recipientChannelsWith(
+    {
+      ...adminCheck,
+      userExists: async (id) => (await sendMessageDeps.store.findUsers([id])).length > 0,
+      categories,
+      channels,
+      loadDefinition: definitionDeps.loadDefinition,
+      resolveAddresses: (key, channel, userIds) => resolveUserAddresses(sendMessageDeps, key, channel, userIds),
+      checkStops: (context, targets) => checkStops(sendMessageDeps, context, targets),
+    },
+    userId,
+    query,
+  );
 }
 
 /** 管理の「続きを送る」 */
@@ -309,7 +377,17 @@ export function adminContinueSending(dispatchId: string) {
 export { AdminBulkSendInputSchema, ADMIN_BULK_SEND_MAX_RECIPIENTS } from "./bulkSend";
 export { ListDeliveriesQuerySchema, ListDispatchesQuerySchema } from "./readDispatches";
 export type { AdminBulkSendInput, AdminBulkSendOptions, AdminBulkSendResult } from "./bulkSend";
-export type { AdminBulkSendTemplate } from "./types";
+export { AdminDefinitionOptionsQuerySchema, AdminDefinitionSendInputSchema } from "./definitionSend";
+export type {
+  AdminDefinitionEntry,
+  AdminDefinitionOption,
+  AdminDefinitionOptions,
+  AdminDefinitionOptionsQuery,
+  AdminDefinitionPreviewInput,
+  AdminDefinitionSendInput,
+  AdminDefinitionSendResult,
+  AdminDefinitionTestInput,
+} from "./definitionSend";
 export { ADMIN_SEND_MAX_USERS } from "./send";
 export type { AdminFreeTextCategoryOption } from "./freeText";
 export { ADMIN_DELETE_MAX_IDS, AdminDispatchIdsInputSchema, AdminResendInputSchema } from "./operations";
@@ -332,5 +410,9 @@ export type {
   AdminSendTestInput,
 } from "./send";
 export type { AdminDispatchCategoryOption, AdminPage, ListDeliveriesQuery, ListDispatchesQuery } from "./readDispatches";
-export type { AdminDeliveryRow, AdminDispatchDetail, AdminDispatchSummary, AdminDispatchTargetGroup } from "./dispatchDto";
-export type { AdminBulkSendCounts, AdminMessageContent, MessageBulkSendTarget } from "./types";
+export { RecipientChannelsQuerySchema } from "./recipientChannels";
+export type { AdminRecipientChannels, RecipientChannelReason, RecipientChannelState, RecipientChannelsQuery } from "./recipientChannels";
+export { SendResultsQuerySchema } from "./sendResults";
+export type { AdminSendResultFailure, AdminSendResults, SendResultsQuery, UndeliveredStatus } from "./sendResults";
+export type { AdminDeliveryRow, AdminDispatchDetail, AdminDispatchSameAs, AdminDispatchSummary, AdminDispatchTargetGroup } from "./dispatchDto";
+export type { AdminBulkSendCounts, AdminMessageContent } from "./types";
