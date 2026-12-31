@@ -1,7 +1,7 @@
 // src/domains/save/services/server/saveService.ts
 
-import { base } from "./drizzleBase";
+import { saveBase } from "./saveBase";
 
 export const saveService = {
-  ...base,
+  ...saveBase,
 };
