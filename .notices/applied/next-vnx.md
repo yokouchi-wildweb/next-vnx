@@ -741,5 +741,11 @@
 - id:20261126-135710-role-tools-rules | date:2026-12-31T08:06:18Z | commit:45e9e4fe1 | upstream:ff5ba4bdb5f0a0b914d3b4cd60043a1aee3a6968 | notes:-
 - id:20261126-135711-lib-package-rules | date:2026-12-31T08:06:20Z | commit:0214f87a4 | upstream:630c113b49f6f8ddbf2aa249feb3641b87255534 | notes:pnpm check lib-package is left to the ship checks
 - id:20261126-135712-tier1-errors | date:2026-12-31T08:06:20Z | commit:b5a2d708f | upstream:c28352558186521e61e00b64a8fcde4eaf8f6421 | notes:-
+- id:20261126-135713-plugs-where | date:2026-12-31T08:06:32Z | commit:2892d4bb2 | upstream:fceea1885933b45b0c3448b0d730ec1edbb1eb85 | notes:generated file: on a conflict at the join run pnpm generate district-map and keep its output
+- id:20261126-135714-mail-test-send | date:2026-12-31T08:06:32Z | commit:0dbb3bf80 | upstream:d832bd3fabc7b3e710b90c2a3b5e83a2803836e4 | notes:pnpm ops mail test-send not run (it sends a mail)
+- id:20261126-135715-cron-maintenance-seed | date:2026-12-31T08:06:32Z | commit:6b9cf11ce | upstream:7a80bf5428a81926f560da8549a99fd415ce12dd | notes:-
+- id:20261126-135716-setting-migration-exit | date:2026-12-31T08:06:32Z | commit:20d48bf58 | upstream:12779044b601254d7b83646ff5f6d81e9326803e | notes:not run here
+- id:20261126-135717-unused-tools | date:2026-12-31T08:06:32Z | commit:8f57dff50 | upstream:279f090625844d84f8de9ce9abf4591f3f8068cd | notes:-
+- id:20261126-135718-sunset-marks | date:2026-12-31T08:06:32Z | commit:ce1190cf6 | upstream:ae0a2a91cd5c3931197a4d5d66954597d3638a2a | notes:-
 - id:pick-45983b2735e6 | date:2026-12-31T04:06:45Z | commit:a96003473 | upstream:eebfcb47968c09dedef04af54ee41d19c25ed653 | picked:45983b2735e6f47eef234ca897eef711441db1aa | notes:pick after yard (workflow/skills: #14 legacy-read-states-fix の直し（touches:.claude/skills/flux/relay.md）)
 - id:pick-fdbc319983a8 | date:2026-12-31T07:45:35Z | commit:07c0ae3ca | upstream:1270fe5c1833254114d121bacf4623f53839fa18 | picked:fdbc319983a81b428bab6dcef7abb064c99a7cbb | notes:pick after yard (structure/lib-package: #129 cc-screen-maker の直し（touches:src/lib/forkOwnership/who.test.mjs）)
