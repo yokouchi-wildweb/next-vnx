@@ -17,6 +17,7 @@
 import { NextResponse, connection } from "next/server";
 import { runAsSystem } from "@/lib/audit/server";
 import { runWithCacheTags } from "@/lib/cacheTags/server";
+import { allowFrozenWrites, runWithWriteFreeze, WriteFrozenError } from "@/lib/drizzle";
 import { verifyCronRequest } from "./auth";
 import { skipsForMaintenance, type CronMaintenanceDeclaration, type CronMaintenanceLevel } from "./maintenance";
 import type { CronTaskDefinition } from "./types";
@@ -123,23 +124,24 @@ export function createCronRoute<T extends Record<string, unknown> = Record<strin
       return NextResponse.json({ ok: true, skipped: true, reason: "disabled" });
     }
 
-    // メンテナンス中は飛ばす（段は閉・無効でなく "always" でない時だけ読む）。止めてはいけないタスクは "pass" / "always" を宣言する
-    if (
-      deps.maintenance &&
-      options.maintenance !== "always" &&
-      skipsForMaintenance(options.maintenance, await deps.maintenance.activeLevel())
-    ) {
+    // メンテナンス中は飛ばす（段は閉・無効でない時に 1 回だけ読む）。止めてはいけないタスクは "pass" / "always" を宣言する。
+    // 厳しい段で走る "always" のタスクは DB の凍結の中・凍結の許し("always-route")の中で走る(@/lib/drizzle)
+    const level = deps.maintenance ? await deps.maintenance.activeLevel() : null;
+    if (skipsForMaintenance(options.maintenance, level)) {
       console.log(JSON.stringify({ level: "info", scope: "cron", task: options.name, ok: true, skipped: true, reason: "maintenance" }));
       return NextResponse.json({ ok: true, skipped: true, reason: "maintenance" });
     }
 
+    /** 厳しい段は凍結の中・凍結の許しの中で走らせる(失敗の記録も同じ範囲: 送り先の DB の書き込みは runLossyWrite の通り) */
+    const inScope = <R>(fn: () => Promise<R>): Promise<R> =>
+      level === "strict" ? runWithWriteFreeze({ strict: true }, () => allowFrozenWrites("always-route", fn)) : fn();
     const startedAt = Date.now();
     // 監査の文脈は入口が敷く(D211): 予定の cron はここ、pnpm task は runner、リクエストは routeFactory。
     // ドメインの関数は runAsSystem を呼ばない(入れ子でも安全だが、包む所を 1 つにする)
     const requestId = crypto.randomUUID();
     try {
       // 共有の読みのキャッシュタグ(cacheTags)の範囲も入口が敷く: タスクの書き込みが積んだキャッシュタグを終わりにまとめて消す
-      const result = await runAsSystem(() => runWithCacheTags(() => options.handler()), { requestId });
+      const result = await inScope(() => runAsSystem(() => runWithCacheTags(() => options.handler()), { requestId }));
       const durationMs = Date.now() - startedAt;
       console.log(
         JSON.stringify({ level: "info", scope: "cron", task: options.name, ok: true, requestId, durationMs, ...result }),
@@ -147,16 +149,25 @@ export function createCronRoute<T extends Record<string, unknown> = Record<strin
       return NextResponse.json({ ok: true, ...result });
     } catch (error) {
       const durationMs = Date.now() - startedAt;
+      // 厳しい段で DB の層が断った書き込み(走り出した後に段が変わった時等): 失敗にせず、メンテナンスで止まったと答える
+      if (error instanceof WriteFrozenError) {
+        console.log(
+          JSON.stringify({ level: "info", scope: "cron", task: options.name, ok: true, skipped: true, reason: "maintenance", stoppedMidRun: true, requestId, durationMs }),
+        );
+        return NextResponse.json({ ok: true, skipped: true, reason: "maintenance" });
+      }
       const message = error instanceof Error ? error.message : String(error);
       if (deps.onServerError) {
-        await deps.onServerError(error, {
-          path: new URL(req.url).pathname,
-          method: req.method,
-          headers: Object.fromEntries(req.headers),
-          requestId,
-          name: options.name,
-          durationMs,
-        });
+        await inScope(() =>
+          deps.onServerError!(error, {
+            path: new URL(req.url).pathname,
+            method: req.method,
+            headers: Object.fromEntries(req.headers),
+            requestId,
+            name: options.name,
+            durationMs,
+          }),
+        );
       } else {
         console.error(
           JSON.stringify({ level: "error", scope: "cron", task: options.name, ok: false, requestId, durationMs, error: message }),
