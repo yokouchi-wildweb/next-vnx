@@ -8,6 +8,6 @@ import "server-only";
 
 import domainConfig from "@/domains/save/domain.json";
 import { createLoader } from "@/app/admin/(protected)/guard";
-import { adminCreateParts } from "@/wiring/adminScreenParts";
+import { adminCreateParts } from "@/domains/core/admin/services/server/screenParts";
 
 export const loadAdminSaveCreateScreen = createLoader(adminCreateParts("save", { relations: domainConfig }));
