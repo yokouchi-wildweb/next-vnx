@@ -1,8 +1,8 @@
 // src/domains/milestone/services/server/drizzleBase.ts
 
-import { normalizeDomainJsonConfig } from "@/lib/domain";
+import { normalizeEntityDeclaration } from "@/lib/domain";
 import type { DomainConfigOptionals } from "@/lib/domain";
-import rawConf from "@/domains/milestone/domain.json";
+import rawConf from "@/domains/milestone/entities/milestone/entity.json";
 import { MilestoneTable } from "@/domains/core/milestone/entities/drizzle";
 import { MilestoneCreateSchema, MilestoneUpdateSchema } from "@/domains/core/milestone/entities/schema";
 import { createCrudService } from "@/lib/crud/server";
@@ -11,7 +11,7 @@ import type { IdStrategy, OrderBySpec } from "@/lib/crud";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { z } from "zod";
 
-const conf = normalizeDomainJsonConfig(rawConf) as typeof rawConf & DomainConfigOptionals;
+const conf = normalizeEntityDeclaration(rawConf) as typeof rawConf & DomainConfigOptionals;
 
 // sortOrderField が設定されている場合、対応するカラムを取得
 const sortOrderColumn = conf.sortOrderField

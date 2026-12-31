@@ -1,11 +1,5 @@
-// src/domains/setting/entities/drizzle.ts
+// 生成物・編集不可: pnpm generate registry が src/domains/core/setting/entities/*/drizzle.ts の並びから生成する
+// src/domains/core/setting/entities/drizzle.ts
+// 登録ごとのフォルダ(entities/<登録名>/drizzle.ts)を集めるだけの入口(import の道を変えないため)。中身は各登録のフォルダに書く
 
-import { pgTable, text, timestamp, jsonb } from "drizzle-orm/pg-core";
-
-// singleton 1 行(id = "global")+ jsonb 1 列。行は保存したキーだけを持ち、既定値は書かない(キーの定義: ../fields/)
-export const settingTable = pgTable("settings", {
-  id: text("id").primaryKey(),
-  extended: jsonb("extended").$type<Record<string, unknown>>().default({}),
-  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
-});
+export * from "./setting/drizzle";

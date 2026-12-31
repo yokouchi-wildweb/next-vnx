@@ -1,11 +1,5 @@
-// src/domains/referral/entities/model.ts
+// 生成物・編集不可: pnpm generate registry が src/domains/core/referral/entities/*/model.ts の並びから生成する
+// src/domains/core/referral/entities/model.ts
+// 登録ごとのフォルダ(entities/<登録名>/model.ts)を集めるだけの入口(import の道を変えないため)。中身は各登録のフォルダに書く
 
-export type Referral = {
-  id: string;
-  coupon_id: string;
-  inviter_user_id: string;
-  invitee_user_id: string;
-  status: 'active' | 'cancelled';
-  createdAt: Date | null;
-  updatedAt: Date | null;
-};
+export * from "./referral/model";

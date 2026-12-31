@@ -1,11 +1,5 @@
-// src/domains/rateLimit/entities/schemaRegistry.ts
+// 生成物・編集不可: pnpm generate registry が src/domains/core/rateLimit/entities/*/schema.ts の並びから生成する
+// src/domains/core/rateLimit/entities/schema.ts
+// 登録ごとのフォルダ(entities/<登録名>/schema.ts)を集めるだけの入口(import の道を変えないため)。中身は各登録のフォルダに書く
 
-import { z } from "zod";
-
-export const RateLimitBaseSchema = z.object({
-
-});
-
-export const RateLimitCreateSchema = RateLimitBaseSchema;
-
-export const RateLimitUpdateSchema = RateLimitBaseSchema.partial();
+export * from "./rateLimit/schema";

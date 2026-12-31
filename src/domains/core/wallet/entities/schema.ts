@@ -1,18 +1,5 @@
-// src/domains/wallet/entities/schemaRegistry.ts
+// 生成物・編集不可: pnpm generate registry が src/domains/core/wallet/entities/*/schema.ts の並びから生成する
+// src/domains/core/wallet/entities/schema.ts
+// 登録ごとのフォルダ(entities/<登録名>/schema.ts)を集めるだけの入口(import の道を変えないため)。中身は各登録のフォルダに書く
 
-import { z } from "zod";
-import { walletConfig, type WalletType } from "@/domains/wallet/config";
-
-// walletConfig.currency から動的に walletType の値を取得
-const walletTypes = Object.keys(walletConfig.currency) as [WalletType, ...WalletType[]];
-
-export const WalletBaseSchema = z.object({
-  user_id: z.string().trim().min(1, { message: "ユーザーは必須です。" }),
-  type: z.enum(walletTypes),
-  balance: z.coerce.number().int().min(0).default(0),
-  locked_balance: z.coerce.number().int().min(0).default(0),
-});
-
-export const WalletCreateSchema = WalletBaseSchema;
-
-export const WalletUpdateSchema = WalletBaseSchema.partial();
+export * from "./wallet/schema";

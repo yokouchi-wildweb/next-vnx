@@ -1,7 +1,7 @@
-// 検査: 一覧・検索の設定（searchFields・defaultOrderBy・tableFields）と複合ユニーク（compositeUniques）。
-// 無い項目名は生成物で `table.<名>` になり tsc で落ちる / 一覧で空の列になる。Firestore の複合ユニークは黙って捨てられるので、生成前に止める。
+// 検査: 一覧・検索の設定（searchFields・defaultOrderBy・tableFields）。
+// 無い項目名は生成物で `table.<名>` になり tsc で落ちる / 一覧で空の列になる。
 // 文字列でない列の検索: Neon は buildSearchWhere が `::text` に cast するので警告しない。Firestore だけ警告(文字列の前方一致で比べる)
-// 規則の正: src/domains/README.md「API」（searchFields / defaultOrderBy / tableFields / compositeUniques）
+// 規則の正: src/domains/README.md「API」（searchFields / defaultOrderBy / tableFields）。複数の列のユニークは indexes[] の unique(entity.json)
 
 import { fieldTypeSpec } from "../spec/fieldTypes.mjs";
 
@@ -14,7 +14,7 @@ const isSearchable = (field) => fieldTypeSpec(field.fieldType).column === "text"
 
 /**
  * 止めない警告: Firestore の searchFields の文字列でない列(Neon は buildSearchWhere が `::text` に cast するので対象外)
- * @param {object} config domain.json
+ * @param {object} config 登録の entity.json
  * @returns {string[]}
  */
 export function viewConfigWarnings(config) {
@@ -26,14 +26,13 @@ export function viewConfigWarnings(config) {
 }
 
 /**
- * @param {object} config domain.json
+ * @param {object} config 登録の entity.json
  * @returns {string[]} 問題（空なら無し）
  */
 export function viewConfigIssues(config) {
   const issues = [];
   const fields = new Map((config.fields ?? []).filter((f) => typeof f?.name === "string").map((f) => [f.name, f]));
   const relationKeys = (config.relations ?? []).filter((r) => typeof r?.fieldName === "string").map((r) => r.fieldName);
-  const belongsToKeys = (config.relations ?? []).filter((r) => r?.relationType === "belongsTo" && typeof r?.fieldName === "string").map((r) => r.fieldName);
   const columns = new Set([...SYSTEM_COLUMNS, ...fields.keys(), ...relationKeys]);
 
   for (const name of config.searchFields ?? []) {
@@ -55,20 +54,5 @@ export function viewConfigIssues(config) {
     if (!columns.has(name)) issues.push(`tableFields "${name}" が fields・relations の fieldName・${SYSTEM_COLUMNS.join(" / ")} にありません`);
   }
 
-  const uniques = config.compositeUniques ?? [];
-  if (config.dbEngine === "Firestore" && uniques.length > 0) {
-    issues.push("Firestore のドメインでは compositeUniques を使えません（制約が作られません）");
-  } else {
-    const uniqueColumns = new Set([...fields.keys(), ...belongsToKeys]);
-    uniques.forEach((names, index) => {
-      if (!Array.isArray(names) || names.length === 0) {
-        issues.push(`compositeUniques[${index}] は 1 つ以上の項目名の配列にしてください`);
-        return;
-      }
-      for (const name of names) {
-        if (!uniqueColumns.has(name)) issues.push(`compositeUniques[${index}] の "${name}" が fields・belongsTo の fieldName にありません`);
-      }
-    });
-  }
   return issues;
 }

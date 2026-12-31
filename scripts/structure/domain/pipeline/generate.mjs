@@ -29,7 +29,7 @@ function coreAliasIssue(workspace, ctx) {
 }
 
 /**
- * domain.json を読み、生成前の検査を通す。フォルダ名のずれ・廃止した型・Firestore のメディア列などは何も書く前に止める。
+ * 主の登録の entity.json を読み、生成前の検査を通す。フォルダ名のずれ・廃止した型・Firestore のメディア列などは何も書く前に止める。
  * 語彙のずれ（綴り違い・古いキー・その DB に無い型）は警告して続ける。
  * 手で管理（generate: false）のドメインは検査もしない（生成器を一切通さない。configTargets が何も書かないことを 1 行出す）
  * @returns {import("../domain/context.mjs").DomainContext}
@@ -39,7 +39,7 @@ export function loadDomainForGenerate(workspace, domainInput, io = console, over
   if (!input) {
     throw new Error("ドメイン名を指定してください。");
   }
-  // overrides.config = この実行で書き出す従属の domain.json の中身（まだディスクに無い）
+  // overrides.config = この実行で書き出す従属の登録の entity.json の中身（まだディスクに無い）
   const ctx = createDomainContext(workspace, input, overrides);
   if (!ctx.config) {
     throw new Error(`設定ファイルが見つかりません: ${ctx.configPath}`);
@@ -70,7 +70,7 @@ export function narrowTargets(ctx, gen, only, io = console) {
 }
 
 /**
- * domain.json の generate（と集まりの従属か）で決まるカテゴリを `--only` で絞る。generate: false は --only でも何も生成しない
+ * 登録の entity.json の generate（と集まりの従属か）で決まるカテゴリを `--only` で絞る。generate: false は --only でも何も生成しない
  * @param {import("./pairs.mjs").PairIndex} pairs
  */
 export function configTargets(ctx, pairs, only, io = console) {
@@ -98,8 +98,8 @@ export function refreshDistrictMap(workspace, io = console) {
  * @param {import("../domain/workspace.mjs").Workspace} workspace
  * @param {Record<string, boolean>} gen 生成するカテゴリ
  * @param {{ deferServiceRegistry?: boolean, dryRun?: boolean, io?: { log: Function, warn: Function } }} [options]
- *   deferServiceRegistry = 一括生成が全ドメインの domainEntry.ts を書いた後に serviceRegistry.ts を 1 回だけ作り直す
- *   （ドメインごとに作り直すと、まだ domainEntry.ts の無い他のドメインで検査が止まるため）
+ *   deferServiceRegistry = 一括生成が全ドメインのサービスを書いた後に serviceRegistry.ts を 1 回だけ作り直す
+ *   （ドメインごとに作り直すと、まだサービスのファイルの無い他のドメインで検査が止まるため）
  *   dryRun = 書かずに、書くはずのファイルと動作（作成 / 上書き / 変更なし / 保持 / 移行）を一覧する
  * @returns {{ registry: boolean }} registry カテゴリを生成したか
  */
@@ -110,7 +110,7 @@ export function generateDomain(ctx, workspace, gen, { deferServiceRegistry = fal
     io.log(`[dry-run] ${ctx.camel}: ${summarizeDryRun(counts) || "書くものなし"}${gen.registry ? "（serviceRegistry.ts は実行時に作り直す）" : ""}`);
     return { registry: Boolean(gen.registry) };
   }
-  // 登録表が作れない状態（手書き行・他ドメインの domainEntry.ts 欠け）なら、何も書かずに止める
+  // 登録表が作れない状態（登録名・表の重なり・他ドメインのサービスのファイル欠け）なら、何も書かずに止める
   if (gen.registry && !deferServiceRegistry) {
     precheckServiceRegistry(workspace, outputs, { errorPrefix: "✗ " });
   }

@@ -1,14 +1,5 @@
-// src/domains/purchaseRequest/entities/form.ts
+// 生成物・編集不可: pnpm generate registry が src/domains/core/purchaseRequest/entities/*/form.ts の並びから生成する
+// src/domains/core/purchaseRequest/entities/form.ts
+// 登録ごとのフォルダ(entities/<登録名>/form.ts)を集めるだけの入口(import の道を変えないため)。中身は各登録のフォルダに書く
 
-import { z } from "zod";
-import { PurchaseRequestCreateSchema, PurchaseRequestUpdateSchema } from "./schema";
-
-export type PurchaseRequestCreateAdditional = {
-  // foo: string; フォームに追加する項目
-};
-export type PurchaseRequestCreateFields = z.infer<typeof PurchaseRequestCreateSchema> & PurchaseRequestCreateAdditional;
-
-export type PurchaseRequestUpdateAdditional = {
-  // foo: string; フォームに追加する項目
-};
-export type PurchaseRequestUpdateFields = z.infer<typeof PurchaseRequestUpdateSchema> & PurchaseRequestUpdateAdditional;
+export * from "./purchaseRequest/form";

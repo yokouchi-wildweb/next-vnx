@@ -1,14 +1,5 @@
-// src/domains/referralReward/entities/schemaRegistry.ts
+// 生成物・編集不可: pnpm generate registry が src/domains/core/referralReward/entities/*/schema.ts の並びから生成する
+// src/domains/core/referralReward/entities/schema.ts
+// 登録ごとのフォルダ(entities/<登録名>/schema.ts)を集めるだけの入口(import の道を変えないため)。中身は各登録のフォルダに書く
 
-import { z } from "zod";
-
-export const ReferralRewardBaseSchema = z.object({
-  referral_id: z.string().uuid(),
-  reward_key: z.string().trim().min(1, { message: "報酬キーは必須です。" }),
-  recipient_user_id: z.string().uuid(),
-  status: z.enum(["pending", "fulfilled", "failed"]),
-});
-
-export const ReferralRewardCreateSchema = ReferralRewardBaseSchema;
-
-export const ReferralRewardUpdateSchema = ReferralRewardBaseSchema.partial();
+export * from "./referralReward/schema";

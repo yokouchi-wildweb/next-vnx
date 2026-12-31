@@ -1,12 +1,5 @@
-// src/domains/userTag/entities/drizzle.ts
+// 生成物・編集不可: pnpm generate registry が src/domains/core/userTag/entities/*/drizzle.ts の並びから生成する
+// src/domains/core/userTag/entities/drizzle.ts
+// 登録ごとのフォルダ(entities/<登録名>/drizzle.ts)を集めるだけの入口(import の道を変えないため)。中身は各登録のフォルダに書く
 
-import { pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
-
-export const UserTagTable = pgTable("user_tags", {
-  id: uuid("id").defaultRandom().primaryKey(),
-  name: text("name").notNull(),
-  color: text("color"),
-  description: text("description"),
-  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
-});
+export * from "./userTag/drizzle";

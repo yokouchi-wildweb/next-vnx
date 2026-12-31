@@ -24,10 +24,10 @@ test("コミット済みのサンプルは「変更なし」と「保持」だ�
   const lines = [];
   const counts = reportDryRun(planDomain(ctx, workspace, ALL_GENERATE_OPTIONS), workspace, { log: (m) => lines.push(m) });
   assert.deepEqual(Object.keys(counts).sort(), ["保持", "変更なし"]);
-  assert.equal(counts["保持"], 7, "page.tsx ×4 と sampleService.ts とシード seed.ts と従属 sampleImage の domain.json（集まり images）");
+  assert.equal(counts["保持"], 8, "page.tsx ×4 と sampleService.ts とシード seed.ts と従属 sampleImage の domain.json と entities/sampleImage/entity.json（集まり images）");
   assert.ok(lines.every((l) => l.startsWith("  [dry-run] ")));
   assert.equal(fs.statSync(path.join(ctx.dir, "entities", "drizzle.ts")).mtimeMs, before);
-  assert.match(summarizeDryRun(counts), /^保持 7 \/ 変更なし \d+$/);
+  assert.match(summarizeDryRun(counts), /^保持 8 \/ 変更なし \d+$/);
 });
 
 test("describeOutput: 作成 / 上書き / 変更なし / 移行 / スキップ を apply と同じ判定で言う", () => {
@@ -52,9 +52,12 @@ test("CLI: --dry-run は --generate と併用、対話なしで一覧を出す�
   const bad = spawnSync("node", [index, "--delete", "sampleTag", "--dry-run"], { cwd: repoRoot, encoding: "utf8" });
   assert.equal(bad.status, 1);
   assert.match(bad.stderr, /--dry-run は --generate と併用/);
-  const ok = spawnSync("node", [index, "--generate", "sampleTag", "--yes", "--dry-run", "--only", "registry"], { cwd: repoRoot, encoding: "utf8" });
+  // registry カテゴリが書く物(collections.ts・storagePurposes.ts)を持つ sample で見る(登録表の行は登録の entity.json から pnpm generate registry が作る)
+  const ok = spawnSync("node", [index, "--generate", "sample", "--yes", "--dry-run", "--only", "registry"], { cwd: repoRoot, encoding: "utf8" });
   assert.equal(ok.status, 0, ok.stderr);
-  assert.match(ok.stdout, /\[dry-run\] sampleTag: 変更なし \d+（serviceRegistry\.ts は実行時に作り直す）/);
+  // 集まりの組(sample → sampleImage)なので組の一覧も出る: 主は従属の宣言を「保持」(既にある)と書く物の「変更なし」
+  assert.match(ok.stdout, /\[dry-run\] sample: 保持 \d+ \/ 変更なし \d+\n/);
+  assert.match(ok.stdout, /\[dry-run\]\[組\] コミットに含めるもの: src\/registry\/ の登録表/);
   assert.doesNotMatch(ok.stdout, /更新しました|生成しました/);
 });
 
