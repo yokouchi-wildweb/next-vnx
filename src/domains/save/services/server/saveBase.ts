@@ -5,7 +5,8 @@ import { normalizeEntityDeclaration } from "@/lib/domain";
 import type { DomainConfigOptionals } from "@/lib/domain";
 import rawConf from "@/domains/save/entities/save/entity.json";
 import { SaveTable } from "@/domains/save/entities/drizzle";
-import { UserTable } from "@/domains/user/entities/drizzle";
+import { UserTable, UserToUserTagTable } from "@/domains/user/entities/drizzle";
+import { UserTagTable } from "@/domains/userTag/entities/drizzle";
 import { SaveCreateSchema, SaveUpdateSchema } from "@/domains/save/entities/schema";
 import { createCrudService } from "@/lib/crud/server";
 import type { CrudServiceOptions } from "@/lib/crud/server";
@@ -38,6 +39,18 @@ export const baseOptions = {
       table: UserTable,
       useSoftDelete: true,
       deletedAtColumn: UserTable.deletedAt,
+      nested: {
+        belongsToMany: [
+          {
+            field: "user_tags",
+            idField: "user_tag_ids",
+            targetTable: UserTagTable,
+            throughTable: UserToUserTagTable,
+            sourceColumn: UserToUserTagTable.userId,
+            targetColumn: UserToUserTagTable.userTagId,
+          }
+        ],
+      },
     }
   ],
 
