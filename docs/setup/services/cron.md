@@ -1,6 +1,6 @@
 # 定期処理の呼び出しの秘密(CRON_SECRET)
 
-準備の札 `cron`(`src/lib/cron/plugs/setupCards/cron.ts`、常に出る)の手順。定期処理の API(`/api/cron/<名前>`)を呼べる者を絞る秘密を env に置く。
+セットアップ定義 `cron`(`src/lib/cron/plugs/setupServices/cron.ts`、常に出る)の手順。定期処理の API(`/api/cron/<名前>`)を呼べる者を絞る秘密を env に置く。
 
 ## 仕組み
 
@@ -23,7 +23,7 @@
    - 作った値は画面に出さない
 2. 本番: `.env.production` の値をホスティング側の環境変数に置く。Vercel なら `pnpm ops vercel env-add CRON_SECRET production`(値は標準入力)。preview でも cron を動かすなら preview にも置く
 3. 次のデプロイから効く(置いただけでは今動いているデプロイは変わらない)
-4. `vercel.json` の `crons` を生成してコミットする: `pnpm generate cron -- --plan hobby` か `--plan pro`(プランを省けば repo.json の `vercel.plan`。新しい fork は `/fork-init` が済ませる)
+4. `vercel.json` の `crons` を生成してコミットする: `pnpm generate cron -- --plan hobby` か `--plan pro`(プランを省けば repo.json の `vercel.plan`。新しい fork は `/settle` が済ませる)
 
 ## 人にしかできない場面
 
