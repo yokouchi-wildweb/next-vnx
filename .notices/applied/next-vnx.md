@@ -641,4 +641,8 @@
 - id:20261123-073356-gate-tests-ship-only | date:2026-12-31T04:52:50Z | commit:b696039c9 | upstream:ceddd5e548e7a7904d63db4d5307aba9b6d59c6e | notes:fixes the build phase stopping on Vercel (no .git there); it matters for the first deploy after the departure. pnpm build is run once at the tip (D12), not here
 - id:20261123-075046-unshallow-prompts | date:2026-12-31T04:52:50Z | commit:9677347f3 | upstream:f99ac3b8e214d8d2766375cb5be19034962ac731 | notes:the verify line is a check (D357), not run here
 - id:20261123-075857-worktree-base-ask | date:2026-12-31T04:52:50Z | commit:4efce0db3 | upstream:82cd33765cab15d75a9406d9506f5e3b7021f4fc | notes:the verify line is a check (D357), not run here
+- id:20261123-111811-ai-config-comment | date:2026-12-31T04:52:52Z | commit:340d647af | upstream:7fbbd56f8afaddba95e03affc6c712366322a444 | notes:-
+- id:20261123-111903-primitives-slot-wins-checkpoint-at | date:2026-12-31T04:52:52Z | commit:9fc0cb9df | upstream:f29919e67534ca1c3b0f51b5cdcfb6d67348e3c9 | notes:verify is for forks behind 85cdcf448, not applicable
+- id:20261123-111914-admin-sp-sidebar-focus | date:2026-12-31T04:52:52Z | commit:7111cf8af | upstream:a02607f9ea236c4bbdc7e337e75504e065ea0abe | notes:the render test of verify belongs to the ship tools
+- id:20261123-111856-acquisition-reverse-case | date:2026-12-31T04:52:52Z | commit:ffdcd7aba | upstream:14fb097164c1c3cd721e4d61dace54725db025db | notes:pnpm ops features list run: userAcquisition closed
 - id:pick-45983b2735e6 | date:2026-12-31T04:06:45Z | commit:a96003473 | upstream:eebfcb47968c09dedef04af54ee41d19c25ed653 | picked:45983b2735e6f47eef234ca897eef711441db1aa | notes:pick after yard (workflow/skills: #14 legacy-read-states-fix の直し（touches:.claude/skills/flux/relay.md）)
