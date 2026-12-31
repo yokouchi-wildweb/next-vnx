@@ -1,6 +1,8 @@
 // src/lib/setup/types.ts
 // 外部サービスのセットアップ定義(SetupService)の型。定義は字面だけで書き、道具が構文木で読む(実行しない)。値は持たない
 
+import type { SETUP_CATEGORIES } from "./categories.mjs";
+
 /** 定義が出る条件。どれにも当たらない定義は「使っていない」として出す(印なし) */
 export type SetupNeed = {
   /** 選択表で選ばれていれば出す実装の名前 "<口>.<実装>"(例 "mail.resend") */
@@ -9,6 +11,11 @@ export type SetupNeed = {
   feature?: readonly string[];
   /** 常に出す(どのリポも要るサービス) */
   always?: true;
+  /**
+   * 用途が 1 つでも開いていれば出す外部の提供元の名前(lib authBackend の増設点 connectionProviders の項目の名前、例 "google")。
+   * 開いた用途の判定は auth の持ち物で、lib は名前だけ持つ(事実は pnpm ops setup status が集めて渡す)
+   */
+  connection?: readonly string[];
 };
 
 /** 環境変数の値の手に入れ方 */
@@ -37,6 +44,9 @@ export type SetupEnvEntry = {
 /** env ファイルの段: .env.development = development、.env.production = production */
 export type SetupEnvStage = "development" | "production";
 
+/** セットアップ定義の区分(状況の表の行)。名前の正は語彙 ./categories.mjs の SETUP_CATEGORIES で、ここはそこから導くだけ */
+export type SetupCategory = (typeof SETUP_CATEGORIES)[number]["id"];
+
 /** 人にしかできない場面(エージェントが代われない所) */
 export type HumanOnlyScene =
   /** サービスへのログイン・アカウント作成 */
@@ -52,6 +62,10 @@ export type HumanOnlyScene =
 export type SetupService = {
   /** 定義の見出し(1 行) */
   title: string;
+  /** 表の採用サービスに出す短い名前(例 "Neon"・"Resend")。title は長い見出しで、未設定の内訳に出す */
+  label: string;
+  /** 区分(状況の表の行。語彙 SETUP_CATEGORIES のどれか) */
+  category: SetupCategory;
   /** 定義が出る条件 */
   need: SetupNeed;
   /** この定義の前に済ませる定義の名前 */

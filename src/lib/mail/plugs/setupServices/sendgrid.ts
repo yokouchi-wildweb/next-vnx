@@ -5,6 +5,8 @@ import type { SetupService } from "@/lib/setup/points";
 
 export const service: SetupService = {
   title: "SendGrid(メールの送信)",
+  label: "SendGrid",
+  category: "mail",
   need: { backend: ["mail.sendgrid"] },
   env: {
     SENDGRID_API_KEY: { how: "console", secret: true },

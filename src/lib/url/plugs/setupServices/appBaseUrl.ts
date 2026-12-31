@@ -6,6 +6,8 @@ import type { SetupService } from "@/lib/setup/points";
 
 export const service: SetupService = {
   title: "アプリの公開 URL(APP_BASE_URL)",
+  label: "アプリの公開 URL",
+  category: "url",
   need: { always: true },
   env: {
     APP_BASE_URL: {
