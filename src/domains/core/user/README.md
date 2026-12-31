@@ -31,6 +31,15 @@
 
 ステータス遷移の記録は ステータス遷移履歴(表 = [API.md「ステータス遷移履歴の表」](./API.md#ステータス遷移履歴の表user_status_histories)、記録の仕組み = [Internals.md「ステータス遷移履歴」](./Internals.md#ステータス遷移履歴user_status_histories))、操作の監査は audit_logs（`user.withdrew` / `user.status.changed` 等）が担う。
 
+### 他のドメインから users を書く
+
+users の行を書くのは `services/server` だけ(状態の履歴と節目 userLifecycle を必ず通すため)。他のドメインは `userBase` も `UserTable` の書き込みも使わず、`userService` の名前のある入口を呼ぶ:
+
+- 状態: 管理者の変更 `changeStatus(input, tx?)` / 退会 `withdrawUser({ userId, fromStatus, trigger, tx })`(tx 必須)/ 休会 `pauseUser({ userId, fromStatus, tx? })`(inactive、trigger `self_pause`)/ 復帰 `reactivateUser({ userId, fromStatus, tx? })`(active、trigger `self_reactivate`)。どれも状態と履歴(節目 statusChanged)を 1 つの節目の TX で書く。tx を渡すなら一番外は `withUserLifecycleTransaction`。どの状態から休会・復帰できるかの判定と監査(`user.paused` 等)は呼び手(accountLifecycle)の業務の決まり
+- セッション失効の境界: `invalidateSessionBoundary(userId, tx?)` が `sessions_invalidated_at` を今にして時刻を返す(それより前の JWT が無効になる)。提供元の側の失効と監査は auth の `invalidateSessionsForUser`(banned / security_locked への遷移では auth の userLifecycle の項目が TX の中でこれを呼ぶ)
+- 提供元のアカウント(メール・電話番号の同期、物理削除の時の削除)は user が呼ばない: auth の userLifecycle の項目 `providerAccount` が節目の TX の中で行う。行は `findProviderAccount(userId, tx?)`(提供元の欄だけ、TX の中の書いたばかりの値、論理削除済みも)で読む
+- `update` / `updateSelf` は status を書かない: status を渡すと 400(黙って捨てない)
+
 ## Usage
 
 ### ロールを足す
@@ -89,7 +98,7 @@ fork で親の持ち物（基準にある JSON。持ち主は所有の道具の 
 // <fork のドメイン>/plugs/adminBulkActions/userStatus.tsx
 export const bulkAction: UserAdminBulkActionItem = { ...bulkUserStatusAction<User, AdminBulkActionAccess>({ key: "userStatus", lists: ["general"], order: 50 }), domain: "user" };
 ```
-- 1 人ずつ `changeStatus` と同じ道: users の更新・遷移の履歴(trigger `admin_change_status`)・監査 `user.status.changed` を 1 人 1 transaction で書き、確定の後に banned / security_locked のセッション失効とロック解除の監査(`afterStatusChange`)。1 人の失敗は他の人を戻さない
+- 1 人ずつ `changeStatus` と同じ道: users の更新・遷移の履歴(trigger `admin_change_status`)・監査 `user.status.changed` を 1 人 1 transaction で書き、確定の後にロック解除の監査(`afterStatusChange`)。banned / security_locked のセッション失効は節目 statusChanged の auth の項目(境界時刻は同じ transaction、提供元の失効と監査は確定の後)。1 人の失敗は他の人を戻さない
 - 変えられる先: `active` / `inactive` / `suspended` / `banned` / `security_locked`。`withdrawn`(退会の流れ `withdraw` がある)と `pending`(登録の途中)は先に止める
 - 飛ばす: 知らない id・削除済み・既にその状態・`--from` でない・管理者のカテゴリのロール(管理者は 1 人ずつの画面で)
 - `changeStatus(input, tx?)`: tx を渡すと更新・履歴・監査はその transaction の中で書き、確定の後の処理はしない(呼び手が commit の後に `afterStatusChange(before, newStatus, reason)` を呼ぶ)
@@ -392,7 +401,7 @@ const SORT_OPTIONS = [...DEFAULT_USER_LIST_SORT_OPTIONS, { label: "保有コイ�
 
 ## Extension
 
-- マイページのアカウントの項目・マイページのメニュー・退会時のクリーンアップハンドラ・登録の完了のメール: `Extension.md`(この README の Extension を分けた文書)
+- マイページのアカウントの項目・マイページのメニュー・利用者の節目(拡張点 userLifecycle)・登録の完了のメール: `Extension.md`(この README の Extension を分けた文書)
 - 管理のユーザー管理モーダルのタブ: `Extension.md`「管理のユーザー管理モーダルのタブ(拡張点 userAdminManageTabs)」
 - 表示名の予約名: `Extension.md`「表示名の予約名プロバイダ(拡張点 userReservedNames)」
 - 管理一覧の一括操作: 受け口 `adminBulkActions/`(Usage「一括更新」)
@@ -406,7 +415,6 @@ const SORT_OPTIONS = [...DEFAULT_USER_LIST_SORT_OPTIONS, { label: "保有コイ�
 ## Verification
 
 - `pnpm test src/domains/core/user`(マイページのメニュー・アバター・一般ユーザー一覧・管理モーダル)
-- パスワードの振り分け: `pnpm test src/domains/core/user/services/server/helpers/passwordChange.test.ts`
 - 表示名の判定: `pnpm test src/domains/core/user/services/server/helpers/nameAvailability.test.ts`(DB 不要な判定だけ。同時実行の直列化と SQL の判定スコープは対象外)
 - 外部の身元から作る口: `pnpm test src/domains/core/user/services/server/registration/createFromProvider.test.ts`
 - 登録の完了のメールの文面: `pnpm test src/domains/core/user/messages`

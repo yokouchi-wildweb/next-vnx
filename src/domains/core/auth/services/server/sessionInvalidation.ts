@@ -1,11 +1,7 @@
 // src/domains/core/auth/services/server/sessionInvalidation.ts
 
-import { eq } from "drizzle-orm";
-
 import { auditLogger } from "@/domains/core/auditLog/services/server";
-import { UserTable } from "@/domains/core/user/entities/drizzle";
-import { userBase as userBase } from "@/domains/core/user/services/server/userBase";
-import { db } from "@/lib/drizzle";
+import { userService } from "@/domains/core/user/services/server/userService";
 
 import { getAuthOperations } from "./authPort";
 
@@ -38,28 +34,31 @@ export type InvalidateSessionsForUserInput = {
  * 対象ユーザーの全セッションを失効させる。
  *
  * 動作:
- * 1. users.sessions_invalidated_at を now() に更新
+ * 1. users.sessions_invalidated_at を now() に更新(user の userService.invalidateSessionBoundary)
  *    → resolveSessionUser が次回検証時に JWT.iat < sessions_invalidated_at で null を返す
  * 2. 提供元の側のログインを失効 (口 auth の revokeSessions。Firebase = リフレッシュトークンの revoke、best-effort)
  *    → Firebase Storage 等の直接アクセスも遮断
  * 3. 監査ログ auth.session.invalidated を bestEffort で記録
  *
- * 呼び出し元: パスワード変更 (update wrapper) / status=banned,security_locked 遷移 (changeStatus wrapper)。
+ * 呼び出し元: パスワード変更 (update wrapper)。
+ * status=banned,security_locked への遷移は auth の userLifecycle の項目 plugs/userLifecycle/sessionInvalidation.ts が
+ * 同じ 2 段を節目に分けて行う(1 を遷移の TX の中、2・3 = completeSessionInvalidation をコミットの後)。
  */
-export async function invalidateSessionsForUser({
+export async function invalidateSessionsForUser(input: InvalidateSessionsForUserInput): Promise<void> {
+  // 1. DB の境界時刻を更新(users を書くのは user のサービスだけ)
+  await userService.invalidateSessionBoundary(input.userId);
+  await completeSessionInvalidation(input);
+}
+
+/**
+ * 境界時刻を書いた後の残り: 2. 提供元の側のログインの失効 (best-effort) と 3. 監査ログ。
+ * 境界時刻を TX の中で書いた呼び手(userLifecycle の項目)は、コミットの後にこれだけを呼ぶ
+ */
+export async function completeSessionInvalidation({
   userId,
   providerUid,
   reason,
 }: InvalidateSessionsForUserInput): Promise<void> {
-  const now = new Date();
-
-  // 1. DB の境界時刻を更新
-  await db
-    .update(UserTable)
-    .set({ sessionsInvalidatedAt: now, updatedAt: now })
-    .where(eq(UserTable.id, userId));
-  userBase.invalidateRequestMemo();
-
   // 2. 提供元の側のログインの失効 (best-effort)
   if (providerUid) {
     try {

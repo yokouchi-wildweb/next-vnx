@@ -2,9 +2,9 @@
 
 import type { User } from "@/domains/core/user/entities";
 import { auditLogger } from "@/domains/core/auditLog/services/server";
-import { recordStatusTransition } from "@/domains/core/user/services/server/statusHistory";
+import { withUserLifecycleTransaction } from "@/domains/core/user/services/server/lifecycle";
+import { userService } from "@/domains/core/user/services/server/userService";
 import { DomainError } from "@/lib/errors";
-import { userBase } from "@/domains/core/user/services/server/userBase";
 
 export type PauseResult = {
   user: User;
@@ -19,7 +19,7 @@ export type PauseResult = {
  * actor は AsyncLocalStorage 経由で routeFactory から自動注入される。
  */
 export async function pause(userId: string): Promise<PauseResult> {
-  const user = await userBase.get(userId);
+  const user = await userService.get(userId);
 
   if (!user) {
     throw new DomainError("ユーザーが見つかりません", { status: 404 });
@@ -35,24 +35,21 @@ export async function pause(userId: string): Promise<PauseResult> {
 
   const beforeStatus = user.status;
 
-  const updatedUser = await userBase.update(userId, {
-    status: "inactive",
-  } as Partial<User>);
+  // 状態・状態の履歴(節目 statusChanged、user の userService.pauseUser)・監査を 1 つの節目の TX で
+  const updatedUser = await withUserLifecycleTransaction(undefined, async (tx) => {
+    const updated = await userService.pauseUser({ userId, fromStatus: beforeStatus, tx });
 
-  await recordStatusTransition({
-    userId,
-    fromStatus: beforeStatus,
-    toStatus: "inactive",
-    trigger: "self_pause",
-  });
+    await auditLogger.record({
+      targetType: "user",
+      targetId: userId,
+      subjectUserId: userId,
+      action: "user.paused",
+      before: { status: beforeStatus },
+      after: { status: "inactive" },
+      tx,
+    });
 
-  await auditLogger.record({
-    targetType: "user",
-    targetId: userId,
-    subjectUserId: userId,
-    action: "user.paused",
-    before: { status: beforeStatus },
-    after: { status: "inactive" },
+    return updated;
   });
 
   return {
