@@ -2,13 +2,12 @@
 paths:
   - "src/domains/**/domain.json"
   - "src/domains/**/entities/*/entity.json"
-  - "src/domains/**/cache.json"
   - "**/*.role.json"
   - "**/*.profile.json"
   - "src/domains/**/entities/*/entity.override.ts"
 ---
 # domain-definition
-> **ROLE**: loaded when writing a domain's declaration (domain.json, entities/\<registration\>/entity.json), cache.json, role / profile JSON or entity.override.ts | holds the domain-definition rules (commands, roles, field types, config utils; reading domain config from parts → components.md domain_config)
+> **ROLE**: loaded when writing a domain's declaration (domain.json, entities/\<registration\>/entity.json), role / profile JSON or entity.override.ts | holds the domain-definition rules (commands, roles, field types, config utils; reading domain config from parts → components.md domain_config)
 > Tier1-owned: forks never edit (gap → /order next-starter)
 
 declaration: one domain = \<domain\>/domain.json (domainConfigVersion "2.0" + label only) + one entities/\<registration\>/entity.json per table (table and registration keys; `generate` lives here, D337) | no table = no registration
@@ -23,6 +22,8 @@ roles: added roles src/domains/core/user/roles/*.role.json, core roles (admin, u
 media_collection: several media per record → a mediaCollection field (collection.registration = the child), never a new mediaUploaderMulti text[] column (existing multi columns keep working) | ref: src/domains/README.md, src/lib/crud/collections/README.md
 - the child is a registration in the owner's domain (entities/\<child\>/), never a domain of its own: pnpm generate domain writes and wires it | ownership = the owner's field + the same domain + the child's required CASCADE belongsTo, no mark
 field_types: a fieldType's meaning (column, Zod, TS, form default, check group, datetime) = only the table src/lib/domain/fields/fieldTypes.mjs (fieldTypeSpec / helpers) | never compare or list fieldType names outside it (lint field-type-guard: error in Tier1, warn in forks) | ref: src/lib/domain/README.md
-cache_declaration: a shared read cache is declared per domain (the primary registration's entity.json "cache", a domain without a registration: the same shape in \<domain\>/cache.json, never both) → `pnpm generate cache` writes services/server/cachedReads.ts | shape, lifetime caps, readsDomains → src/domains/README.md cache | checked by pnpm check domain (generate false domains too)
+cache_declaration: a read's cache lives in its owner's declaration (D353) → `pnpm generate cache` writes services/server/\<registration\>CachedReads.ts | shape, lifetime caps, readsDomains → src/domains/README.md cache | checked by pnpm check domain (generate false too)
+- a registration's standard reads → its entities/\<registration\>/entity.json "cache" (every registration, no domain-wide default) | fork: entity.override.ts "cache" replaces it
+- a read spanning registrations → domain.json "cache.reads" (vocabulary pending) | no cache.json
 - a hand-managed registration's \<registration\>Base.ts passes createCrudService `cacheTags: { domain: "<camel>" }` itself (generate true: pnpm generate domain writes it)
 config_utils: src/lib/domain/ (extractFields, getRelationsOf and the other *Of functions take a domain copy; client index.ts, server server.ts)

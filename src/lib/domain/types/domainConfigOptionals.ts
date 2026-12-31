@@ -40,8 +40,9 @@ export type DomainConfigOptionals = {
     name?: string;
     // インデックス方式（gin / gist など）。省略 = btree
     using?: string;
-    // 列ごとの演算子クラス（例: { title: "gin_trgm_ops" }）
-    opclass?: Record<string, string>;
+    // 列ごとの演算子クラス（例: { title: "gin_trgm_ops" }）。Partial なのは、索引ごとに鍵の違う entity.json を JSON の import で読むと、
+    // TypeScript が他の索引の鍵を `?: undefined` で足すため(metadataBinding と同じ)
+    opclass?: Readonly<Partial<Record<string, string>>>;
     // ユニークの索引（ユニークは索引だけで書く）
     unique?: boolean;
     // 降順の列（fields のうち）
@@ -64,7 +65,7 @@ export type DomainConfigOptionals = {
     write?: string | { roles?: string[]; roleCategories?: string[] };
     operations?: Record<string, string | { roles?: string[]; roleCategories?: string[] }>;
   };
-  // 共有の読みのキャッシュの宣言（domain.json の無いドメインは同じ形の <domain>/cache.json）。
+  // この登録の共有の読みのキャッシュの宣言（どの登録も自分の entity.json に、fork は entity.override.ts の cache、D353）。
   // JSON インポートの型推論（string）と相性を保つため緩い型で宣言する。厳密な型は ./cache の DomainCacheDeclaration、
   // 形と上限の検査は scripts/structure/domain/checks/cache.mjs（pnpm check domain）
   cache?: {

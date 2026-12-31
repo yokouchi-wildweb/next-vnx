@@ -32,7 +32,7 @@
 | `access` | 下の決まり |
 | `requires` | entity.json の `requires`(門番の依存の検査も読む) |
 
-- `access`: 生成する登録 = `apiAccess` の read / write(無ければ ADMIN_ONLY)+ `truncateAll` は管理者 + `export` / `import` は `useImportExport: true` のときだけ管理者、それ以外は `"none"`、その上に `apiAccess.operations` の書いた鍵(書いた鍵が勝つ)。手で持つ登録(`"generate": false`)= `apiAccess` をそのまま(生成の既定を重ねない。管理データ操作を開くなら `apiAccess.operations` に書く)。組み方は `scripts/structure/registry/serviceRegistry/access.mjs` の `accessOfDeclaration`
+- `access`: 生成する登録 = `apiAccess` の read / write(無ければ ADMIN_ONLY)+ `truncateAll` は管理者 + `export` / `import` は `useImportExport: true` のときだけ管理者、それ以外は `"none"`、その上に `apiAccess.operations` の書いた鍵(書いた鍵が勝つ)。手で持つ登録(`"generate": false`)= `apiAccess` をそのまま(生成の既定を重ねない。管理データ操作を開くなら `apiAccess.operations` に書く)、`apiAccess` が無ければ ADMIN_ONLY + 管理データ操作は全部 `"none"`。組み方は `scripts/structure/registry/serviceRegistry/access.mjs` の `accessOfDeclaration`
 - `service` は CRUD の全メソッドを持つサービスを返す(通常は `<登録名>Service` = base + wrappers)。`pnpm test scripts/structure/registry/serviceRegistry/serviceRegistry.test.mjs` が Drizzle 版の全行に `getTableName` / `getIdColumnName` / `truncateAll` / `searchWithDeleted` を求める
   - **base の一部だけを見せる入口のサービス(読み取り専用など)は通らないので、`service` は base を指す**(auditLogFailed の `{ "file": "auditLogFailedBase", "export": "auditLogFailedBase" }`)
   - base を指すと、登録表を通る全経路(汎用 API `/api/<key>/**`・全件削除・データ移行・サーバー内の `getService`)が base 全体を使い、入口の絞り込みは効かない → `access` は `INTERNAL_ONLY` にするか、base 全体に許してよい操作だけを開く。入口のサービスはそのドメイン専用のルートから使い続ける
@@ -43,7 +43,7 @@
 - client: 写し（上の節）を読む。宣言（domain.json と entities/<登録名>/entity.json）は import しない（lint `import-boundaries/client-no-domain-json`、全 Tier error。import()・export from・型も）。client = `"use client"` のファイルか `components/`・`hooks/`・`_components/` の下のファイル。`_components/` の下で `"use client"` の無い `*Screen.tsx` と `loader.ts` は server の差し替えなので対象外。写しに無いキーが本当に要るときは理由を書いて eslint-disable。
   - 手持ちの部品の移行は `node .notices/20261101-121000-domain-display-client.domain-json-client-display.mjs`（確かめられないファイルは書き換えず一覧に出す）。`getRelationsOf` / `getBelongsToRelationsOf` / `getBelongsToManyRelationsOf` / `getHasManyRelationsOf` / `hasRelationsOf` は写しを受ける。文字列のドメイン名を受ける関数は無い
 - server、自分のドメインだけ: 自分の登録の `entities/<登録名>/entity.json` を import し `normalizeEntityDeclaration` を通す（<登録名>Base の形。client は写しが変換済みなので呼ばない）
-- server、全ドメイン: `src/wiring/domainConfig.ts` の `getDomainConfig` / `hasDomainConfig`(全ドメインの主の登録の entity.json)。`domainConfigRegistry` は server-only で、client から届くと build が止まる。lib は `createDomainConfigLookup(表)` の汎用版だけを持ち、登録表を import しない
+- server、全ドメイン: `src/wiring/domainConfig.ts` の `getDomainConfig` / `hasDomainConfig`(全ての登録の entity.json。キー = 主の登録はフォルダ名、ほかの登録は登録名の snake_case。書いていない鍵の既定 = `singular` は登録名の snake_case、`label` は主の登録が domain.json の label・ほかの登録が登録名、`fields` は [])。`domainConfigRegistry` は server-only で、client から届くと build が止まる。lib は `createDomainConfigLookup(表)` の汎用版だけを持ち、登録表を import しない
 
 ### 型(fieldType)を足す・廃止する
 
@@ -75,7 +75,7 @@
 | `table` | string(省略 = snake(plural)) | `"users"` |
 | `primaryKey` | `{ columns, name? }`(省略 = idType の id 列) | 複合の主キー・名前の主キー |
 | `foreignKeys` | `[{ columns, references: { table, columns }, onDelete?, onUpdate?, name? }]` | relations で言えない FK(名前つき・同じ相手への 2 本目・自己参照) |
-| `indexes[]` の `unique`・`desc`・`expression`・`expressions` | `unique: true`・`desc: [列]`(降順)・`expression: "<SQL の式>"`(列の代わり)・`expressions: ["<式>", …]`(2 つ以上の式の部分、`fields`・`expression` と並べない) | 名前つき・部分のユニーク(ユニークはこの形だけ、`compositeUniques` は entity.json に無い)・`lower(btrim(name))`・`(a->>'x')`, `(b)::date` |
+| `indexes[]` の `unique`・`desc`・`expressions` | `unique: true`・`desc: [列]`(降順)・`expressions: ["<SQL の式>", …]`(列の代わりの式、部分ごとに 1 つ。式 1 つの索引も並び 1 つで書く、`fields` と並べない) | 名前つき・部分のユニーク(ユニークはこの形だけ、`compositeUniques` は entity.json に無い)・`lower(btrim(name))`・`(a->>'x')`, `(b)::date` |
 | `checks` | `[{ name, sql }]` | check 制約 |
 | `enums` | `[{ name, values }]` か `[{ name, valuesFrom: { file, export } }]` | pgEnum。設定から値を作る物は値を写さず名指す(照らしは読み込んだ値で比べる) |
 | `relations[].unique` | `true` | belongsTo の外部キーの列のユニーク(1 対 1) |
@@ -90,7 +90,7 @@
 
 ## Extension
 
-- fork が core の access を変える: 登録のフォルダ `entities/<登録名>/entity.override.ts`(fork 所有、entity.json の隣)。`export const entityOverride = { apiAccess: <access> } satisfies EntityOverride` で登録表のその行の access を丸ごと置き換える(生成の既定は重ねない)。拡張点の宣言 `extensionPoints.ts` の `entities`、差し替えられる鍵は `apiAccess` だけ。登録表が静的に読む
+- fork が core の access を変える: 登録のフォルダ `entities/<登録名>/entity.override.ts`(fork 所有、entity.json の隣)。`export const entityOverride = { apiAccess: <access> } satisfies EntityOverride` で登録表のその行の access を丸ごと置き換える(生成の既定は重ねない)。`cache: <宣言>`(字面)はその登録の共有の読みのキャッシュの宣言を丸ごと置き換える(pnpm generate cache が読む、D353)。拡張点の宣言 `extensionPoints.ts` の `entities`、差し替えられる鍵は `apiAccess`・`cache`。登録表が静的に読む
   - 静的 import: 型だけの import(`import type`・名前がすべて `type`)はどこからでも可。値の import は**値だけのファイル**からだけ(`pnpm check registry`、判定 `scripts/structure/registry/serviceRegistry/discover.mjs` の `checkOverrideStaticImports`)。値だけのファイル = 文が 型だけの import・値だけのファイルからの値の import と再 export・型の宣言・`const <名> = <値の式>`・`export default <値の式>` だけのファイル。値の式 = リテラル・定数か import した名前の参照・それらの object / 配列 / spread。関数・呼び出し・`new`・副作用の import・`let` / `var`・`enum`・`class` は不可。推移的に確かめ、解けない指定子(パッケージ・無いファイル)は不可
   - 上流の権限の型と定型 `@/lib/domainAccess` はこの決まりで通る。`@/lib/domain` の入口は値を読まない(型だけ)。fork が自分の権限の定型を持つなら、自分のドメインの `constants/` などに値だけのファイルとして置いて import する
 - 業務ドメインの access は登録の entity.json の `apiAccess`(`apiAccess.commands` も)
@@ -108,7 +108,7 @@
 `pnpm check registry` が失敗する条件と直し方（メッセージにも出る）:
 
 - 生成物の印の無い(手書きの)serviceRegistry.ts → 行を登録の entity.json(fork が core の access を変えるなら entity.override.ts)へ移し、消してから `pnpm generate registry`
-- 登録名の重なり(全ドメインで一意、`registered: false` の登録も同じ名前の空間。両方の entity.json を出す)/ 同じ表が 2 つの登録にある / サービスのファイルが無い / 登録の無い `services/server/<名前>Base.ts`(`<名前>` の登録が無い) / `storageBindingFor` の第 1 引数(record_type)がキーに無い / 上書きが読めない・許可外の静的 import・`registered: false` の登録の上書き
+- 登録名の重なり(全ドメインで一意、`registered: false` の登録も同じ名前の空間。両方の entity.json を出す)/ 同じ表が 2 つの登録にある / サービスのファイルが無い / 登録の無い土台 `services/server/<名前>Base.ts`(`<名前>` の登録が無く、中身が表のサービスを作る `createCrudService` / `createFirestoreCrudService` を呼ぶ物。その名の手の助けは数えない) / `storageBindingFor` の第 1 引数(record_type)がキーに無い / 上書きが読めない・許可外の静的 import・`registered: false` の登録の上書き
 - 表・主キーの物理名の形(空・63 文字超・引用符や空白入り)。値が実物と同じかは `pnpm check registry` では見ない(`pnpm test scripts/structure/registry/serviceRegistry/serviceRegistry.test.mjs`)
 
 生成器: `scripts/structure/registry/serviceRegistry/{discover,generate,check}.mjs`（plain node。cron の generate / check と同じ 3 分割）。
