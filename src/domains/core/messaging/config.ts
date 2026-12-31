@@ -82,6 +82,12 @@ export type MessagingConfig = {
    * 並びは lib の MESSAGE_KINDS(管理画面の種別の選択肢はこの順)。読むのは presenters.ts の messageKindLabel / messageKindAdminLabel
    */
   kindLabels: Record<MessageKind, { label: string; adminLabel?: string }>;
+  /**
+   * 宣伝のメールの同意(D229・D230・D232〜D234)。宣伝のメールを送るかは門 messagingPromotionEmail(既定 閉)、この値は文言と保存の長さだけ
+   * - label: 登録の欄と公開の部品のチェックの文言(既定『キャンペーン情報を受け取る』)。同意の履歴には画面に出したラベルの文そのものを残す(版や写しは作らない、D234)
+   * - retainDaysAfterClose: 退会・削除の後に同意の履歴を残す日数(既定 1095 = 3 年)。過ぎたら期限削除の項目(pii)が消す。fork は縮められる
+   */
+  promotionConsent: { label: string; retainDaysAfterClose: number };
 };
 
 const defaults: MessagingConfig = {
@@ -114,6 +120,7 @@ const defaults: MessagingConfig = {
     activity: { label: "アクティビティ" },
     promotion: { label: "プロモーション" },
   },
+  promotionConsent: { label: "キャンペーン情報を受け取る", retainDaysAfterClose: 1095 },
 };
 
 export const messagingConfigDef = defineConfig(defaults, { label: "messaging" });
