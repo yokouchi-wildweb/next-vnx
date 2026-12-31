@@ -1,5 +1,5 @@
 // DB の識別子の決め方（表名・FK 名・enum 名）と PostgreSQL の 63 字制限。
-// 表の定義（render/entities/drizzle）と登録（render/registry/domainEntry の table）が同じ値になるよう、両方がここを使う。
+// 表の定義（render/entities/drizzle）と登録表の行の table（scripts/structure/registry/serviceRegistry/discover.mjs）が同じ値になるよう、両方がここを使う。
 
 import { toPascalCase, toSnakeCase } from "../../../../src/lib/stringCase/index.mjs";
 
@@ -7,9 +7,9 @@ import { toPascalCase, toSnakeCase } from "../../../../src/lib/stringCase/index.
 export const PG_MAX_IDENTIFIER_LENGTH = 63;
 
 /**
- * 表の物理名 = domain.json の plural（無ければドメイン名）の snake_case
+ * 表の物理名 = entity.json の plural（無ければドメイン名）の snake_case
  * @param {string} domain ドメイン名（camelCase / snake_case のどちらでも）
- * @param {{ plural?: string } | null | undefined} config domain.json
+ * @param {{ plural?: string } | null | undefined} config 登録の entity.json
  */
 export function domainTableName(domain, config) {
   const normalized = toSnakeCase(domain) || domain;

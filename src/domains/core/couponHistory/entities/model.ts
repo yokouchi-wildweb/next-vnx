@@ -1,9 +1,5 @@
-// src/domains/couponHistory/entities/model.ts
+// 生成物・編集不可: pnpm generate registry が src/domains/core/couponHistory/entities/*/model.ts の並びから生成する
+// src/domains/core/couponHistory/entities/model.ts
+// 登録ごとのフォルダ(entities/<登録名>/model.ts)を集めるだけの入口(import の道を変えないため)。中身は各登録のフォルダに書く
 
-export type CouponHistory = {
-  id: string;
-  coupon_id: string;
-  redeemer_user_id: string | null;
-  metadata: any;
-  createdAt: Date | null;
-};
+export * from "./couponHistory/model";

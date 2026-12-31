@@ -9,8 +9,8 @@ import { and, ilike, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import { UserTable } from "@/domains/core/user/entities/drizzle";
-import { normalizeDomainJsonConfig } from "@/lib/domain";
-import rawUserConf from "@/domains/core/user/domain.json";
+import { normalizeEntityDeclaration } from "@/lib/domain";
+import rawUserConf from "@/domains/core/user/entities/user/entity.json";
 import type { BoundedSearchParams, PaginatedResult, WithOptions, WhereExpr } from "@/lib/crud";
 import type { ExtraWhereClause } from "@/lib/crud/server";
 import type { User } from "@/domains/core/user/entities";
@@ -28,7 +28,7 @@ export type SearchWithProfileParams = BoundedSearchParams & WithOptions & ExtraW
  * ユーザー + プロフィールの横断検索。
  *
  * searchQuery が指定された場合:
- * - ユーザーテーブルの searchFields（domain.json）で ILIKE 検索
+ * - ユーザーテーブルの searchFields（登録の entity.json）で ILIKE 検索
  * - 指定ロールのプロフィールテーブルの searchFields（profile.json）で EXISTS + ILIKE 検索
  * - これらを OR で結合
  *
@@ -91,8 +91,8 @@ export async function searchWithProfile(
 
     const pattern = `%${searchQuery}%`;
 
-    // ユーザー側の検索条件（domain.json の searchFields）
-    const userSearchFields: string[] = normalizeDomainJsonConfig(rawUserConf).searchFields ?? [];
+    // ユーザー側の検索条件（entity.json の searchFields）
+    const userSearchFields: string[] = normalizeEntityDeclaration(rawUserConf).searchFields ?? [];
     const userConds = userSearchFields
       .map((field) => {
         const column = (UserTable as any)[field];

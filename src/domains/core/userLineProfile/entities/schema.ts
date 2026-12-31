@@ -1,13 +1,5 @@
-// src/domains/userLineProfile/entities/schema.ts
+// 生成物・編集不可: pnpm generate registry が src/domains/core/userLineProfile/entities/*/schema.ts の並びから生成する
+// src/domains/core/userLineProfile/entities/schema.ts
+// 登録ごとのフォルダ(entities/<登録名>/schema.ts)を集めるだけの入口(import の道を変えないため)。中身は各登録のフォルダに書く
 
-import { z } from "zod";
-
-export const UserLineProfileCreateSchema = z.object({
-  userId: z.string().uuid(),
-  lineUserId: z.string().min(1),
-  displayName: z.string().nullish(),
-});
-
-export const UserLineProfileUpdateSchema = z.object({
-  displayName: z.string().nullish(),
-});
+export * from "./userLineProfile/schema";

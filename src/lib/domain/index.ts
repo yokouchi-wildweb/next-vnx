@@ -4,7 +4,7 @@
 // Next の外のプログラム(scripts・eslint-rules)→ "./node"(node.mjs)。権限の型と定型は別の lib @/lib/domainAccess。
 // 名前は 1 つずつ書く(export * にしない: tsx でテストが入口を読むとき名前が見えなくなる。入口の契約をここで読める)
 
-// types: domain.json の形・写し・関連・登録表の型
+// types: 宣言(登録の entity.json)の形・写し・関連・登録表の型
 export type { DomainDisplay, DomainDisplayField, DomainDisplayFieldGroup, DomainDisplayRelation } from "./types/display";
 export type { DomainInfo, DomainInfoWithCount } from "./types/domain";
 export type { DomainConfig, DomainConfigRelation } from "./types/domainConfig";
@@ -13,19 +13,18 @@ export type { DomainField, DomainFieldCollection, DomainFieldOption, DomainField
 export type { DomainFieldInfo } from "./types/field";
 export type { JunctionTableInfo } from "./types/junction";
 export type {
-  DomainEntries,
-  DomainEntryOverrides,
   DomainRegistry,
   DomainRegistryEntry,
   DomainService,
   DomainServiceLookup,
+  EntityOverride,
 } from "./types/registry";
 export type { HasManyRelationInfo, RelationInfo, RelationType } from "./types/relation";
 
-// definition: domain.json の読み方・権限の解決・データ操作のコマンド
+// definition: 宣言(domain.json と entity.json)の読み方・権限の解決・データ操作のコマンド
 export { isDomainDataOperation, isGenericApiClosed, resolveAccessRule } from "./definition/apiAccess";
 export { DATA_COMMAND_OPERATIONS, isDataCommand, resolveDataCommand, type DataCommandResolution } from "./definition/dataCommand";
-export { normalizeDomainJsonConfig } from "./definition/normalizeDomainJsonConfig";
+export { normalizeEntityDeclaration } from "./definition/normalizeEntityDeclaration";
 export { createDomainConfigLookup } from "./definition/createDomainConfigLookup";
 
 // relations: リレーション情報と関連の選択肢の決まり(relationOptions.mjs は "./node" からも出る)

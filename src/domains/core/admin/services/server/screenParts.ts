@@ -50,7 +50,7 @@ type AdminParts<TProps, TKey extends readonly LoaderKeyValue[], TData> = PageLoa
 /** 登録表の entry の access を操作ごとに解く（未登録はモジュール読み込み時に throw = 生成・配線のミスを即座に出す） */
 function domainAccess(domainKey: string, operation: DomainApiOperation, operationType: "read" | "write"): DomainApiAccessRule {
   if (!hasServiceFrom(serviceRegistry, domainKey)) {
-    throw new Error(`管理画面の loader: ドメイン "${domainKey}" が serviceRegistry に無い(登録は services/server/domainEntry.ts)`);
+    throw new Error(`管理画面の loader: ドメイン "${domainKey}" が serviceRegistry に無い(登録は entities/<登録名>/entity.json)`);
   }
   return resolveAccessRule(serviceRegistry[domainKey].access, operation, operationType);
 }
@@ -64,11 +64,11 @@ async function serviceWith<TService>(domainKey: string, method: string): Promise
   return service as TService;
 }
 
-/** 関連先（domain.json の表記）の list の access と取得。引けなければ throw */
+/** 関連先（entity.json の relations の表記）の list の access と取得。引けなければ throw */
 function relationTarget(domain: string): AdminRelationTarget {
   const key = toCamelCase(domain);
   if (!hasServiceFrom(serviceRegistry, key)) {
-    throw new Error(`管理画面の関連選択肢: 関連先ドメイン "${domain}" が serviceRegistry に無い(登録は services/server/domainEntry.ts)`);
+    throw new Error(`管理画面の関連選択肢: 関連先ドメイン "${domain}" が serviceRegistry に無い(登録は entities/<登録名>/entity.json)`);
   }
   return {
     access: resolveAccessRule(serviceRegistry[key].access, "list", "read"),
@@ -107,7 +107,7 @@ export type AdminEditScreenProps = {
 };
 export type AdminEditScreenLoaded<T> = AdminEditScreenData<T> & { relationFallback: AdminRelationOptionsFallback };
 
-/** 編集（access = get）。レコードが無ければ 404、保存後の戻り先は ?returnTo=（無ければ fallbackPath）。relations = domain.json（関連選択肢の先読み） */
+/** 編集（access = get）。レコードが無ければ 404、保存後の戻り先は ?returnTo=（無ければ fallbackPath）。relations = 登録の entity.json（関連選択肢の先読み） */
 export function adminEditParts<T>(
   domainKey: string,
   config: { fallbackPath: string; relations?: AdminRelationOptionsConfig },

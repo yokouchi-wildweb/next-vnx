@@ -1,14 +1,5 @@
-// src/domains/walletHistory/entities/form.ts
+// 生成物・編集不可: pnpm generate registry が src/domains/core/walletHistory/entities/*/form.ts の並びから生成する
+// src/domains/core/walletHistory/entities/form.ts
+// 登録ごとのフォルダ(entities/<登録名>/form.ts)を集めるだけの入口(import の道を変えないため)。中身は各登録のフォルダに書く
 
-import { z } from "zod";
-import { WalletHistoryCreateSchema, WalletHistoryUpdateSchema } from "./schema";
-
-export type WalletHistoryCreateAdditional = {
-  // foo: string; フォームに追加する項目
-};
-export type WalletHistoryCreateFields = z.infer<typeof WalletHistoryCreateSchema> & WalletHistoryCreateAdditional;
-
-export type WalletHistoryUpdateAdditional = {
-  // foo: string; フォームに追加する項目
-};
-export type WalletHistoryUpdateFields = z.infer<typeof WalletHistoryUpdateSchema> & WalletHistoryUpdateAdditional;
+export * from "./walletHistory/form";

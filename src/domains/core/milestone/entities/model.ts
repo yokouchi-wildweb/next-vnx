@@ -1,10 +1,5 @@
-// src/domains/milestone/entities/model.ts
+// 生成物・編集不可: pnpm generate registry が src/domains/core/milestone/entities/*/model.ts の並びから生成する
+// src/domains/core/milestone/entities/model.ts
+// 登録ごとのフォルダ(entities/<登録名>/model.ts)を集めるだけの入口(import の道を変えないため)。中身は各登録のフォルダに書く
 
-export type Milestone = {
-  id: string;
-  user_id: string;
-  milestone_key: string;
-  achieved_at: Date;
-  metadata: any | null;
-  createdAt: Date | null;
-};
+export * from "./milestone/model";
