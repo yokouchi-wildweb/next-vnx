@@ -2,13 +2,16 @@
 //
 // LINE のチャネルの値を設定(./config.ts の lineConfig、上書きは src/config/lib/line.config.ts)から読む。lib の中では env を読まない。
 // - 空・undefined = 未設定。ログインのチャネルと Messaging API のチャネルは要る時に読む: 未設定なら投げる
-// - Messaging の秘密(webhook の署名)と LIFF ID は未設定なら undefined(投げない)
+// - Messaging の秘密(webhook の署名)・LIFF ID・友だち追加の URL は未設定なら undefined(投げない)
 
 import { lineConfig, type LineConfig } from "./config";
 
 type ChannelKey = "loginChannelId" | "loginChannelSecret" | "messagingChannelAccessToken" | "messagingChannelSecret";
 
-function valueOf(key: keyof LineConfig): string | undefined {
+/** 呼んだ時に読む関数の鍵(friendAddUrl はそのままの値) */
+type FunctionKey = Exclude<keyof LineConfig, "friendAddUrl">;
+
+function valueOf(key: FunctionKey): string | undefined {
   return lineConfig[key]() || undefined;
 }
 
@@ -44,4 +47,9 @@ export function getLineMessagingChannelSecret(): string | undefined {
 /** LIFF ID（任意。未設定時は undefined を返す） */
 export function getLiffId(): string | undefined {
   return valueOf("liffId");
+}
+
+/** 公式アカウントの友だち追加の URL(任意。未設定は undefined) */
+export function getLineFriendAddUrl(): string | undefined {
+  return lineConfig.friendAddUrl || undefined;
 }
