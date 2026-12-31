@@ -5,6 +5,7 @@
 
 import { and, asc, eq, gt, lt, or } from "drizzle-orm";
 
+import { authBackendStatus, LOCAL_AUTH_ISSUER } from "@/lib/authBackend/server";
 import type { DbTransaction } from "@/lib/crud/server";
 import { db } from "@/lib/drizzle";
 
@@ -13,12 +14,19 @@ import type { AuthIntentRow } from "../../../entities/authIntent/model";
 
 export type OpenIntentInput = {
   operation: AuthIntentOperation;
-  providerType: string;
+  /** 相手のアカウントの発行元(省略 = 選んだ実装のアカウントを今作る)。意図の列 provider_type はここからの読み替え */
+  issuer?: string;
   userId?: string | null;
   accountId?: string | null;
   /** 目標の値(メール・電話)。パスワードは渡さない */
   target?: string | null;
 };
+
+/** 意図の列 provider_type(意図の表の自分の列、照合は読まない): 自前の発行元 = local、ほか = 選んだ実装のアカウントの種類(firebase = email) */
+function intentProviderType(issuer: string | undefined): string {
+  if (issuer === LOCAL_AUTH_ISSUER) return "local";
+  return authBackendStatus.selected === "firebase" ? "email" : authBackendStatus.selected;
+}
 
 /** 閉じ方 */
 type Closing = Exclude<AuthIntentStatus, "pending">;
@@ -36,13 +44,23 @@ export const intentStore = {
       .insert(AuthIntentTable)
       .values({
         operation: input.operation,
-        provider_type: input.providerType,
+        provider_type: intentProviderType(input.issuer),
         user_id: input.userId ?? null,
         account_id: input.accountId ?? null,
         target: input.target ?? null,
       })
       .returning({ id: AuthIntentTable.id });
     return row.id;
+  },
+
+  /** 作成の意図が作ったアカウントの id(作成でない・id の無い意図は null) */
+  async createdAccountOf(id: string, tx?: DbTransaction): Promise<string | null> {
+    const [row] = await (tx ?? db)
+      .select({ operation: AuthIntentTable.operation, accountId: AuthIntentTable.account_id })
+      .from(AuthIntentTable)
+      .where(eq(AuthIntentTable.id, id))
+      .limit(1);
+    return row?.operation === "create_account" ? (row.accountId ?? null) : null;
   },
 
   /** 作ったアカウントの id を足す(② の直後。照合が後始末に使う) */

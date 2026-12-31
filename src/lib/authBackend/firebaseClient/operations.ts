@@ -8,8 +8,6 @@ import {
   AuthCredentialRejectedError,
 } from "../errors";
 import type {
-  ActionCodeInfo,
-  ActionCodeOperation,
   AuthClientOperations,
   AuthClientSession,
   AuthClientSignIn,
@@ -38,12 +36,6 @@ export type FirebaseClientSdk = {
   signInWithCustomToken(token: string): Promise<{ user: FirebaseClientUser }>;
   signOut(): Promise<void>;
   onAuthStateChanged(listener: (user: FirebaseClientUser | null) => void): () => void;
-  verifyPasswordResetCode(code: string): Promise<string>;
-  confirmPasswordReset(code: string, newPassword: string): Promise<void>;
-  checkActionCode(code: string): Promise<{ operation: string; data: { email?: string | null; previousEmail?: string | null } }>;
-  applyActionCode(code: string): Promise<void>;
-  signInWithEmailLink(email: string, url: string): Promise<{ user: FirebaseClientUser }>;
-  updatePassword(user: FirebaseClientUser, newPassword: string): Promise<void>;
   /** onExpired = 人の確認の有効期限切れ(reCAPTCHA の expired-callback) */
   createVerifier(container: string | HTMLElement, onExpired?: () => void): FirebaseClientVerifier;
   /** add: まだ無い電話番号を結ぶ確認を始める(confirm で結ぶ) */
@@ -113,40 +105,11 @@ async function toSignIn(user: FirebaseClientUser): Promise<AuthClientSignIn> {
   return { session: toSession(user), idToken: await user.getIdToken(), app: null };
 }
 
-const OPERATIONS: Record<string, ActionCodeOperation> = {
-  PASSWORD_RESET: "passwordReset",
-  VERIFY_AND_CHANGE_EMAIL: "changeEmail",
-  EMAIL_SIGNIN: "signIn",
-  VERIFY_EMAIL: "verifyEmail",
-};
-
 /** 今のログインが要る操作: 無ければ資格が無いとして拒む */
 function requireUser(sdk: FirebaseClientSdk): FirebaseClientUser {
   const user = sdk.currentUser();
   if (!user) throw new AuthCredentialRejectedError({ cause: new Error("no signed-in user") });
   return user;
-}
-
-/**
- * URL がメールリンクでのログインのリンクか(SDK を読まずに字面で見る: firebase/auth の isSignInWithEmailLink と同じ見方。
- * mode=signIn と oobCode。動的リンクに包まれた link・deep_link_id の中も見る)
- */
-export function isFirebaseEmailSignInLink(url: string): boolean {
-  const seen = new Set<string>();
-  const visit = (candidate: string | null, depth: number): boolean => {
-    if (!candidate || depth > 3 || seen.has(candidate)) return false;
-    seen.add(candidate);
-    let parsed: URL;
-    try {
-      parsed = new URL(candidate);
-    } catch {
-      return false;
-    }
-    const params = parsed.searchParams;
-    if (params.get("mode") === "signIn" && params.get("oobCode")) return true;
-    return visit(params.get("link"), depth + 1) || visit(params.get("deep_link_id"), depth + 1);
-  };
-  return visit(url, 0);
 }
 
 /** 実装 firebase の操作。loadSdk = 呼ぶ時に SDK を読む(1 度読めば同じ物を返してよい) */
@@ -190,41 +153,6 @@ export function createFirebaseAuthClientOperations(loadSdk: () => Promise<Fireba
           return user.getIdToken(true);
         }
         return user.getIdToken();
-      }),
-
-    verifyPasswordResetCode: (code) => mapped(async () => (await loadSdk()).verifyPasswordResetCode(code)),
-
-    confirmPasswordReset: (code, newPassword) => mapped(async () => (await loadSdk()).confirmPasswordReset(code, newPassword)),
-
-    checkActionCode: (code) =>
-      mapped(async (): Promise<ActionCodeInfo> => {
-        const info = await (await loadSdk()).checkActionCode(code);
-        return {
-          operation: OPERATIONS[info.operation] ?? "other",
-          email: info.data.email ?? null,
-          previousEmail: info.data.previousEmail ?? null,
-        };
-      }),
-
-    applyActionCode: (code) => mapped(async () => (await loadSdk()).applyActionCode(code)),
-
-    isEmailSignInLink: isFirebaseEmailSignInLink,
-
-    signInWithEmailLink: (input) =>
-      mapped(async () => {
-        if (!isFirebaseEmailSignInLink(input.url)) {
-          throw new AuthCredentialRejectedError({ cause: new Error("not an email sign-in link") });
-        }
-        const { user } = await (await loadSdk()).signInWithEmailLink(input.email, input.url);
-        return toSignIn(user);
-      }),
-
-    changePassword: (input) =>
-      mapped(async () => {
-        const sdk = await loadSdk();
-        // 今のパスワードでログインし直して本人を確かめ、そのユーザーのパスワードを変える
-        const { user } = await sdk.signInWithEmailAndPassword(input.email, input.currentPassword);
-        await sdk.updatePassword(user, input.newPassword);
       }),
 
     linkPhoneNumber: (input) =>

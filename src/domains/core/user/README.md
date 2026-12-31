@@ -4,6 +4,7 @@
 
 ユーザー管理の core ドメイン。ユーザーテーブル `users`・ロールの定義・状態とその遷移の記録・表示名の規則・退会と削除の後始末を持つ。
 
+- メールは正規化した形で持ち、1 メール 1 アカウント(部分一意 `users_email_uq`、退会・論理削除の行も、D73)。パスワード・ロックの数・ログインの身元は users に無い(auth の身元と資格の表、02-10)
 - 文書の分け方: 一覧と型・口の契約は `API.md`、仕組み(ロールの流れ・利用できる利用者・表示名の一意性・削除・状態の履歴)は `Internals.md`
 
 ### ユーザーステータス
@@ -12,8 +13,8 @@
 
 | ステータス | ラベル | 意味 | 主な遷移元 |
 |-----------|--------|------|-----------|
-| `pending` | 仮登録 | 認証プロバイダ側の登録は済んだが本登録（プロフィール入力等）前 | 新規サインアップ / `withdrawn` からの再入会（`registration/preRegisterFromAuth.ts`） |
-| `active` | 有効 | 通常利用可能 | `pending`・`withdrawn` から本登録（`registration/activate.ts`）、`inactive` から復帰（accountLifecycle の `reactivate.ts`） |
+| `pending` | 仮登録(02-6 で作られなくなった古い行) | 前の流れの本登録の前の行(02-9 の切り替えで消す) | - (本登録の送信が同じ users.id で `active` に戻す) |
+| `active` | 有効 | 通常利用可能 | 本登録フォームの送信・`withdrawn` からの戻り（`registration/createSignupUser.ts`）、`inactive` から復帰（accountLifecycle の `reactivate.ts`） |
 | `inactive` | 休会中 | ユーザー自身による一時休止 | `active` から本人操作（accountLifecycle の `pause.ts`） |
 | `suspended` | 処分保留 | 管理者による一時的な利用制限（復帰可能） | 管理者のステータス変更 |
 | `banned` | 永久追放 | 規約違反等による恒久的な利用停止 | 管理者のステータス変更 |
@@ -37,10 +38,12 @@ users の行を書くのは `services/server` だけ(状態の履歴と節目 us
 
 - 状態: 管理者の変更 `changeStatus(input, tx?)` / 退会 `withdrawUser({ userId, fromStatus, trigger, tx })`(tx 必須)/ 休会 `pauseUser({ userId, fromStatus, tx? })`(inactive、trigger `self_pause`)/ 復帰 `reactivateUser({ userId, fromStatus, tx? })`(active、trigger `self_reactivate`)。どれも状態と履歴(節目 statusChanged)を 1 つの節目の TX で書く。tx を渡すなら一番外は `withUserLifecycleTransaction`。どの状態から休会・復帰できるかの判定と監査(`user.paused` 等)は呼び手(accountLifecycle)の業務の決まり
 - セッション失効の境界: `invalidateSessionBoundary(userId, tx?)` が `sessions_invalidated_at` を今にして時刻を返す(それより前の JWT が無効になる)。提供元の側の失効と監査は auth の `invalidateSessionsForUser`(banned / security_locked への遷移では auth の userLifecycle の項目が TX の中でこれを呼ぶ)
-- 提供元のアカウント(メール・電話番号の同期、物理削除の時の削除)は user が呼ばない: auth の userLifecycle の項目 `providerAccount` が節目の TX の中で行う。行は `findProviderAccount(userId, tx?)`(提供元の欄だけ、TX の中の書いたばかりの値、論理削除済みも)で読む
+- 提供元のアカウントの副作用(物理削除の時の削除・ban の時の取り消しと無効化)は user が呼ばない: auth の userLifecycle の項目が節目の TX で送り箱に積む。ログインの名前(メール・電話)は書き手が受け口 userProviderAccount の `setLoginEmail` / `setLoginPhone` を呼ぶ
+- アカウントの種類と身元は auth の身元の表(user は auth を読まず、受け口 userProviderAccount の項目を通す): 自前の身元 `localAccountOf`・選んだ実装のアカウント `providerAccountOf`・ログインの発行元 `loginIssuersOf`。ゲストのデモの条件は「is_demo かつメールなし かつ身元なし」(demo の `utils/guestDemoUser.ts`、身元の有無は auth の読み口)
+- ログインできる利用者の作り手(管理者・管理画面の一般利用者・デモの管理者と一般利用者・復元)は行と同じ節目の TX で身元を書く: 自前のパスワード = `linkLocalAccount({ userId, subject, passwordHash }, tx)`(自前の身元・login の許可・パスワードの資格)、提供元のアカウント = `settle`。ゲスト・シードのデモ利用者は身元を持たない(D97)
 - 提供元のアカウントを作る・消す・パスワードを書くのも user は提供元(Firebase など)を直に呼ばない: 管理画面の一般利用者の作成(`createGeneralUser`)・デモの一般利用者の作成(`createDemoUser`)・ソフトデリートからの復元(`restoreSoftDeletedUser`)は受け口 `userProviderAccount`(0〜1 個、上流は auth の `plugs/userProviderAccount/providerAccount.ts`、auth の資格の操作を通す)に頼む。同じメールは 409・ほかの提供元の誤りは 500・復元のパスワードの書き込みの失敗は 500(今までと同じ)。行の作成が失敗したら作ったアカウントを消す(`remove`)。項目が無い構成では一般利用者をパスワードで作れない(500)
   - 資格の操作の 3 段: 項目の `create` / `setPassword` / `setLoginEmail` / `setLoginPhone` は取引の外で呼び(意図 → 提供元)、書き手は自分の節目の TX の中で `settle(intent, userId, tx)` を呼んで意図を閉じる。提供元に写すのは資格だけ(表示名は渡さない)。詳細: src/domains/core/auth/API.md「資格の操作」
-- 身元つきの利用者(新しいログインの方法)は auth の `createWithIdentity` が作る(user の書き手 `createIdentityUser` を auth だけが呼ぶ)。身元を持たない利用者(デモ・シミュレーター・管理の側の記録)は user の公開の `createIdentitylessUser`(API.md)。user の書き手はロールを必須で受け、登録の既定のロールは auth が決める
+- 身元つきの利用者は本登録フォームの送信で auth の `createWithIdentity` が作る(user の書き手 `createSignupUser` を auth だけが呼ぶ)。身元を持たない利用者(デモ・シミュレーター・管理の側の記録)は user の公開の `createIdentitylessUser`(API.md)。user の書き手はロールを必須で受け、登録の既定のロールは auth が決める
 - `update` / `updateSelf` は status を書かない: status を渡すと 400(黙って捨てない)
 
 ## Usage
@@ -83,6 +86,14 @@ fork で親の持ち物（基準にある JSON。持ち主は所有の道具の 
 - `--delete <id> --remove-json` → ロールは `enabled: false`（プロフィールの JSON は残して 1 行で知らせる）
 - `--delete-profile <id>` → `hasProfile: false`（`--remove-json` でもプロフィールの JSON は残す）
 - 自分で足した JSON は今どおり JSON を書く・消す。親の持ち物か見分けられない（親の remote が無い等）時は書かずに止まる
+
+### 退会済みのユーザーを物理削除する
+
+運用者が退会済みのユーザーの行を消す(同じ外部アカウントを指す退会済みの重複の行など)。
+
+- コマンド(運用者): `pnpm task user:hard-delete -- --users <id>[,<id>...] --reason "<理由>" [--dry-run]`
+  - 中身は 1 人ずつ `userService.hardDelete`(監査 `user.hard_deleted`・節目 `hardDeleting`)。消すのは `withdrawn` の人だけで、ほかの状態の人が 1 人でも並びに居れば何も消さずに止める
+  - 止める鍵は無い: 打ち直すと消えた人は「見つからない」で飛ばす
 
 ### 状態をまとめて変える
 
@@ -305,7 +316,7 @@ export function ProfileCard({ user }: { user: User }) {
 | `refresh` | `router.refresh()` の後に `onChanged?.()` |
 | `columnOptions` | `createGeneralUserListColumns` に広げて渡す値（`canAdjustWallet` / `canManage` / `canMemo` / `isDeleting` / `onAdjust` / `onManage` / `onDelete`） |
 
-`createGeneralUserListColumns({ ...columnOptions, editBasePath })` の列: ステータス・ロール・表示名・認証方法・メールアドレス・登録日・（`canMemo` のとき）メモ・操作（ポイント操作 / 管理 か削除 / 編集 = `${editBasePath}/<id>/edit`）。
+`createGeneralUserListColumns({ ...columnOptions, editBasePath })` の列: ステータス・ロール・表示名・メールアドレス・登録日(認証方法は管理のモーダルの認証タブ: 資格の要約の loginIssuers)・（`canMemo` のとき）メモ・操作（ポイント操作 / 管理 か削除 / 編集 = `${editBasePath}/<id>/edit`）。
 
 #### UserListHeader の並び替え
 
@@ -420,7 +431,7 @@ const SORT_OPTIONS = [...DEFAULT_USER_LIST_SORT_OPTIONS, { label: "保有コイ�
 
 - `pnpm test src/domains/core/user`(マイページのメニュー・アバター・一般ユーザー一覧・管理モーダル)
 - 表示名の判定: `pnpm test src/domains/core/user/services/server/helpers/nameAvailability.test.ts`(DB 不要な判定だけ。同時実行の直列化と SQL の判定スコープは対象外)
-- 身元つきの利用者の書き手: `pnpm test src/domains/core/user/services/server/registration/createIdentityUser.test.ts`
+- 退会者が戻っても戻らない物の一覧: `pnpm test src/domains/core/user/services/server/lifecycle/lostOnRejoin.test.ts`
 - 身元を持たない利用者の作り手: `pnpm test src/domains/core/user/services/server/creation/createIdentitylessUser.test.ts`
 - 登録の完了のメールの文面: `pnpm test src/domains/core/user/messages`
 

@@ -23,13 +23,6 @@ export function createLocalAuthClientOperations<R>(app: AuthClientAppSession<R>)
     getIdToken: async () => null,
     signInWithToken: async () => unsupported("signInWithToken"),
     observeSession: () => unsupported("observeSession"),
-    verifyPasswordResetCode: async () => unsupported("verifyPasswordResetCode"),
-    confirmPasswordReset: async () => unsupported("confirmPasswordReset"),
-    checkActionCode: async () => unsupported("checkActionCode"),
-    applyActionCode: async () => unsupported("applyActionCode"),
-    isEmailSignInLink: () => unsupported("isEmailSignInLink"),
-    signInWithEmailLink: async () => unsupported("signInWithEmailLink"),
-    changePassword: async () => unsupported("changePassword"),
     linkPhoneNumber: async () => unsupported("linkPhoneNumber"),
   };
 }

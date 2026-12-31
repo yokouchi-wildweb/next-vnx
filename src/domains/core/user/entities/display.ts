@@ -9,74 +9,6 @@ export const domainDisplay: DomainDisplay = {
   "label": "ユーザー",
   "fields": [
     {
-      "name": "provider_type",
-      "label": "認証方法",
-      "fieldType": "enum",
-      "formInput": "select",
-      "options": [
-        {
-          "value": "email",
-          "label": "メール"
-        },
-        {
-          "value": "local",
-          "label": "ローカル"
-        },
-        {
-          "value": "google.com",
-          "label": "Google"
-        },
-        {
-          "value": "yahoo.com",
-          "label": "Yahoo"
-        },
-        {
-          "value": "github",
-          "label": "GitHub"
-        },
-        {
-          "value": "apple",
-          "label": "Apple"
-        },
-        {
-          "value": "microsoft",
-          "label": "Microsoft"
-        },
-        {
-          "value": "facebook.com",
-          "label": "Facebook"
-        },
-        {
-          "value": "twitter.com",
-          "label": "Twitter"
-        },
-        {
-          "value": "line",
-          "label": "LINE"
-        },
-        {
-          "value": "oidc",
-          "label": "OIDC"
-        },
-        {
-          "value": "saml",
-          "label": "SAML"
-        },
-        {
-          "value": "custom",
-          "label": "カスタム"
-        }
-      ],
-      "required": true
-    },
-    {
-      "name": "provider_uid",
-      "label": "プロバイダーUID",
-      "fieldType": "string",
-      "formInput": "textInput",
-      "required": true
-    },
-    {
       "name": "email",
       "label": "メールアドレス",
       "fieldType": "email",
@@ -202,7 +134,6 @@ export const domainDisplay: DomainDisplay = {
     "role",
     "name",
     "email",
-    "provider_type",
     "createdAt"
   ]
 };

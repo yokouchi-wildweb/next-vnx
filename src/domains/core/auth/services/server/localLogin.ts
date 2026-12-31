@@ -9,6 +9,12 @@ import { userService, formatShortLockMessage, PERMANENT_LOCK_MESSAGE } from "@/d
 import { message as accountLockedMessage } from "@/domains/core/auth/plugs/messages/accountLocked";
 import { messagingService } from "@/domains/core/messaging/services/server";
 import { auditLogger } from "@/domains/core/auditLog/services/server";
+import { findLocalUserByEmail } from "./credentialStore";
+import {
+  LOGIN_LOCKED_CODE,
+  type LoginFailureCode,
+  type LoginLockedDetails,
+} from "@/domains/core/auth/constants/loginFailure";
 import { recordLoginFailure } from "./loginAudit";
 import { DomainError } from "@/lib/errors";
 import { getServerAuth, isFirebaseServerConfigured } from "@/lib/firebase/server";
@@ -17,7 +23,53 @@ import type { User } from "@/domains/core/user/entities";
 import { getRoleCategory } from "@/domains/core/user/constants";
 import { authConfig } from "@/domains/auth/config";
 import { bindVerifiedIdentity } from "./identity";
+import { writePasswordLockState, type PasswordCredentialRow } from "./connections/store";
+import { localCredentialOf } from "./identity/identityReads";
+import { openTicket } from "./registrationTicket";
 import { issueBoundSessionToken } from "./session/establishSession";
+import { assertWithdrawnMayReturn } from "./signup/withdrawn";
+
+/**
+ * 退会者がパスワードで戻った(withdrawn rejoin): 登録の券を開いた。ルートは券の Cookie を置き、
+ * 409 { code: "rejoin_required", next: 本登録フォームの道 } を返す(本登録フォームで同じ users.id に戻す、D63 (3))
+ */
+export class RejoinRequiredError extends DomainError {
+  constructor(
+    readonly ticketToken: string,
+    readonly ticketExpiresAt: Date,
+  ) {
+    super("退会済みのアカウントです。本登録フォームから利用を再開できます。", {
+      status: 409,
+      code: "rejoin_required",
+      details: { next: authConfig.signup.afterVerificationPath },
+    });
+    this.name = "RejoinRequiredError";
+  }
+}
+
+/** メール + パスワードの失敗を理由で分けた 401(D82: アカウントが無い / パスワードが違う) */
+function loginFailure(code: LoginFailureCode): DomainError {
+  return new DomainError(authConfig.login.texts.failures[code], { status: 401, code });
+}
+
+/**
+ * ロック中の 403(D87): code account_locked と details(永続か・一時のロックの残りの分)。message は user のロックの決まりの文のまま
+ * (管理者のログインが読む)。利用者の画面は code と details から authConfig.login.texts の文を組む(ロック中に wrong_password は出さない)
+ */
+function lockedFailure(lockedUntil: Date | null): DomainError {
+  const details: LoginLockedDetails = lockedUntil
+    ? {
+        permanent: false,
+        minutesLeft: Math.max(1, Math.ceil((lockedUntil.getTime() - Date.now()) / 60_000)),
+        lockedUntil: lockedUntil.toISOString(),
+      }
+    : { permanent: true, minutesLeft: null, lockedUntil: null };
+  return new DomainError(lockedUntil ? formatShortLockMessage(lockedUntil) : PERMANENT_LOCK_MESSAGE, {
+    status: 403,
+    code: LOGIN_LOCKED_CODE,
+    details,
+  });
+}
 
 export type LocalLoginInput = z.infer<typeof LocalLoginSchema> & {
   ip?: string;
@@ -37,6 +89,8 @@ const LocalLoginSchema = z.object({
 
 export type LocalLoginResult = {
   user: SessionUser;
+  /** 自前の身元の subject(口 auth のアカウントの id。身元の表 auth_identities の issuer "local" の行) */
+  accountId: string;
   session: {
     token: string;
     expiresAt: Date;
@@ -67,25 +121,23 @@ async function assertLoginableStatus(user: User, email: string): Promise<void> {
     await recordLoginFailure({ user, email, reason: "status_pending" });
     throw new DomainError("このアカウントは利用できません", { status: 403 });
   }
-  if (user.status === "withdrawn") {
-    await recordLoginFailure({ user, email, reason: "status_withdrawn" });
-    throw new DomainError("このアカウントは利用できません", { status: 403 });
-  }
+  // withdrawn はパスワードを確かめた後に 1 か所の判断(rejoinOrRefuse: 戻す = 登録の券 / 断る)
   // active, inactive, suspended, banned はログイン許可
   // （inactive は復帰ページへ、suspended/banned は制限ページへ誘導）
 }
 
 // 現在のロック状態を検査し、ロック中ならその旨を throw する。
 // 短期ロック中・永続ロック中とも、パスワード検証より前にブロックする (カウントは増分しない)。
-async function assertNotLocked(user: User, email: string): Promise<void> {
-  const state = userService.checkLockState(user);
+// 一時のロックの期限は自前の資格の行(auth_password_credentials)、永続のロックは users.status(D97)。判定の決まりは user の lockoutPolicy
+async function assertNotLocked(user: User, credential: PasswordCredentialRow, email: string): Promise<void> {
+  const state = userService.checkLockState({ status: user.status, lockedUntil: credential.locked_until });
   if (state.kind === "permanent_locked") {
     await recordLoginFailure({ user, email, reason: "permanent_locked" });
-    throw new DomainError(PERMANENT_LOCK_MESSAGE, { status: 403 });
+    throw lockedFailure(null);
   }
   if (state.kind === "short_locked") {
     await recordLoginFailure({ user, email, reason: "short_locked" });
-    throw new DomainError(formatShortLockMessage(state.lockedUntil), { status: 403 });
+    throw lockedFailure(state.lockedUntil);
   }
 }
 
@@ -105,32 +157,52 @@ export async function localLogin(input: unknown): Promise<LocalLoginResult> {
   // IPアドレスはスキーマ外で渡される
   const ip = (input as { ip?: string })?.ip;
 
-  // ローカル認証ユーザーをメールアドレスで検索する。
-  const user = await userService.findByLocalEmail(email);
+  // 自前のアカウント = そのメールの行が自前の身元(発行元 local)を持つ時だけ
+  const user = (await findLocalUserByEmail(email))?.user ?? null;
 
   // 該当ユーザーが存在しなければ認証失敗とする。
   // 不明 email への試行パターン検知のため targetId=unknown:<hash> で監査ログ記録。
   if (!user) {
     await recordLoginFailure({ user: null, email, reason: "user_not_found" });
-    throw new DomainError("メールアドレスまたはパスワードが正しくありません", { status: 401 });
+    throw loginFailure("account_not_found");
+  }
+
+  // 自前の身元(auth_identities の発行元 "local")とパスワードの資格(auth_password_credentials)。users の古い列は読まない(02-6、D29)。
+  // 身元か資格が無い(外部ログインだけの人)= 自前のアカウントが無いのと同じ 401 account_not_found(D78 D82)
+  const local = await localCredentialOf(user.id);
+  const credential = local?.credential;
+  if (!local || !credential) {
+    await recordLoginFailure({ user, email, reason: "user_not_found" });
+    throw loginFailure("account_not_found");
   }
 
   // 権限・ロック状態・ステータスのチェックを先に行い、以降の処理を早期に中断する。
   // ロック検査はパスワード検証より先に置き、短期ロック中の試行を即ブロックする
   // (カウントを増分しないことで攻撃者が永続ロックへの到達を意図的に早められないようにする)。
   await assertOwnPasswordRole(user, email);
-  await assertNotLocked(user, email);
+  await assertNotLocked(user, credential, email);
   await assertLoginableStatus(user, email);
 
   // ハッシュ化されたパスワードと比較し、誤りがあれば同様に認証失敗。
-  const passwordMatched = await verifyPassword(password, user.localPassword);
+  const passwordMatched = await verifyPassword(password, credential.hash);
 
   if (!passwordMatched) {
     // 個別の失敗を監査ログに記録。続いて recordFailedLogin で
     // 累積カウント増分と (閾値到達なら) ロック発動を行う。
     // 両者は意味が異なるため両方記録する (個別失敗 vs ロック遷移)。
     await recordLoginFailure({ user, email, reason: "wrong_password" });
-    const outcome = await userService.recordFailedLogin(user);
+    // 数えの元は資格の行(方針は user の lockoutPolicy: 決まりと永続ロックの状態の遷移、D97)。結果を資格の行へ書く
+    const outcome = await userService.recordFailedLogin({
+      id: user.id,
+      status: user.status,
+      failedLoginCount: credential.failed_login_count,
+      lastFailedLoginAt: credential.last_failed_login_at,
+    });
+    await writePasswordLockState(local.identity.id, {
+      failedLoginCount: outcome.failedLoginCount,
+      lockedUntil: outcome.kind === "short_locked" ? outcome.lockedUntil : null,
+      lastFailedLoginAt: new Date(),
+    });
     if (outcome.kind === "permanent_locked") {
       // 既存全セッションの即時失効は security_locked への遷移の節目 statusChanged で auth の項目
       // (plugs/userLifecycle/sessionInvalidation.ts)が行う(recordFailedLogin の遷移の TX とコミットの後)。
@@ -153,42 +225,60 @@ export async function localLogin(input: unknown): Promise<LocalLoginResult> {
             console.warn("[lockout] failed to send account-locked notification", err);
           });
       }
-      throw new DomainError(PERMANENT_LOCK_MESSAGE, { status: 403 });
+      throw lockedFailure(null);
     }
     if (outcome.kind === "short_locked") {
-      throw new DomainError(formatShortLockMessage(outcome.lockedUntil), { status: 403 });
+      throw lockedFailure(outcome.lockedUntil);
     }
-    throw new DomainError("メールアドレスまたはパスワードが正しくありません", { status: 401 });
+    throw loginFailure("wrong_password");
+  }
+
+  // 退会者(D63 (1)): パスワードで本人を確かめた後の 1 か所の判断。断る = 403 withdrawn_refused / 戻す = 登録の券を開いて
+  // RejoinRequiredError(呼び手のルートが Cookie を置き、本登録フォームの道を返す。セッションは出さない)
+  if (user.status === "withdrawn") {
+    await recordLoginFailure({ user, email, reason: "status_withdrawn" });
+    assertWithdrawnMayReturn();
+    const { token, ticket } = await openTicket({
+      email: user.email ?? email,
+      entry: "login",
+      identity: { issuer: LOCAL_AUTH_ISSUER, subject: local.identity.subject, received: {} },
+    });
+    throw new RejoinRequiredError(token, ticket.expiresAt);
   }
 
   // assertNotLocked を通過した時点で lockedUntil は null または過去日時。
   // 直前まで短期ロック中だった (= lockedUntil が過去にセットされていた) 場合、
   // 時間経過で実質解除されている。「unlocked_auto」として監査ログを残す。
-  if (user.lockedUntil) {
+  if (credential.locked_until) {
     await auditLogger.record({
       targetType: "user",
       targetId: user.id,
       subjectUserId: user.id,
       action: "auth.account.unlocked_auto",
       before: {
-        lockedUntil: user.lockedUntil.toISOString(),
-        failedLoginCount: user.failedLoginCount,
+        lockedUntil: credential.locked_until.toISOString(),
+        failedLoginCount: credential.failed_login_count,
       },
       after: { lockedUntil: null, failedLoginCount: 0 },
       bestEffort: true,
     });
   }
 
-  // 最終認証日時を更新する (ロックアウト関連カウンタも併せてクリアされる)。
+  // 最終認証日時を更新する (users のロックアウト関連カウンタも併せてクリアされる)。資格の行のロックの状態も消す
   await userService.updateLastAuthenticated(user.id, { ip });
+  if (credential.failed_login_count > 0 || credential.locked_until || credential.last_failed_login_at) {
+    await writePasswordLockState(local.identity.id, { failedLoginCount: 0, lockedUntil: null, lastFailedLoginAt: null });
+  }
 
   // inactive の場合は復帰フラグを立てる
   const requiresReactivation = user.status === "inactive";
 
-  // 今パスワードで確かめた身元を利用者に結ぶ(時刻 = 今、手段 pwd、身元 = 自前の発行者 "local" と provider_uid)。
-  // 時刻は今なので失効の境目では拒まれない(ロック・状態・失敗の記録は上の分岐が済ませた)
+  // 今パスワードで確かめた身元を利用者に結ぶ(時刻 = 今、手段 pwd、身元 = 自前の発行者 "local" とその利用者の自前の身元の subject、
+  // 身元の表 auth_identities から)。時刻は今なので失効の境目では拒まれない(ロック・状態・失敗の記録は上の分岐が済ませた)。
+  // login の許可が無い = 同じ 401(D100)
+  const localIdentity = local.identity;
   const identity = await bindVerifiedIdentity({
-    accountId: user.providerUid,
+    accountId: localIdentity.subject,
     email: user.email,
     phoneNumber: user.phoneNumber,
     authTime: Math.floor(Date.now() / 1000),
@@ -213,6 +303,7 @@ export async function localLogin(input: unknown): Promise<LocalLoginResult> {
   // 呼び出し元へセッション情報とユーザー情報をまとめて返す。
   return {
     user: sessionUser,
+    accountId: localIdentity.subject,
     session: {
       token,
       expiresAt,

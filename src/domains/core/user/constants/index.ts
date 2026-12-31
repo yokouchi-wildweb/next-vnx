@@ -1,10 +1,5 @@
 // src/domains/core/user/constants/index.ts
 
-export {
-  USER_PROVIDER_TYPES,
-  OAUTH_PROVIDER_IDS,
-} from "./provider";
-
 // ロール設定
 export { roles as ALL_ROLES } from "@/domains/core/user/extensions/roles";
 

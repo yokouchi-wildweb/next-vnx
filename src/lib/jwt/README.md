@@ -13,14 +13,13 @@
 
 ```ts
 import { signUserToken } from "@/lib/jwt";
-import { SessionUserSchema } from "@/domains/auth/entities/session";
+import { SessionUserSchema, carriedToClaims } from "@/domains/auth/entities/session";
 
 const sessionUser = SessionUserSchema.parse({
   userId: "user_123",
   role: "admin",
   status: "active",
-  providerType: "local",
-  providerUid: "user_123",
+  isDemo: false,
   name: "管理者ユーザー",
 });
 
@@ -29,9 +28,14 @@ const { token, expiresAt } = await signUserToken({
   claims: {
     role: sessionUser.role,
     status: sessionUser.status,
-    providerType: sessionUser.providerType,
-    providerUid: sessionUser.providerUid,
+    isDemo: sessionUser.isDemo,
     name: sessionUser.name,
+    // 運ぶ値(必須): auth_time = 認証した時刻(Unix 秒)・amr = 手段・idn = 身元 { iss, sub }(デモのトークンだけ載せない)
+    ...carriedToClaims({
+      authTime: Math.floor(Date.now() / 1000),
+      methods: ["pwd"],
+      identity: { issuer: "local", subject: "<自前の身元の id>" },
+    }),
   },
 });
 ```
@@ -49,6 +53,7 @@ const result = await verifyUserToken(token, {
       sub: claims.sub ?? "",
     };
 
+    // auth_time / amr は必須、idn は isDemo の時だけ省ける(無いトークンは失敗 = 無効)
     const parsed = TokenPayloadSchema.safeParse(candidate);
 
     if (!parsed.success) {
@@ -59,8 +64,7 @@ const result = await verifyUserToken(token, {
       userId: parsed.data.sub,
       role: parsed.data.role,
       status: parsed.data.status,
-      providerType: parsed.data.providerType,
-      providerUid: parsed.data.providerUid,
+      isDemo: parsed.data.isDemo ?? false,
       name: parsed.data.name ?? null,
     });
   },
@@ -81,10 +85,12 @@ if (result) {
 - 定数: `SESSION_COOKIE_NAME`・`SESSION_DEFAULT_MAX_AGE_SECONDS`(設定の値)・`SESSION_JWT_ALGORITHM`(`"HS256"`)
 - 型: `SignUserTokenParams` / `SignUserTokenOptions` / `SignUserTokenResult` / `VerifyUserTokenOptions` / `VerifyUserTokenResult` / `SessionTokenClaims`・`JwtConfig` / `JwtOverride`
 
+- セッションのクレーム(auth が決める。この lib は中身を見ない): DB の値 `role`・`status`・`isDemo`・`name` と運ぶ値 `auth_time`(必須)・`amr`(必須)・`idn`(必須、デモのトークンだけ無し)。`TokenPayloadSchema` が知らないクレームは読まない(D105)。詳細: `src/domains/core/auth/Internals.md`「セッションのクレーム」
+
 ## Extension
 
 - 上書き `src/config/lib/jwt.config.ts`(`@lib-config/jwt`): `cookieName`(既定 `"__session"`)・`defaultMaxAgeSeconds`(既定 7 日)。キーと既定は `config.ts`
 
 ## Related
 
-- セッションの読み方: `src/domains/core/auth/README.md`
+- セッションの読み方: `src/domains/core/auth/Internals.md`

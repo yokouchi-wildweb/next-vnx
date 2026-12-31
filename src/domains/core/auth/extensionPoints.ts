@@ -41,26 +41,39 @@ export const extensionPoints = {
     type: { from: "@/app/_layout/points", name: "FrameSessionPlug" },
     side: "client",
   },
-  // 身元の節目(auth.identityLifecycle、D15(c)): <ドメイン>/plugs/identityLifecycle/<名前>.ts の export const item(0 個以上)。
-  // 節目 linked・unlinked ごとに tx の段と afterCommit の段(形は user の userLifecycle と同じ)。
-  // 常に読む(ログインの道から走る): 門番を掛けず、項目の enabled で閉じる。走らせ手 services/server/identity/lifecycle/
-  identityLifecycle: {
+  // 用途(auth.connectionUses、D54 (2)(3)): <ドメイン>/plugs/connectionUses/<名前>.ts の export const use(0 個以上、名前 = ファイル名 = 項目の name)。
+  // 外部の提供元とのつながりを何に使うか(上流: login = auth、notify = messaging、api = userXProfile)。求める情報・鍵の枠・1 人の上限・
+  // 許可を出した / 外した時の処理(本体の取引の中、外への副作用は送り箱だけ)を宣言する。提供元 × 用途の要求は提供元の項目か用途の requests の片方だけ
+  // (読み手 services/server/connections/catalog.ts が投げる)。使う時に門番で閉じたドメインの項目を外す
+  connectionUses: {
+    change: "add",
+    plugs: true,
+    export: "use",
+    type: { from: "@/domains/core/auth/types", name: "ConnectionUseItem" },
+    side: "server",
+    key: "name",
+  },
+  // 提供元の出来事(auth.connectionEvents、D54 (6) D55 D61 (4)): <ドメイン>/plugs/connectionEvents/<名前>.ts の export const item(0 個以上)。
+  // 受け口 /api/webhook/[provider] が署名を確かめ受け取りを記録した出来事を、提供元 × 種類が合う項目へ並びの順に渡す(1 つの出来事 = 1 つの取引、
+  // 外への副作用は送り箱だけ)。上流: auth の lineFriendStatus(LINE の友だちの状態 → 通知の許可の provider_state)。
+  // 使う時に門番で閉じたドメインの項目を外す。読み手 services/server/connections/events/
+  connectionEvents: {
     change: "add",
     plugs: true,
     export: "item",
-    type: { from: "@/domains/core/auth/types", name: "IdentityLifecycleItem" },
+    type: { from: "@/domains/core/auth/types", name: "ConnectionEventHandler" },
     side: "server",
-    alwaysOn: true,
   },
-  // 外部の id の持ち主(auth.externalIdOwner): <ドメイン>/plugs/externalIdOwners/<名前>.ts の export const owner(0 個以上)。
-  // 外部ログインの戻りで新しい利用者を作る前に、その外部の id を別の利用者が持つかを聞く(読むだけ)。持っていれば設定 sameEmailPolicy が決める。
-  // 使う時に門番で閉じたドメインの項目を外す(閉じた userLineProfile は答えない)。読み手 services/server/loginMethods/externalIdOwner.ts
-  externalIdOwners: {
+  // 本登録フォームの同意の差し込み(auth.signupFlow、D48 D110): <ドメイン>/plugs/signupConsents/<名前>.ts の export const item(0 個以上、
+  // name = フォームの値 consents の鍵)。記録の持ち主のドメインに置く(上流: messaging の marketingConsent)。本登録の送信の取引の中で、
+  // 値を送った項目だけを呼ぶ(上流のフォームに欄は無く値は形を決めずに渡す)。使う時に門番で閉じたドメインの項目を外す。読み手 services/server/signup/submit.ts
+  signupConsents: {
     change: "add",
     plugs: true,
-    export: "owner",
-    type: { from: "@/domains/core/auth/types", name: "ExternalIdOwner" },
+    export: "item",
+    type: { from: "@/domains/core/auth/types", name: "SignupConsentItem" },
     side: "server",
+    key: "name",
   },
 };
 

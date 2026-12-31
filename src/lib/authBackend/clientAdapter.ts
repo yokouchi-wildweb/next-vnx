@@ -1,6 +1,6 @@
 // src/lib/authBackend/clientAdapter.ts
 // 認証の口の画面の側(選ぶ点 authClient)の実装が持つ形と、操作が受け渡す値の型。
-// 口が扱うのは「自社の資格」(メールとパスワード・メールリンク・電話番号の確認)と、サーバーが発行したトークンでのログインだけ。
+// 口が扱うのは「自社の資格」(メールとパスワード・電話番号の確認)と、サーバーが発行したトークンでのログインだけ(メールリンクでのログインは無い、D67)。
 // 外部の提供元でのログインの開始(OAuth 等)はここに無い
 
 import type { BackendAdapter } from "@/lib/backends";
@@ -28,29 +28,6 @@ export type AuthClientSignIn<R = never> = {
 export type PasswordSignInInput = {
   email: string;
   password: string;
-};
-
-/** アクションコード(メールのリンクに付く確認のコード)の種類 */
-export type ActionCodeOperation = "passwordReset" | "changeEmail" | "signIn" | "verifyEmail" | "other";
-
-/** アクションコードが示すこと。changeEmail では email = 新しいアドレス、previousEmail = 変更前 */
-export type ActionCodeInfo = {
-  operation: ActionCodeOperation;
-  email: string | null;
-  previousEmail: string | null;
-};
-
-export type ChangePasswordInput = {
-  /** 今のアカウントのメール(今のパスワードで本人を確かめ直す) */
-  email: string;
-  currentPassword: string;
-  newPassword: string;
-};
-
-export type EmailLinkSignInInput = {
-  email: string;
-  /** 踏んだリンクの URL */
-  url: string;
 };
 
 /**
@@ -88,20 +65,6 @@ export type AuthClientOperations<R = never> = {
   observeSession(listener: (session: AuthClientSession | null) => void): () => void;
   /** 今のログインのトークン(ログインしていなければ null)。refresh: true = 提供元から読み直して新しいトークンを得る */
   getIdToken(options?: { refresh?: boolean }): Promise<string | null>;
-  /** パスワードの再設定のコードを確かめ、対象のメールを返す。無効・期限切れは AuthCredentialRejectedError */
-  verifyPasswordResetCode(code: string): Promise<string>;
-  /** 無効・期限切れのコードは AuthCredentialRejectedError */
-  confirmPasswordReset(code: string, newPassword: string): Promise<void>;
-  /** 無効・期限切れのコードは AuthCredentialRejectedError */
-  checkActionCode(code: string): Promise<ActionCodeInfo>;
-  /** コードを適用する(メールの変更の確定など)。無効・期限切れは AuthCredentialRejectedError */
-  applyActionCode(code: string): Promise<void>;
-  /** URL がメールリンクでのログインのリンクか(同期、通信しない) */
-  isEmailSignInLink(url: string): boolean;
-  /** メールリンクでログインする。リンクでない・無効は AuthCredentialRejectedError */
-  signInWithEmailLink(input: EmailLinkSignInInput): Promise<AuthClientSignIn>;
-  /** 今のパスワードで確かめ直してから変える。今のパスワードの誤りは AuthCredentialRejectedError */
-  changePassword(input: ChangePasswordInput): Promise<void>;
   /** 確認のコードを送る。番号が別のアカウントで使われていれば(送る時か confirm で)AuthAccountExistsError("phoneNumber") */
   linkPhoneNumber(input: PhoneLinkInput): Promise<PhoneLinkChallenge>;
 };

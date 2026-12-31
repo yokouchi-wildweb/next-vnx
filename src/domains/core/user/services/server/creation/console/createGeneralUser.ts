@@ -5,6 +5,7 @@ import { UserTable } from "@/domains/core/user/entities/drizzle";
 import { UserCoreSchema } from "@/domains/core/user/entities/schema";
 import { auditLogger } from "@/domains/core/auditLog/services/server";
 import { DomainError } from "@/lib/errors";
+import { normalizeEmail } from "@/utils/normalizeEmail";
 import { findSoftDeletedUser } from "@/domains/core/user/services/server/finders/findSoftDeletedUser";
 import {
   assertUserNameAvailable,
@@ -17,11 +18,13 @@ import { providerAccountItem } from "./providerAccount";
 import { restoreSoftDeletedUser } from "./restore";
 import { getPublicColumns } from "@/lib/crud/server";
 import { lifecycleBaseOf, runUserLifecycle, withUserLifecycleTransaction } from "@/domains/core/user/services/server/lifecycle";
+import { assertEmailAvailability } from "@/domains/core/user/services/server/helpers/assertEmailAvailability";
+import { withEmailUnique } from "@/domains/core/user/services/server/helpers/emailMatch";
 
 export type CreateGeneralUserInput = {
   name: string;
   email: string;
-  localPassword: string;
+  password: string;
   role?: string;
   [key: string]: unknown;
 };
@@ -31,7 +34,7 @@ function validateInput(input: CreateGeneralUserInput): void {
     throw new DomainError("メールアドレスを入力してください");
   }
 
-  if (!input.localPassword) {
+  if (!input.password) {
     throw new DomainError("パスワードを入力してください");
   }
 }
@@ -40,8 +43,10 @@ function validateInput(input: CreateGeneralUserInput): void {
  * 管理画面から一般ユーザーを作成する。
  * actor は AsyncLocalStorage 経由で routeFactory から自動注入される。
  */
-export async function createGeneralUser(data: CreateGeneralUserInput): Promise<User> {
-  validateInput(data);
+export async function createGeneralUser(input: CreateGeneralUserInput): Promise<User> {
+  validateInput(input);
+  // メールは正規化した値で比べて書く(D91 (a))
+  const data = { ...input, email: normalizeEmail(input.email) };
 
   const role = data.role ?? "user";
   assertRoleEnabled(role);
@@ -52,7 +57,7 @@ export async function createGeneralUser(data: CreateGeneralUserInput): Promise<U
 
   // ソフトデリート済みユーザーを検索（提供元のアカウントを作る前に実行）
   const softDeletedUser = await findSoftDeletedUser({
-    providerType: "email",
+    account: "provider",
     email: data.email,
   });
 
@@ -60,17 +65,21 @@ export async function createGeneralUser(data: CreateGeneralUserInput): Promise<U
     return restoreSoftDeletedUser({
       existingUser: softDeletedUser,
       name: data.name,
-      localPassword: data.localPassword,
+      password: data.password,
       role,
+      account: "provider",
     });
   }
+
+  // 1 メール 1 アカウント(D73): 提供元のアカウントを作る前に確かめる
+  await assertEmailAvailability({ email: data.email });
 
   // 提供元のアカウントは受け口 userProviderAccount の項目(上流は auth)が作る(同じメールは 409・ほか 500)。
   // 資格の操作の 3 段: 作成(①②)→ 行と同じ取引で settle(③)。表示名は提供元に写さない
   const providerAccount = providerAccountItem();
   const account = await providerAccount.create({
     email: data.email,
-    password: data.localPassword,
+    password: data.password,
   });
 
   // 行・状態の履歴(節目 statusChanged)・節目 created・監査を 1 つの節目の TX で
@@ -78,15 +87,14 @@ export async function createGeneralUser(data: CreateGeneralUserInput): Promise<U
     const values = await UserCoreSchema.parseAsync({
       role,
       status: "active",
-      providerType: account.providerType,
-      providerUid: account.providerUid,
-      localPassword: null,
       email: data.email,
       name: data.name,
     });
     return withUserLifecycleTransaction(undefined, async (tx) => {
-      const [created] = await withUserNameGuard({ name: values.name, tx }, (guardTx) =>
-        (guardTx ?? tx).insert(UserTable).values(values).returning(getPublicColumns(UserTable)),
+      const [created] = await withEmailUnique(() =>
+        withUserNameGuard({ name: values.name, tx }, (guardTx) =>
+          (guardTx ?? tx).insert(UserTable).values(values).returning(getPublicColumns(UserTable)),
+        ),
       );
       userBase.invalidateRequestMemo();
 
@@ -111,7 +119,6 @@ export async function createGeneralUser(data: CreateGeneralUserInput): Promise<U
           status: created.status,
           email: created.email,
           name: created.name,
-          providerType: created.providerType,
         },
         tx,
       });

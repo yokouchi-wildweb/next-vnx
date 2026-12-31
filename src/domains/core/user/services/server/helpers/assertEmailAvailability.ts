@@ -1,41 +1,23 @@
-// src/domains/user/services/server/helpers/assertEmailAvailability.ts
+// src/domains/core/user/services/server/helpers/assertEmailAvailability.ts
+// 管理画面の作成で、そのメールの行がどこにも無いことを確かめる(1 メール 1 アカウント、D73: 種類・状態・論理削除を問わない)。
+// 書いた時のぶつかりは作り手が withEmailUnique で同じ 409 にする(./emailMatch.ts)
 
-import { and, eq } from "drizzle-orm";
-
-import { UserTable } from "@/domains/core/user/entities/drizzle";
-import { db } from "@/lib/drizzle";
 import { DomainError } from "@/lib/errors";
-import type { UserProviderType } from "@/domains/core/user/types";
+import { normalizeEmail } from "@/utils/normalizeEmail";
+
+import { assertEmailFree } from "./emailMatch";
 
 export type AssertEmailAvailabilityParams = {
-  providerType: UserProviderType;
   email: string;
   errorMessage?: string;
 };
 
-/**
- * 指定したプロバイダー種別に同一メールが存在しないことを検証し、正規化したメールを返す。
- */
-export async function assertEmailAvailability({
-  providerType,
-  email,
-  errorMessage,
-}: AssertEmailAvailabilityParams): Promise<string> {
-  const normalizedEmail = email.trim();
-
+/** そのメールの行(論理削除済みも)が無いことを確かめ、正規化したメールを返す */
+export async function assertEmailAvailability({ email, errorMessage }: AssertEmailAvailabilityParams): Promise<string> {
+  const normalizedEmail = normalizeEmail(email);
   if (!normalizedEmail) {
     throw new DomainError("メールアドレスを入力してください", { status: 400 });
   }
-
-  const [existing] = await db
-    .select({ id: UserTable.id })
-    .from(UserTable)
-    .where(and(eq(UserTable.providerType, providerType), eq(UserTable.email, normalizedEmail)))
-    .limit(1);
-
-  if (existing) {
-    throw new DomainError(errorMessage ?? "同じメールアドレスのユーザーが既に存在します", { status: 409 });
-  }
-
+  await assertEmailFree(normalizedEmail, { message: errorMessage });
   return normalizedEmail;
 }
