@@ -5,8 +5,10 @@ import { eq } from "drizzle-orm";
 import { userConfig } from "@/domains/user/config";
 import { UserTable } from "@/domains/core/user/entities/drizzle";
 import { auditLogger } from "@/domains/core/auditLog/services/server";
+import { withUserLifecycleTransaction } from "@/domains/core/user/services/server/lifecycle";
 import { recordStatusTransition } from "@/domains/core/user/services/server/statusHistory";
 import { db } from "@/lib/drizzle";
+import type { DbTransaction } from "@/lib/crud/server";
 import type { User } from "@/domains/core/user/entities";
 import { userBase } from "../userBase";
 
@@ -88,14 +90,18 @@ export async function recordFailedLogin(
       .where(eq(UserTable.id, user.id));
     userBase.invalidateRequestMemo();
 
-    // ログイン失敗応答を壊さないよう、監査ログ同様 best-effort で記録する
+    // ログイン失敗応答を壊さないよう、監査ログ同様 best-effort で記録する。
+    // ロックは上で確定させる(状態の履歴・節目 statusChanged の失敗でロックを戻さない)ので、履歴と節目は別の節目の TX
     try {
-      await recordStatusTransition({
-        userId: user.id,
-        fromStatus: user.status,
-        toStatus: "security_locked",
-        trigger: "security_lockout",
-      });
+      await withUserLifecycleTransaction(undefined, (tx) =>
+        recordStatusTransition({
+          userId: user.id,
+          fromStatus: user.status,
+          toStatus: "security_locked",
+          trigger: "security_lockout",
+          tx,
+        }),
+      );
     } catch (error) {
       console.error("[lockoutPolicy] ステータス遷移履歴の記録に失敗しました", error);
     }
@@ -170,8 +176,8 @@ export async function recordFailedLogin(
  *
  * status は本関数では変更しない (呼び出し側で扱う)。
  */
-export async function clearLockState(userId: string): Promise<void> {
-  await db
+export async function clearLockState(userId: string, tx?: DbTransaction): Promise<void> {
+  await (tx ?? db)
     .update(UserTable)
     .set({
       failedLoginCount: 0,

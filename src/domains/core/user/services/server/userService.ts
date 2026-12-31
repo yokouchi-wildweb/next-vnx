@@ -5,8 +5,12 @@ import { checkAdminUserExists } from "./finders/checkAdminUserExists";
 import { findByIdWithSecrets } from "./finders/findByIdWithSecrets";
 import { findByLocalEmail } from "./finders/findByLocalEmail";
 import { findByProvider } from "./finders/findByProvider";
+import { findProviderAccount } from "./finders/findProviderAccount";
 import { findSignupSummariesByIds } from "./finders/findSignupSummariesByIds";
 import { localCredentials } from "./localCredentials";
+import { withdrawUser } from "./withdrawUser";
+import { pauseUser, reactivateUser } from "./pauseResume";
+import { invalidateSessionBoundary } from "./sessionBoundary";
 import {
   createAdmin,
   createGeneralUser,
@@ -29,6 +33,7 @@ import { searchWithProfile } from "./wrappers/searchWithProfile";
 import { bulkUpdate, bulkUpdateByIds } from "./wrappers/bulkUpdate";
 import { checkLockState, recordFailedLogin, clearLockState } from "./wrappers/lockoutPolicy";
 
+export type { UserProviderAccount } from "./finders/findProviderAccount";
 export { requireUserRecord } from "./resolvers/requireUserRecord";
 export {
   formatShortLockMessage,
@@ -70,6 +75,8 @@ export const userService = {
   findByLocalEmail,
   findByIdWithSecrets,
   checkAdminUserExists,
+  // 提供元の欄だけ(auth の userLifecycle の項目が TX の中で読む。論理削除済みも返す)
+  findProviderAccount,
   // 自前の資格の行(auth の credentialStore だけが読む。TX を受け、ハッシュをそのまま書く)
   localCredentials,
   findSignupSummariesByIds,
@@ -94,6 +101,13 @@ export const userService = {
   createGuestDemoUser,
   // シード(pnpm ops db seed)の行を入れる入口: デモの利用者だけ
   seedCreate,
+  // 退会済みにして後片付けまで(本人の退会・管理のソフトデリート。呼び手の節目の TX で)
+  withdrawUser,
+  // 休会 / 復帰の状態を書く(accountLifecycle。判定と監査は呼び手、tx は省略可)
+  pauseUser,
+  reactivateUser,
+  // セッション失効の境界時刻を書く(auth の invalidateSessionsForUser。提供元の失効と監査は auth)
+  invalidateSessionBoundary,
   // registration (auth)
   registerFromAuth,
   preRegisterFromAuth,
