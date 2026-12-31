@@ -6,5 +6,5 @@ import type { BulkActionItem } from "@/lib/tableSuite";
 import type { Save } from "@/domains/save/entities";
 import type { AdminBulkActionAccess } from "@/domains/core/user/types";
 
-/** src/domains/save/adminBulkActions/<名前>.tsx の export const bulkAction。作り方: src/lib/tableSuite/README.md「一括操作の受け口」 */
+/** src/domains/save/plugs/adminBulkActions/<名前>.tsx の export const bulkAction。作り方: src/lib/tableSuite/README.md「一括操作の受け口」 */
 export type SaveAdminBulkActionItem = BulkActionItem<Save, AdminBulkActionAccess>;

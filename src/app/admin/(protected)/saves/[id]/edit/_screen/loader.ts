@@ -9,7 +9,7 @@ import "server-only";
 import type { Save } from "@/domains/save/entities/model";
 import domainConfig from "@/domains/save/domain.json";
 import { createLoader } from "@/app/admin/(protected)/guard";
-import { adminEditParts } from "@/wiring/adminScreenParts";
+import { adminEditParts } from "@/domains/core/admin/services/server/screenParts";
 
 export const loadAdminSaveEditScreen = createLoader(
   adminEditParts<Save>("save", { fallbackPath: "/admin/saves", relations: domainConfig }),
