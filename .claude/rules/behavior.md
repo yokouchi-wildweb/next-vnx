@@ -20,6 +20,7 @@
 - never_use_enter_plan_mode: true. never use EnterPlanMode tool. plan tasks using TodoWrite instead
 - propose_prerequisite_work: when base logic improvements, core file changes, or work in a different scope would unblock or simplify the current task, proactively propose switching to that scope first before continuing
 - prioritize_long_term_maintainability: always favor long-term maintainability and extensibility over short-term convenience. even if current scope becomes harder, choose implementations that scale well for large-scale operation
+- voice_input_alias: ピクシー in the user's voice input means pixi (PixiJS)
 
 ## RUNNING_APP
 - checks_needing_the_running_app: only when a plan or the user names one (not a test) → /devcheck — the checks as short bullets, one go, cleanup last, one report | never ask the user to start a server | an order's check sheet → /patrol | ref: scripts/workflow/devcheck/README.md
