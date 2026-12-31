@@ -698,4 +698,8 @@
 - id:20261125-030735-items-expiry | date:2026-12-31T07:11:01Z | commit:0dd4180cf | upstream:d732c9dbc0d17ce382577ce786ad9db9a91f7753 | notes:-
 - id:20261125-045533-card-receptacle-paths | date:2026-12-31T07:11:01Z | commit:8ba9d16c7 | upstream:999e42f53563d1dc425fcc110e4ed60cce1e7f93 | notes:verify is a check (pnpm check rules), left to the ship tools (D357)
 - id:20261125-051135-dispatch-list-toolbar | date:2026-12-31T07:11:01Z | commit:2bcd6426b | upstream:38ebe8a58d132cd4043afb62022025283c11ac26 | notes:the filter form checked under #18 (apply / clear buttons, admin-only checkbox) is replaced by the toolbar, so those earlier checks no longer describe the screen
+- id:20261124-202326-small-fixes-1 | date:2026-12-31T07:11:02Z | commit:e8780a40e | upstream:b2bd3b4d6100f1efe2f1cdafcf9fb620603a14b9 | notes:-
+- id:20261125-053811-tools-empower | date:2026-12-31T07:11:02Z | commit:e0d4f8486 | upstream:3dd200566e37646b1d877d451322a7abf3650334 | notes:pnpm check rules is left to the yard check
+- id:20261125-054509-wallet-adjustment-plain-amount | date:2026-12-31T07:11:02Z | commit:3d879cb67 | upstream:3dc32250dcf7b6525aed8a9f495ef3e801a264a5 | notes:-
+- id:20261125-054246-email-layout-recipient | date:2026-12-31T07:11:03Z | commit:1d0342271 | upstream:c8ce2d40ed4690a29823e498c78ba4e8cb760c18 | notes:-
 - id:pick-45983b2735e6 | date:2026-12-31T04:06:45Z | commit:a96003473 | upstream:eebfcb47968c09dedef04af54ee41d19c25ed653 | picked:45983b2735e6f47eef234ca897eef711441db1aa | notes:pick after yard (workflow/skills: #14 legacy-read-states-fix の直し（touches:.claude/skills/flux/relay.md）)
