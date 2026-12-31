@@ -1,6 +1,6 @@
 // scripts/structure/lib-package/check.mjs
 //
-// pnpm check lib-package(門 build・ship)。閉じたかの検査。package.json を持つ lib ごとに(closed.mjs の closedLibProblems):
+// pnpm check lib-package(段階 build・ship)。閉じたかの検査。package.json を持つ lib ごとに(closed.mjs の closedLibProblems):
 //   1. tsconfig.json を package.json の宣言と比べる(無い・食い違う → 直す行を出す。この lib の型検査はしない)
 //   2. その tsconfig.json で型検査する(宣言の外の lib・棚を読む → 落ちる)
 //   3. sideEffects の宣言と副作用を照らす
@@ -9,7 +9,7 @@
 //   6. 自前の合成(defineXxxConfig)が残っていないか
 // package.json の形の問題(src/lib/libPackage の checkLibPackage。入口の名前 = exports の鍵が . ./server ./client ./node だけ、も
 // ここ: entryName)がある lib は 1〜6 を飛ばし、閉じていない不備 1 つ(shape、形の問題を並べる)で落とす
-// (宣言した lib が全部閉じているかの確かめはこの門だけ: テストは今の repo を見ない)。
+// (宣言した lib が全部閉じているかの確かめはこの段階だけ: テストは今の repo を見ない)。
 // 宣言の無い lib(package.json の無い src/lib/<名前>)は不備 undeclared で落とす(K6)。外から中を読む import は --list / --json で数えて見せるだけ(落とすのは pnpm lint の entry/only-entries)。
 //
 //   pnpm check lib-package                 不備の行 + 1 行のまとめ
@@ -105,7 +105,7 @@ function formatTable({ rows, summary }) {
 }
 
 export const USAGE = [
-  "pnpm check lib-package                         閉じたかの検査(門 build・ship)",
+  "pnpm check lib-package                         閉じたかの検査(段階 build・ship)",
   "pnpm check lib-package -- --list | --json      lib ごとの状態の表 / JSON",
   "pnpm check lib-package -- codemod [引数]        閉じた lib の中を読む import を入口へ書き換える(既定 dry-run。-- codemod --help)",
   "pnpm check lib-package -- moved --base <rev> [--head <rev>] [--json]  notice の moved:(ファイル)と imports:(指定子)の表",

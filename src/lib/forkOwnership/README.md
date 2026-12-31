@@ -185,7 +185,7 @@ pnpm workflow ownership who <path...> --no-fetch --parent=upstream --branch=main
   1. A(fork が足した)→ `added`。ただし次は違反(上から順に)
      - 上流の単位のフォルダの中 → `inside-unit-add`。単位 = 部品の棚(基準の `src/components/<分類>`・`src/hooks`・`src/utils`・`src/lib`)の直下の項目(ファイルかフォルダ)で、基準でフォルダの単位(`src/components/<分類>/<単位>/`・祖先の lib `src/lib/<name>/` など)の中に足したファイルが当たる。自分の単位・自分の lib に置く(lib なら re-export)。上流の物かどうかは基準の git だけで決まるので、`folderCatalog` の目録は使わない
      - 分類の直下の新しい単位(ファイルかフォルダ)・`src/hooks`・`src/utils` の新しいファイル・新しい `src/lib/<name>/`・fork の分類・分類の外の `src/components` 直下は `added`
-     - 基準に `src/features/core/` があり、足したパスがその中で受け口(`intake.txt` の debt 以外の行)に当たらない → `core-add`(fork のドメインは `src/features/<x>/`、画面の部品は route の `_components/`)
+     - 基準に `src/domains/core/` があり、足したパスがその中で受け口(`intake.txt` の debt 以外の行)に当たらない → `core-add`(fork のドメインは `src/domains/<x>/`、画面の部品は route の `_components/`)
      - 基準に `src/featureGate/`(門番)があり、足したパスがその中で受け口に当たらない → `gate-add`(足せるのは `rules/`・`alwaysOnExceptions/`・`required/` の `<名前>.ts`)
      - 基準に `.claude/rules/core/` があり、足したパスがその中 → `rules-core-add`(自分の決まりは `.claude/rules/` の `core/` の外に印なしの名前で、自分の品目の札は `.claude/rules/items/`。受け口の行は効かない)
      - 検査する場所への追加で、単位名が基準のファイルと同じ → `unit-clash`(`x.ts` と `x.tsx`、ファイルとフォルダの組。部品の棚では直下の項目の名前で比べる。別の名前にするか、丸ごと置き換えは `<名前>.replace`)。見つけて知らせるだけで、足すのを前もって止める仕組みは無い
@@ -213,7 +213,7 @@ pnpm workflow ownership who <path...> --no-fetch --parent=upstream --branch=main
   - 画面の差し替え(型 1): ルートの `page.tsx`(ルートの地図と同じ見つけ方、上流のルートごと)・枠の 1 行スイッチの `layout.tsx` = `edit` / 1 行スイッチ(src の下の `<名前>.default` の隣の素の名前 = `edit`、`<名前>.replace` = `add`。`src/app/_providers/ForkProviders.tsx` もこれ)/ `_layout`・`_screen` の隣の `*.replace` と下のリポの枠の宣言 `frame.override.ts` = `add`
   - 受け口と上書き(型 2・3): 宣言の受け口のフォルダ(`<dir>/*.{ts,tsx}` とフォルダ形 `<dir>/*/**`)= `add` / 上書きの対象の点(宣言の `overrides`)の隣の `.override.ts`(cron の `task.override.ts`・`domainEntry.override.ts`・ロール / core ロール / プロフィール)= `edit`、`addable` の対象(ロール・プロフィールの JSON)= `add`
   - 置き場(型 4): 持ち主の `extensionPoints.ts` の placement の点 = `src/config/**`(src/lib/districtMap)・`src/styles/*.css`(src/styles/core)・`src/business/**`(src/lib/business)・`src/app/favicon.ico`(src/app/_layout)・`src/app/**/_components/**`(src/lib/screens)= `edit`、`src/lib/CATALOG.md`(src/lib/folderCatalog)= `append`
-  - 生成物と区画: 生成器の `gate.json` の `outputs` = `generated`(registries・`src/wiring/dbAgent.ts`・地区の地図・ルートの地図・mail の色・profiles の entities・`src/**/extensions/**`・`vercel.json`)、`regions` = `region`(`src/registry/**/*.ts`)。区画の最後に並ぶ(同じファイルなら生成物が効く)
+  - 生成物と区画: 生成器の `phase.json` の `outputs` = `generated`(registries・`src/wiring/dbAgent.ts`・地区の地図・ルートの地図・mail の色・profiles の entities・`src/**/extensions/**`・`vercel.json`)、`regions` = `region`(`src/registry/**/*.ts`)。区画の最後に並ぶ(同じファイルなら生成物が効く)
 - 種類は手書きだったときと同じ(`scripts/structure/extensions/intakeFromDeclarations.test.mjs`。生成器の雛形 `src/app/admin/_template/**/page.tsx` はルートでないので行が無い)
 - ドメインのタスク・移行は受け口の行を持たない(fork は自分のドメインの `scripts/{tasks,migrations}/` に置く = fork が足したファイル。core のドメインの下に足すのは違反)
 - 区画は生成器の区画なので、fork が自分の受け口の行を足して作り直しても合格(検査は基準の区画を読む)
@@ -284,7 +284,7 @@ pnpm workflow ownership who <path...> --no-fetch --parent=upstream --branch=main
 
 ### 型の答え(`explain.mjs`)
 
-`pnpm workflow ownership who` の答えに `type`・`keys`・`write`・`source`(と `how`、none のとき `order`)を加える。判定に使う木は持ち主と同じ(Tier1 は HEAD、fork は直接の親との基準)で、読むのは宣言(`extensionPoints.ts`)・地区の見つけ方・ルート・名前の決まり(`src/lib/districtMap/extensionNames.mjs`)・受け口の一覧の kind・生成器の `gate.json`・`pnpm generate domain` の出力の種類(`scripts/structure/domain/gate.json` の `outputs`)。受け口の一覧の行の注記の文言は読まない。ownership check の合否は変えない(答えは案内)。
+`pnpm workflow ownership who` の答えに `type`・`keys`・`write`・`source`(と `how`、none のとき `order`)を加える。判定に使う木は持ち主と同じ(Tier1 は HEAD、fork は直接の親との基準)で、読むのは宣言(`extensionPoints.ts`)・地区の見つけ方・ルート・名前の決まり(`src/lib/districtMap/extensionNames.mjs`)・受け口の一覧の kind・生成器の `phase.json`・`pnpm generate domain` の出力の種類(`scripts/structure/domain/phase.json` の `outputs`)。受け口の一覧の行の注記の文言は読まない。ownership check の合否は変えない(答えは案内)。
 
 - 判定の順: generated → own → 1 → 2 / 3 → 4 → none(足してよい新しいパスは own)
   - `generated`: 受け口の一覧の generated / region の行(`source` = `pnpm generate <名前>`)、または `pnpm generate domain` が毎回書くファイル(`generate: false` のドメインを除く。`write` = 直す元: `domain.json`・`wrappers/`・受け口。最後の手段は `"generate": false`)。own より先に見る
@@ -307,9 +307,9 @@ src/lib/cron/config.ts
 ```
 
 ```json
-{ "path": "src/features/core/user/roles/editor.role.json", "owner": { "kind": "tier1", "tier": "tier1" },
-  "type": "2", "keys": ["label", "hasProfile", "enabled"], "write": "src/features/core/user/roles/editor.role.override.ts",
-  "source": "src/features/core/user/extensionPoints.ts roleDefinitions", "allowed": [...], "blocked": [], "evidence": {...} }
+{ "path": "src/domains/core/user/roles/editor.role.json", "owner": { "kind": "tier1", "tier": "tier1" },
+  "type": "2", "keys": ["label", "hasProfile", "enabled"], "write": "src/domains/core/user/roles/editor.role.override.ts",
+  "source": "src/domains/core/user/extensionPoints.ts roleDefinitions", "allowed": [...], "blocked": [], "evidence": {...} }
 ```
 
 ### CI

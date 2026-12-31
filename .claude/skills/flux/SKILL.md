@@ -68,7 +68,7 @@ another session or machine may have pushed this fork's branch (a /flux of its ow
 - never move on because "the old usage still works" / "fix it later in a later segment" (later notices are written assuming a fork aligned to the earlier spec)
 - [ ] **all architecture follow-up done**: the fork's code fully follows that segment's upstream changes (the notice's required_actions, the drift sweep, what UPSTREAM CHANGE SWEEP found, changes without a notice too) | no remaining calls of old APIs, compat shims, dependencies on old names / old paths (step 6 sweep and follow-up)
 - [ ] **all data fixes done**: backfills, data migrations, `[user-run]` db:push all run, and the results checked by verify
-- [ ] **checks passed and closed**: the segment checks (step 6: the check entry `pnpm check --gate=ship`, typecheck, lint), the notice's verify and the ownership check (step 7c) passed, the ledger written, committed and pushed
+- [ ] **checks passed and closed**: the segment checks (step 6: the check entry `pnpm check --phase=ship`, typecheck, lint), the notice's verify and the ownership check (step 7c) passed, the ledger written, committed and pushed
 - [ ] **only allowed kinds kept**: the 3 of "segment done" above (`order:` = waiting on an upstream change / `human:` = the human's decision with a reason / `migration:` = migration split into another order), written in the ledger `open:` and the work memo `kept_old:` | nothing else kept
 - a gap found after push (noticed a leftover at the segment-end check, etc.): never move to the next segment; settle it with an extra commit in the same segment (align the follow-up / run the data fix and verify) → redo the segment checks (step 6) and the ownership check (step 7c) → push → check the 4 again
   - never rewrite pushed ledger lines (write what was settled under `こちらの誤り` in the segment report) | the fix needs a fork-specific judgment → stop as a stop condition
@@ -166,7 +166,7 @@ a notice's commit for which upstream declared `hotfix:` is cherry-picked before 
      - `gap <rules|scripts|paths|imports> <物>`: what the fix relies on that the fork's tree lacks (a rule's `paths:` that match nothing, a `pnpm` command of the notice's steps, a path the notice names, a relative import of a file it put in) → write each in the report and the ledger notes; never a stop
        - `gap imports <file>: 先取りしても動かない(…)` = every import of that file is missing, or a name it imports is not exported by a file the fork has (`./lib.mjs (handoffFile が無い)`): the pick cannot run there until a later segment brings them
      - its `notes` line goes into the ledger line's `notes:` as is (`hotfix pick; replaced: …; merged: …; left-out: …; gap: …`)
-  2. the notice's required_actions, the segment checks (the same 3 as step 6; the picked tree lacks `scripts/runner/gates/` → skip the entry and write it in the report) and verify
+  2. the notice's required_actions, the segment checks (the same 3 as step 6; the picked tree lacks `scripts/runner/phases/` → skip the entry and write it in the report) and verify
   3. put the follow-up changes and the ledger in a commit separate from the pick commit (so the tier below can take only the pick commit)
      - ledger line: `- id:<id> | date:<ISO8601> | commit:<pick の短 sha> | upstream:<git merge-base HEAD <upstream>/<branch> の完全な sha> | picked:<元の commit の完全な sha> | notes:<…>`
      - never set `upstream:` to the original commit (the ownership check would misread the Tier1 version) | forks with downstream write `relay:` too
@@ -193,7 +193,7 @@ a notice's commit for which upstream declared `hotfix:` is cherry-picked before 
   - (c) fixes this fork needed that look generic enough for other forks to need too (= `/order <上流リポ>` candidates)
   - (d) design concerns
   - (e) neglected temporary permits: entries of `pnpm workflow ownership check --json` whose permit is refresh / expired-resolved / expired-base, and leftovers; the state of the permit requests (checked like `/wen permits`)
-    - a line whose request was rejected → show `戻す・受け口へ移す・別の方針で許可し直す` (revert / move to the intake point / re-permit under another policy) as required | the check unusable (base lacks src/lib/forkOwnership) → omit
+    - a line whose request was rejected → show `戻す・可変域へ移す・別の方針で許可し直す` (revert / move to the intake point / re-permit under another policy) as required | the check unusable (base lacks src/lib/forkOwnership) → omit
   - (f) contradictions with the ownership rules in project.md: quote and point at lines of the fork's `.claude/rules/project.md` that disagree with upstream's ownership rules (`src/lib/forkOwnership/README.md`, CLAUDE.md CORE_FILES) (e.g. lines readable as: upstream files / routes may be deleted / renamed, core may be edited directly, things outside intake points may be changed)
     - **never a failure, never fix it** (project.md is the fork's, D34) | no disagreement → `なし`
 - before giving a draft for (a)(c), check whether upstream already fixed it: `fixes:` of incoming notices, upstream's not-yet-taken commits on that file (`git log HEAD..<upstream>/<branch> -- <file>`) | fixed → no draft, write `上流で修正済み(区間 K / commit <sha>)`
@@ -291,11 +291,11 @@ a notice (a body added under `.notices/` in the upstream tip's history, read at 
    - notices after the last checkpoint (empty if none) + the remaining commits = the **tail segment** | merge target = `<upstream>/<branch>` | even without notices, unmerged commits make a tail segment (merge only)
    - as a result, normally 1 notice = 1 segment | several notices shipped in the same commit give consecutive segments with the same merge target (the merge completes on the first; later ones just say "already up to date"; normal)
 6. what each segment holds (overview): number / merge target (short sha, and checkpoint label or `HEAD`) / notice ids contained / commit count up to there / whether `moved:` exists / fix relations (the marks of FIXES above) / the numbers in `resolves:` that hit your own temporary permits (`upreq:` of `.fork-ownership/<名前>.permits.txt`)
-   - hit lines expire after that segment's merge (lines whose numbers are all resolved) → show `受け口へ移す・元に戻す` (move to the intake point / revert) in the plan (`.notices/README.md` section `解決(resolves)`; `pnpm workflow ownership check` shows expired-resolved)
+   - hit lines expire after that segment's merge (lines whose numbers are all resolved) → show `可変域へ移す・元に戻す` (move to the intake point / revert) in the plan (`.notices/README.md` section `解決(resolves)`; `pnpm workflow ownership check` shows expired-resolved)
    - the same `resolves:` ids against your provisional rules (a rule you wrote while your order to the parent was open, line ending `(order: <id>)`): `git grep -n -E '\(order: (<id>|<id>…)\)' -- .claude/rules ':!.claude/rules/core' ':!.claude/rules/items'`
      - list each hit in the plan and ask `消す / 残す(理由)` (remove / keep with a reason) | removals go in their own commit after that segment's merge (never inside the merge commit) | none → `仮の決まり: なし`
    - reasoned eslint-disable lines per folder (forks decide whether to ask the parent for a receptacle or a fix; the parent never counts inside forks): `git grep -c -E 'eslint-disable(-next)?-line [^ ]+ -- ' -- src`
-     - sum per folder two levels deep (e.g. `src/features/<domain>`, `src/app/<group>`), show the top 5 with their rule names in the plan once per run (on the last segment) | information only, never a blocker
+     - sum per folder two levels deep (e.g. `src/domains/<domain>`, `src/app/<group>`), show the top 5 with their rule names in the plan once per run (on the last segment) | information only, never a blocker
    - conflict forecast, move-source edits and upstream changes are **only for the next segment** (the 2 sections below)
 
 ## CONFLICT FORECAST (when planning the next segment, read-only)
@@ -308,7 +308,7 @@ list the files likely to conflict at the next segment's merge before approval | 
 
 ## UPSTREAM CHANGE SWEEP (when planning and applying the next segment; with or without notices)
 a notice is the minimum line of follow-up, and upstream may forget one | from the next segment's upstream diff itself, pick "changes that affect how the fork uses things", find the fork's uses and put them in that segment's plan
-1. range: the segment's upstream diff = `git diff <base> <区間の merge 先>` (`base` as CONFLICT FORECAST 1) | targets: shared parts, libs, hooks, utils, core (`src/components/` `src/lib/` `src/hooks/` `src/utils/` `src/features/core/` etc., what the fork imports)
+1. range: the segment's upstream diff = `git diff <base> <区間の merge 先>` (`base` as CONFLICT FORECAST 1) | targets: shared parts, libs, hooks, utils, core (`src/components/` `src/lib/` `src/hooks/` `src/utils/` `src/domains/core/` etc., what the fork imports)
 2. what to pick:
    - deleted / renamed exports, changed types of function arguments, return values, props (new required ones and defaults whose meaning changed included)
    - newly added `@deprecated`, shims kept for compat, alias old names, re-exports of old paths (comments like `互換` / `deprecated` / `legacy` / `旧`, or functions whose body only calls the new name)
@@ -395,7 +395,7 @@ merge and porting carry the fork's edits as they are | when the destination is u
         - sunset: 20261120-122554-notice-history (remove once every fork has taken that notice)
       - generated `src/app/route-map.jsonl` (route map; delete the old `route-map.txt` if it remains): never fix by hand even on conflict
         - take either version, resolve the other conflicts first, finally rebuild with `pnpm generate routes` and `git add` | even without a conflict, rebuild the same way when the segment's upstream diff has this file (the rows of fork-own pages are not in upstream's generated result) | a change inside 5d's allowed set
-      - generated `src/registry/district-map.jsonl` (district map; includes the domain list) is treated the same; rebuild with `pnpm generate district-map` (delete the old `src/features/feature-map.txt` if it remains)
+      - generated `src/registry/district-map.jsonl` (district map; includes the domain list) is treated the same; rebuild with `pnpm generate district-map` (delete the old `src/domains/feature-map.txt` if it remains)
       - a middle Tier's file (not in the Tier1 version; you are a lower Tier and the parent fork added it) that you deleted / rewrote, then the parent changed it and it conflicts: keep your (the lower Tier's) judgment (deleted stays deleted, rewritten stays your version)
         - record in the segment report and the ledger `notes:` that the upstream change was not taken in (D30 K7; the ownership check lists these in its reference list of passes)
    d. **out-of-segment check** (mandatory; after c and porting, before the merge commit; read-only):
@@ -414,8 +414,8 @@ merge and porting carry the fork's edits as they are | when the destination is u
      - only a migration the human split into another order (`migration:`) is not aligned in this segment (SPLIT A MIGRATION INTO ANOTHER ORDER above)
      - follow-up without a notice, and what could not be swept because the notice had no markers → FINDINGS FOR UPSTREAM (b)
    - **segment checks** (every segment, with or without notices, merge-only ones included, always before the commit; the "segment checks" of pick and hotfix are the same; the check items are written only here and the other places point here): run these 3 in order
-     1. `pnpm check --gate=ship`: the check entry upstream owns (`scripts/runner/gates/`, the same gate as /ship; every check upstream added to the gate runs: generated files, registries, routes, cron, circular imports, config, notices, rules, etc.; targets the range's changes do not hit are skipped with one line)
-        - a segment whose merge-target tree lacks `scripts/runner/gates/` (a version before the entry) → do not run it; write `検査の入口なし(この区間の版には無い)` in the report and the ledger `notes:` and go on with 2 and 3 only
+     1. `pnpm check --phase=ship`: the check entry upstream owns (`scripts/runner/phases/`, the same phase as /ship; every check upstream added to the phase runs: generated files, registries, routes, cron, circular imports, config, notices, rules, etc.; targets the range's changes do not hit are skipped with one line)
+        - a segment whose merge-target tree lacks `scripts/runner/phases/` (a version before the entry) → do not run it; write `検査の入口なし(この区間の版には無い)` in the report and the ledger `notes:` and go on with 2 and 3 only
      2. `pnpm typecheck` (whole; not in the entry)
      3. `pnpm exec eslint <files>` narrowed to the files changed in the segment (`.ts` / `.tsx` / `.js` / `.mjs` changed by the merge and the follow-up) (not in the entry)
      - the ownership check runs separately in step 7c (not in the entry)

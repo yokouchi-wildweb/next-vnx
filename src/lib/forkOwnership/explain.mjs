@@ -2,7 +2,7 @@
 // 型: 1 丸ごと(1 行スイッチ・画面の page.tsx / 枠の layout.tsx)/ 2 重ね(<対象>.override.ts・frame.override.ts、鍵 = 宣言の overrideOf)/
 //     3 足す(受け口)/ 4 置き場(地区の config の上書き・placement の点)/ 5 自分の版(受け口の一覧の self の行)/ generated(生成器で作り直す)/
 //     own(この fork の物)/ none(/order <直接の親>)。判定の順: generated → 5 → own → 1 → 2 / 3 → 4 → (own | none)。読むのは宣言(extensionPoints.ts)・地区の見つけ方・ルート・1 行スイッチの名前の決まり・
-// 受け口の一覧の kind・生成器の gate.json(pnpm generate domain の出力の種類も scripts/structure/domain/gate.json の outputs)。受け口の一覧の行の注記の文言は読まない。
+// 受け口の一覧の kind・生成器の phase.json(pnpm generate domain の出力の種類も scripts/structure/domain/phase.json の outputs)。受け口の一覧の行の注記の文言は読まない。
 // 仕様: ./README.md「持ち主を調べる(pnpm workflow ownership who)」
 
 import { matchesGlob } from "node:path";
@@ -23,8 +23,8 @@ import { matchIntake } from "./intake.mjs";
 /** 型の値(L1.45) */
 export const EXPLAIN_TYPES = ["1", "2", "3", "4", "5", "generated", "own", "none"];
 
-const GATE_FILE = /^scripts\/structure\/([^/]+)\/gate\.json$/;
-const DOMAIN_JSON = /^src\/features\/(?:core\/)?[^/_][^/]*\/domain\.json$/;
+const PHASE_FILE = /^scripts\/structure\/([^/]+)\/phase\.json$/;
+const DOMAIN_JSON = /^src\/domains\/(?:core\/)?[^/_][^/]*\/domain\.json$/;
 const SCREEN_PART_DIRS = ["_screen", "_layout"];
 const FORK_SCREEN_DIR = "_components";
 const FRAME_KEYS = ["layout", "page"];
@@ -92,7 +92,7 @@ export function explainView({ files, read, intake }) {
       }),
     generators: lazy(() =>
         list.flatMap((path) => {
-          const match = GATE_FILE.exec(path);
+          const match = PHASE_FILE.exec(path);
           const decl = match ? parseJson(read(path) ?? "") : null;
           return match && isRecord(decl) ? [{ name: match[1], globs: [...intakeOutputGlobs(decl.outputs), ...stringsOf(decl.regions)] }] : [];
         }),
