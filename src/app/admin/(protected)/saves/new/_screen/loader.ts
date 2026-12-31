@@ -6,7 +6,7 @@
 
 import "server-only";
 
-import domainConfig from "@/features/save/domain.json";
+import domainConfig from "@/domains/save/domain.json";
 import { createLoader } from "@/app/admin/(protected)/guard";
 import { adminCreateParts } from "@/wiring/adminScreenParts";
 

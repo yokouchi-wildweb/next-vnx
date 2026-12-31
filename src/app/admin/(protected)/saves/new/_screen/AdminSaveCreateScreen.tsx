@@ -5,7 +5,7 @@
 
 import type { ScreenProps } from "@/lib/screens";
 import { SWRConfig } from "swr";
-import AdminSaveCreate from "@/features/save/components/AdminSaveCreate";
+import AdminSaveCreate from "@/domains/save/components/AdminSaveCreate";
 import AdminPage from "@/app/admin/_layout/AdminPage";
 
 import { loadAdminSaveCreateScreen } from "./loader";

@@ -1,7 +1,7 @@
 // scripts/structure/cycles/cycles.test.mjs
 // src 全体に静的な値の import の輪が無いこと(D24・D25)、型の import も数えた単位と lib の輪が無いこと(D232)と、判定の契約。
-// 実行: 門 cycles の入口(pnpm check cycles。門 build・ship)。pnpm test は名指しの時だけ回す: pnpm test scripts/structure/cycles/cycles.test.mjs
-// (門の入口のテストはテストの段で繰り返さない、D389)
+// 実行: 段階 cycles の入口(pnpm check cycles。段階 build・ship)。pnpm test は名指しの時だけ回す: pnpm test scripts/structure/cycles/cycles.test.mjs
+// (段階の入口のテストはテストの段で繰り返さない、D389)
 
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -109,8 +109,8 @@ test("単位と lib の輪: 1 つの単位の中の輪・まとめない場所(f
     "src/lib/a/x.ts": `import { a } from "./index";\nexport const x = () => a;\n`,
     "src/components/Input/Select/index.tsx": `import { Part } from "./Part";\nexport const Select = Part;\n`,
     "src/components/Input/Select/Part.tsx": `import type { Select } from "./index";\nexport const Part = 1 as unknown as typeof Select;\n`,
-    "src/lib/b/index.ts": `import type { F } from "@/features/f/types";\nexport type B = F;\n`,
-    "src/features/f/types.ts": `import type { B } from "@/lib/b";\nexport type F = { b?: B };\n`,
+    "src/lib/b/index.ts": `import type { F } from "@/domains/f/types";\nexport type B = F;\n`,
+    "src/domains/f/types.ts": `import type { B } from "@/lib/b";\nexport type F = { b?: B };\n`,
     "src/lib/c/index.ts": `export const c = 1;\n`,
     "src/lib/c/c.test.ts": `import { a } from "@/lib/a";\nexport const t = a;\n`,
     "src/lib/a/a.test.ts": `import { c } from "@/lib/c";\nexport const t = c;\n`,

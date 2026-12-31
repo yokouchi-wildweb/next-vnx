@@ -76,9 +76,9 @@ features/Dialogue/
 widget/ 内は全てファクトリで生成された安全なコンポーネント。
 サフィックスでどちらのレイヤーか判別可能。
 
-## src/features/ との違い
+## src/domains/ との違い
 
-| 項目 | src/features/ (DDD) | engine/features/ |
+| 項目 | src/domains/ (DDD)  | engine/features/ |
 |------|---------------------|------------------|
 | entities/ | あり（schema, drizzle） | なし |
 | services/ | あり（client/server） | なし |

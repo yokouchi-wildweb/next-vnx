@@ -5,7 +5,7 @@
 
 import type { ListPageSearchParams } from "@/lib/crud";
 import type { ScreenProps } from "@/lib/screens";
-import AdminSaveList from "@/features/save/components/AdminSaveList";
+import AdminSaveList from "@/domains/save/components/AdminSaveList";
 import AdminPage from "@/app/admin/_layout/AdminPage";
 
 import { loadAdminSaveListScreen } from "./loader";

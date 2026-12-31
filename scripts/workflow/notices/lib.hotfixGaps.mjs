@@ -39,7 +39,7 @@ export function pnpmScripts(text) {
 }
 
 /** 入口の名指し(package.json の script ではなくファイルで決まる物): `pnpm workflow|ops <対象> <動作>` = scripts/<種類>/<対象>/<動作>.{mjs,js,ts}、
- *  `pnpm check|generate <対象>` = scripts/<分類>/<対象>/gate.json、`pnpm test <パス>` = そのパス(glob は除く)。[{ label, ok(files) }] */
+ *  `pnpm check|generate <対象>` = scripts/<分類>/<対象>/phase.json、`pnpm test <パス>` = そのパス(glob は除く)。[{ label, ok(files) }] */
 export function pnpmEntries(text) {
   const out = new Map();
   const add = (label, ok) => out.has(label) || out.set(label, { label, ok });
@@ -48,7 +48,7 @@ export function pnpmEntries(text) {
     add(`${m[1]} ${m[2]} ${m[3]}`, (files) => [".mjs", ".js", ".ts"].some((x) => files.includes(`${dir}${m[3]}${x}`)));
   }
   for (const m of text.matchAll(/\bpnpm\s+(?:-s\s+|--silent\s+)?(?:run\s+)?(check|generate)\s+([a-z][\w-]*)/g)) {
-    add(`${m[1]} ${m[2]}`, (files) => files.some((f) => new RegExp(`^scripts/[^/]+/${m[2]}/gate\\.json$`).test(f)));
+    add(`${m[1]} ${m[2]}`, (files) => files.some((f) => new RegExp(`^scripts/[^/]+/${m[2]}/phase\\.json$`).test(f)));
   }
   for (const m of text.matchAll(/\bpnpm\s+(?:-s\s+|--silent\s+)?(?:run\s+)?test((?:\s+(?:--[\w=,-]+|[\w./()-]+))+)/g)) {
     for (const t of m[1].trim().split(/\s+/).filter((x) => !x.startsWith("--") && PATH_ROOTS_ANY.test(x))) {
