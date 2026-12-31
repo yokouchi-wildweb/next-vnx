@@ -723,4 +723,9 @@
 - id:20261125-145914-tools-cluster1b | date:2026-12-31T07:38:47Z | commit:89c3c591a | upstream:c7306836b8e2e87bf6b36c215ef15a6875c8415d | notes:-
 - id:20261125-151107-tools-cluster1c | date:2026-12-31T07:38:47Z | commit:dc9aa2ebd | upstream:32b2ef35baba3c8dd92fbe14cae906fb7d2ea258 | notes:-
 - id:20261125-164554-flux-intake-facts | date:2026-12-31T07:38:47Z | commit:5b8e7b058 | upstream:ff8e99d3216e7472cbb463be80dde122fc44c867 | notes:it removes the rejoin that #112 (J151) changed
+- id:20261125-185431-hotfix-candidates | date:2026-12-31T07:38:49Z | commit:f56071dfc | upstream:98e2f697ab9430b87923196aa14e8f2d87d1a697 | notes:-
+- id:20261125-103137-signup-failure-audit | date:2026-12-31T07:38:49Z | commit:80b1a099a | upstream:24c1df3706479afa0db7af2763fafa9ffcf4942e | notes:the verify (a refused signup leaves one audit_logs row) was not run, it writes to the dev DB
+- id:20261126-090112-tools-cluster4-grep | date:2026-12-31T07:38:49Z | commit:90e501441 | upstream:5aa65f21b755c6886ac96128fdc92bdd2cb0ad15 | notes:-
+- id:20261126-090548-startup-status-nodejs-only | date:2026-12-31T07:38:49Z | commit:14b54a1a3 | upstream:06cdd9cdd9fda3d61c879754cfe54142a8af18b7 | notes:pnpm generate extensions on this branch alone stops (exit 1, nothing written) on two things earlier segments ask for and the junction already has: change on src/features/save/extensionPoints.ts (#19 / #26, ab282d11b) and the mail key of backend-selection.json (6cb64c329); not run on the junction from here
+- id:20261126-092250-ownership-rules | date:2026-12-31T07:38:49Z | commit:fa6b2ede8 | upstream:1270fe5c1833254114d121bacf4623f53839fa18 | notes:-
 - id:pick-45983b2735e6 | date:2026-12-31T04:06:45Z | commit:a96003473 | upstream:eebfcb47968c09dedef04af54ee41d19c25ed653 | picked:45983b2735e6f47eef234ca897eef711441db1aa | notes:pick after yard (workflow/skills: #14 legacy-read-states-fix の直し（touches:.claude/skills/flux/relay.md）)
