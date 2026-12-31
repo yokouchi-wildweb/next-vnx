@@ -54,6 +54,8 @@ export type MemoryStore = MessageSendStore & {
   /** kind のある行 = 種別まるごとの停止(category・channel は '*')。省略・null・'*' = 種別まるごとではない */
   preferences: { userId: string; category: string; channel: string; kind?: string | null }[];
   suppressions: { channel: string; addressHash: string; reason: string; scope: string }[];
+  /** 宣伝のメールに同意(granted)した利用者(本物は message_promotion_consents)。memberWhere は見ない */
+  promotionConsented: Set<string>;
   /** 書かれた内部の事件(本物は同じ取引で message_events へ) */
   events: MessageEventRowInsert[];
 };
@@ -69,6 +71,7 @@ export function createMemoryStore(): MemoryStore {
     endpointTouches: [],
     preferences: [],
     suppressions: [],
+    promotionConsented: new Set(),
     events: [],
     async findOptOuts(userIds, category, kind, channels) {
       return store.preferences
@@ -174,6 +177,11 @@ export function createMemoryStore(): MemoryStore {
     },
     async countUserIds(filter) {
       return store.users.filter((user) => !filter.roles || filter.roles.includes(user.role ?? "user")).length;
+    },
+    async countPromotionConsented(filter) {
+      return store.users.filter(
+        (user) => store.promotionConsented.has(user.id) && (!filter.roles || filter.roles.includes(user.role ?? "user")),
+      ).length;
     },
     async touchEndpoints(channel, entries, at) {
       store.endpointTouches.push({ channel, entries: [...entries], at });
@@ -286,6 +294,7 @@ export const testConfig: MessagingConfig = {
     activity: { label: "アクティビティ" },
     promotion: { label: "プロモーション" },
   },
+  promotionConsent: { label: "キャンペーン情報を受け取る", retainDaysAfterClose: 1095 },
 };
 
 export const FIXED_NOW = new Date("2026-11-10T00:00:00.000Z");
@@ -326,6 +335,8 @@ export function createDeps(overrides: Partial<MessageSendDeps> & { store: Memory
       configured: () => true,
       url: ({ recipientKey, category, channel }) => `https://example.test/u?r=${recipientKey}&c=${category}&ch=${channel}`,
     },
+    // 宣伝のメール: 既定は門 開・同意の人なし(テストの送信チャンネルは promotionConsent を持たないので読まれない)
+    promotionEmail: { open: () => true, grantedUserIds: async () => new Set() },
     slept,
     ...overrides,
   };

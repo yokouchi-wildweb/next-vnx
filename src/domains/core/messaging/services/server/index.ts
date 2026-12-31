@@ -20,6 +20,22 @@ export type {
   SaveMessageOverrideInput,
 } from "./overrides";
 export { deletePreferencesOfUser, getMessagePreferences, setMessagePreference } from "./preferences";
+export {
+  closePromotionConsentOfUser,
+  grantPromotionConsent,
+  grantPromotionConsentFromComponent,
+  promotionConsentViewOf,
+  promotionConsentGrantedUserIds,
+  promotionConsentStateOf,
+  reopenPromotionConsentOfUser,
+  withdrawPromotionConsent,
+} from "./promotionConsent";
+export type {
+  GrantPromotionConsentInput,
+  PromotionConsentResult,
+  PromotionConsentView,
+  WithdrawPromotionConsentInput,
+} from "./promotionConsent";
 export type {
   MessagePreferenceCategoryDto,
   MessagePreferenceCategoryStopDto,
