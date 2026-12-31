@@ -6,12 +6,14 @@ import type { CronMaintenancePlug, ExpiryRule } from "@/lib/cron/points";
 
 import { plug as cronMaintenance_setting_maintenance } from "@/domains/core/setting/plugs/cronMaintenance/maintenance";
 import { rule as expiryRules_auditLog_auditLogPrune } from "@/domains/core/auditLog/plugs/expiryRules/auditLogPrune";
+import { rule as expiryRules_auth_authIntentsPrune } from "@/domains/core/auth/plugs/expiryRules/authIntentsPrune";
 import { rule as expiryRules_demo_guestDemoUsers } from "@/domains/core/demo/plugs/expiryRules/guestDemoUsers";
 import { rule as expiryRules_deviceFingerprint_deviceFingerprintPrune } from "@/domains/core/deviceFingerprint/plugs/expiryRules/deviceFingerprintPrune";
 import { rule as expiryRules_fingerprintChallenge_fingerprintChallengeAccessPrune } from "@/domains/core/fingerprintChallenge/plugs/expiryRules/fingerprintChallengeAccessPrune";
 import { rule as expiryRules_interactionTracking_interactionEventPrune } from "@/domains/core/interactionTracking/plugs/expiryRules/interactionEventPrune";
 import { rule as expiryRules_messaging_messagePromotionConsentEvents } from "@/domains/core/messaging/plugs/expiryRules/messagePromotionConsentEvents";
 import { rule as expiryRules_pairedDevice_pairedDevicePairingsPrune } from "@/domains/core/pairedDevice/plugs/expiryRules/pairedDevicePairingsPrune";
+import { rule as expiryRules_providerEvent_processedReceipts } from "@/domains/core/providerEvent/plugs/expiryRules/processedReceipts";
 import { rule as expiryRules_rateLimit_rateLimitsExpired } from "@/domains/core/rateLimit/plugs/expiryRules/rateLimitsExpired";
 import { rule as expiryRules_userCounter_userDailyCounterPrune } from "@/domains/core/userCounter/plugs/expiryRules/userDailyCounterPrune";
 import { rule as expiryRules_userLoginEvent_userLoginEventPrune } from "@/domains/core/userLoginEvent/plugs/expiryRules/userLoginEventPrune";
@@ -23,12 +25,14 @@ export const cronMaintenance: { domain: string | null; name: string; requires: r
 
 export const expiryRules: { domain: string | null; name: string; requires: readonly string[]; plug: ExpiryRule }[] = [
   { domain: "auditLog", name: "auditLogPrune", requires: [], plug: expiryRules_auditLog_auditLogPrune },
+  { domain: "auth", name: "authIntentsPrune", requires: [], plug: expiryRules_auth_authIntentsPrune },
   { domain: "demo", name: "guestDemoUsers", requires: [], plug: expiryRules_demo_guestDemoUsers },
   { domain: "deviceFingerprint", name: "deviceFingerprintPrune", requires: [], plug: expiryRules_deviceFingerprint_deviceFingerprintPrune },
   { domain: "fingerprintChallenge", name: "fingerprintChallengeAccessPrune", requires: ["deviceFingerprint"], plug: expiryRules_fingerprintChallenge_fingerprintChallengeAccessPrune },
   { domain: "interactionTracking", name: "interactionEventPrune", requires: [], plug: expiryRules_interactionTracking_interactionEventPrune },
   { domain: "messaging", name: "messagePromotionConsentEvents", requires: [], plug: expiryRules_messaging_messagePromotionConsentEvents },
   { domain: "pairedDevice", name: "pairedDevicePairingsPrune", requires: [], plug: expiryRules_pairedDevice_pairedDevicePairingsPrune },
+  { domain: "providerEvent", name: "processedReceipts", requires: [], plug: expiryRules_providerEvent_processedReceipts },
   { domain: "rateLimit", name: "rateLimitsExpired", requires: [], plug: expiryRules_rateLimit_rateLimitsExpired },
   { domain: "userCounter", name: "userDailyCounterPrune", requires: [], plug: expiryRules_userCounter_userDailyCounterPrune },
   { domain: "userLoginEvent", name: "userLoginEventPrune", requires: [], plug: expiryRules_userLoginEvent_userLoginEventPrune },
