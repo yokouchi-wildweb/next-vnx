@@ -702,4 +702,8 @@
 - id:20261125-053811-tools-empower | date:2026-12-31T07:11:02Z | commit:e0d4f8486 | upstream:3dd200566e37646b1d877d451322a7abf3650334 | notes:pnpm check rules is left to the yard check
 - id:20261125-054509-wallet-adjustment-plain-amount | date:2026-12-31T07:11:02Z | commit:3d879cb67 | upstream:3dc32250dcf7b6525aed8a9f495ef3e801a264a5 | notes:-
 - id:20261125-054246-email-layout-recipient | date:2026-12-31T07:11:03Z | commit:1d0342271 | upstream:c8ce2d40ed4690a29823e498c78ba4e8cb760c18 | notes:-
+- id:20261124-204729-small-fixes-2 | date:2026-12-31T07:11:04Z | commit:9b5cdf7ec | upstream:9dc9bd47645b86428bef141abd9e62fa03385796 | notes:-
+- id:20261124-205928-messaging-scene-guide | date:2026-12-31T07:11:04Z | commit:00a654438 | upstream:e8b289aaf5d3568c4a858356669d6a8bd7502ec2 | notes:-
+- id:20261124-215328-cron-gate-test-fork | date:2026-12-31T07:11:04Z | commit:d4f934078 | upstream:87098b45700911dbd74767049660efb7e52c7fdd | notes:test not run (D357)
+- id:20261125-064527-send-modal-template-first | date:2026-12-31T07:11:04Z | commit:1ea78d00a | upstream:61db1bc03cd0606da44bda23723284b4fc49ad33 | notes:typecheck is left to the yard check; the send modal in the running app not looked at, its gate messagingBroadcast is closed in this fork
 - id:pick-45983b2735e6 | date:2026-12-31T04:06:45Z | commit:a96003473 | upstream:eebfcb47968c09dedef04af54ee41d19c25ed653 | picked:45983b2735e6f47eef234ca897eef711441db1aa | notes:pick after yard (workflow/skills: #14 legacy-read-states-fix の直し（touches:.claude/skills/flux/relay.md）)
