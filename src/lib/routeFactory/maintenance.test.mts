@@ -1,5 +1,6 @@
 // src/lib/routeFactory/maintenance.test.mts
-// メンテナンス中、全 Factory の土台が書き込みのメソッドだけを 503 + code "maintenance" で止めること(通常の段と厳しい段)。
+// メンテナンス中、全 Factory の土台が書く経路を宣言で止めること(通常の段と厳しい段)。厳しい段の要求は DB の凍結の中で走り、
+// DB の層が断った誤り(WriteFrozenError)は止めた時と同じ見せ方になること。
 // 実行: pnpm test src/lib/routeFactory/maintenance.test.mts
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
@@ -11,6 +12,7 @@ mock.module("next/server", { namedExports: { ...nextServer, connection: async ()
 
 const { createRouteFactories } = await import("./createRouteFactories.ts");
 const { MAINTENANCE_CODE } = await import("@/lib/errors");
+const { isWriteFrozen, runLossyWrite, WriteFrozenError } = await import("@/lib/drizzle");
 
 type User = { userId: string; role: string; status: string; isDemo: boolean };
 
@@ -20,7 +22,7 @@ const member: User = { userId: "u1", role: "user", status: "active", isDemo: fal
 
 type Level = "normal" | "strict" | null;
 
-function factories(opts: { level: Level; user: User | null; counter?: { activeLevel: number; resolveUser: number } }) {
+function factories(opts: { level: Level; user: User | null; counter?: { activeLevel: number; resolveUser: number }; onServerError?: () => Promise<void> }) {
   const counter = opts.counter ?? { activeLevel: 0, resolveUser: 0 };
   return createRouteFactories<Record<string, unknown>, any, any, any>({
     rateLimit: { checkRateLimit: async () => ({ allowed: true, resetAt: new Date() }) },
@@ -47,7 +49,9 @@ function factories(opts: { level: Level; user: User | null; counter?: { activeLe
         return opts.level;
       },
       canBypass: (user: User | null) => user?.role === "admin",
+      pagePath: "/maintenance",
     },
+    ...(opts.onServerError ? { serverError: { onServerError: opts.onServerError } } : {}),
   });
 }
 
@@ -75,7 +79,7 @@ test("期間中、書き込みのメソッド(POST・PUT・PATCH・DELETE)は 50
   assert.equal(called, 0);
 });
 
-test("GET・HEAD・OPTIONS は期間を読まずに通る", async () => {
+test("宣言の無い GET・HEAD・OPTIONS は読む経路として通る(段は要求ごとに 1 回読む)", async () => {
   const counter = { activeLevel: 0, resolveUser: 0 };
   const route = factories({ level: "normal", user: member, counter }).createApiRoute(
     { operation: "x", operationType: "read", access: "public", user: "skip" },
@@ -84,7 +88,7 @@ test("GET・HEAD・OPTIONS は期間を読まずに通る", async () => {
   for (const method of ["GET", "HEAD", "OPTIONS"]) {
     assert.equal((await call(route, method)).status, 200, method);
   }
-  assert.equal(counter.activeLevel, 0);
+  assert.equal(counter.activeLevel, 3);
 });
 
 test("期間の外は書き込みも通る", async () => {
@@ -105,20 +109,21 @@ test("バイパスできる利用者(管理者)は通り、利用できない st
   );
 });
 
-test('通常の段: maintenance: "pass" と "always" を宣言したルートは通り、"always" は段を読まない', async () => {
-  const counter = { activeLevel: 0, resolveUser: 0 };
-  const f = factories({ level: "normal", user: member, counter });
-  const pass = f.createApiRoute({ operation: "x", operationType: "write", access: "public", maintenance: "pass" }, ok);
+test('通常の段: maintenance: "pass" と "always" を宣言したルートは通り、凍結しない', async () => {
+  const f = factories({ level: "normal", user: member });
+  let frozen: boolean | null = null;
+  const pass = f.createApiRoute({ operation: "x", operationType: "write", access: "public", maintenance: "pass" }, async () => {
+    frozen = isWriteFrozen();
+    return { done: true };
+  });
   assert.equal((await call(pass, "POST")).status, 200);
+  assert.equal(frozen, false);
   const always = f.createApiRoute({ operation: "x", operationType: "write", access: "public", maintenance: "always" }, ok);
-  counter.activeLevel = 0;
   assert.equal((await call(always, "POST")).status, 200);
-  assert.equal(counter.activeLevel, 0);
 });
 
-test('厳しい段: "pass" のルートもバイパスできる管理者も 503、"always" だけ段を読まずに通る', async () => {
-  const counter = { activeLevel: 0, resolveUser: 0 };
-  const f = factories({ level: "strict", user: admin, counter });
+test('厳しい段: "pass" のルートもバイパスできる管理者も 503、"always" だけ凍結の許しの中で通る', async () => {
+  const f = factories({ level: "strict", user: admin });
   const plain = f.createApiRoute({ operation: "x", operationType: "write", access: "authenticated" }, ok);
   // 厳しい段ではバイパスを確かめない(管理者でも止まる)
   assert.equal((await call(plain, "POST")).status, 503);
@@ -126,20 +131,26 @@ test('厳しい段: "pass" のルートもバイパスできる管理者も 503�
   const res = await call(pass, "POST");
   assert.equal(res.status, 503);
   assert.equal((await res.json()).code, MAINTENANCE_CODE);
-  counter.activeLevel = 0;
-  const always = f.createApiRoute({ operation: "x", operationType: "write", access: "public", maintenance: "always" }, ok);
+  let frozen: boolean | null = null;
+  const always = f.createApiRoute({ operation: "x", operationType: "write", access: "public", maintenance: "always" }, async () => {
+    frozen = isWriteFrozen();
+    return { done: true };
+  });
   assert.equal((await call(always, "POST")).status, 200);
-  assert.equal(counter.activeLevel, 0);
+  assert.equal(frozen, false);
 });
 
-test("厳しい段: GET は今の通り段を読まずに通る、期間の外は書き込みも通る", async () => {
-  const counter = { activeLevel: 0, resolveUser: 0 };
-  const read = factories({ level: "strict", user: member, counter }).createApiRoute(
+test("厳しい段: 宣言の無い GET は通り、ハンドラは DB の凍結の中で走る。期間の外は書き込みも通る", async () => {
+  let frozen: boolean | null = null;
+  const read = factories({ level: "strict", user: member }).createApiRoute(
     { operation: "x", operationType: "read", access: "public", user: "skip" },
-    ok,
+    async () => {
+      frozen = isWriteFrozen();
+      return { done: true };
+    },
   );
   assert.equal((await call(read, "GET")).status, 200);
-  assert.equal(counter.activeLevel, 0);
+  assert.equal(frozen, true);
   const write = factories({ level: null, user: member }).createApiRoute({ operation: "x", operationType: "write", access: "public" }, ok);
   assert.equal((await call(write, "POST")).status, 200);
 });
@@ -186,4 +197,62 @@ test("口の無い束はメンテナンスで止めない(今の通り)", async 
   });
   const route = f.createApiRoute({ operation: "x", operationType: "write", access: "public" }, ok);
   assert.equal((await call(route, "POST")).status, 200);
+});
+
+test("GET で書く宣言 { write, display }: 通常の段は write で決まり、厳しい段はいつも止まる。display で見せ方が変わる", async () => {
+  const page = { write: "pass", display: "page" } as const;
+  const json = { write: "stop", display: "json" } as const;
+  const normal = factories({ level: "normal", user: member });
+  assert.equal((await call(normal.createApiRoute({ operation: "x", operationType: "write", access: "public", maintenance: page }, ok), "GET")).status, 200);
+  assert.equal((await call(normal.createApiRoute({ operation: "x", operationType: "write", access: "public", maintenance: json }, ok), "GET")).status, 503);
+
+  const strict = factories({ level: "strict", user: admin });
+  const redirected = await call(strict.createApiRoute({ operation: "x", operationType: "write", access: "public", maintenance: page }, ok), "GET");
+  assert.equal(redirected.status, 303);
+  assert.equal(redirected.headers.get("location"), "http://localhost/maintenance");
+  const stopped = await call(strict.createApiRoute({ operation: "x", operationType: "write", access: "public", maintenance: json }, ok), "GET");
+  assert.equal(stopped.status, 503);
+  assert.equal((await stopped.json()).code, MAINTENANCE_CODE);
+});
+
+test("DB の層が断った誤り(WriteFrozenError)は止めた時と同じ見せ方(503)に写る", async () => {
+  const refuse = async () => {
+    throw new WriteFrozenError("insert");
+  };
+  const f = factories({ level: "strict", user: member });
+  const read = await call(f.createApiRoute({ operation: "x", operationType: "read", access: "public", user: "skip" }, refuse), "GET");
+  assert.equal(read.status, 503);
+  assert.equal((await read.json()).code, MAINTENANCE_CODE);
+  const always = await call(
+    f.createApiRoute({ operation: "x", operationType: "write", access: "public", maintenance: "always" }, refuse),
+    "POST",
+  );
+  assert.equal(always.status, 503);
+});
+
+test("厳しい段の失敗の記録は要求と同じ凍結の範囲の中で呼ばれ、送り先の runLossyWrite の書き込みは飛ぶ", async () => {
+  const seen: Array<{ frozen: boolean; wrote: boolean }> = [];
+  const onServerError = async () => {
+    const wrote = (await runLossyWrite("server-error-report", async () => true)) ?? false;
+    seen.push({ frozen: isWriteFrozen(), wrote });
+  };
+  const boom = async () => {
+    throw new Error("boom");
+  };
+  const original = { warn: console.warn, error: console.error };
+  console.warn = () => {};
+  console.error = () => {};
+  try {
+    const strict = factories({ level: "strict", user: member, onServerError });
+    assert.equal((await call(strict.createApiRoute({ operation: "x", operationType: "read", access: "public", user: "skip" }, boom), "GET")).status, 500);
+    const normal = factories({ level: "normal", user: member, onServerError });
+    assert.equal((await call(normal.createApiRoute({ operation: "x", operationType: "read", access: "public", user: "skip" }, boom), "GET")).status, 500);
+  } finally {
+    console.warn = original.warn;
+    console.error = original.error;
+  }
+  assert.deepEqual(seen, [
+    { frozen: true, wrote: false },
+    { frozen: false, wrote: true },
+  ]);
 });
