@@ -13,6 +13,7 @@ import { after, before, beforeEach, mock, test } from "node:test";
 import assert from "node:assert/strict";
 
 import { DomainError } from "@/lib/errors";
+import * as realDrizzle from "@/lib/drizzle";
 
 const calls: string[] = [];
 const state = {
@@ -110,9 +111,10 @@ mock.module("@/domains/core/auth/services/server/credentials/intentStore", {
 });
 
 // 節目の TX は偽物(呼び手の tx をそのまま渡す)
-mock.module("@/domains/core/user/services/server/lifecycle", {
+mock.module("@/lib/drizzle", {
   namedExports: {
-    withUserLifecycleTransaction: async (tx: unknown, fn: (tx: unknown) => Promise<unknown>) => fn(tx ?? { label: "lifecycle-tx" }),
+    ...realDrizzle,
+    withAfterCommit: async (tx: unknown, fn: (tx: unknown) => Promise<unknown>) => fn(tx ?? { label: "lifecycle-tx" }),
     queueAfterCommit: () => {},
   },
 });
