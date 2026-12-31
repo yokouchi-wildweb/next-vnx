@@ -1,5 +1,8 @@
 // src/domains/core/user/components/AccountDetails.tsx
 // セクションコンテナ(アカウント基本情報)。下流が複製したら部品の import は入口へ向ける(CLAUDE.md core_ui)
+// メールの項目: あれば変更、無ければ『メールを登録』(同じ画面)。パスワードの項目は資格の要約で分ける(資格の置き場で分けない):
+// 持つ(selfPasswordChange)= 変更 / 持たずメールがある = 設定 / 持たずメールも無い = 先にメールを登録(メールの画面へ)
+// 文言: タイトル・プロフィール・電話 = userConfig.account.texts / メールとパスワードの項目 = props credentialTexts(画面が auth の account.texts から渡す)
 
 import { Link } from "@/components/Navigation/Link";
 import { UserPenIcon, MailIcon, LockIcon, CheckCircleIcon, PhoneIcon, ChevronRightIcon } from "lucide-react";
@@ -22,8 +25,20 @@ import { AccountPageHeader } from "@/domains/core/user/components/common/Account
 
 export type AccountDetailsProps = {
   user: User;
-  /** 本人の資格の要約(auth の getCredentialSummary / useCredentialSummary)。パスワードの項目は selfPasswordChange で出す */
+  /** 本人の資格の要約(auth の getCredentialSummary / useCredentialSummary)。パスワードの項目は selfPasswordChange・hasPassword で出し分ける */
   credentialSummary: CredentialSummary;
+  /** メールとパスワードの項目の文(画面が auth の設定 account.texts から渡す) */
+  credentialTexts: AccountCredentialTexts;
+};
+
+/** メールとパスワードの項目の文 */
+export type AccountCredentialTexts = {
+  emailLabel: string;
+  emailUnset: string;
+  passwordLabel: string;
+  passwordChange: string;
+  passwordSet: string;
+  passwordNeedsEmail: string;
 };
 
 type AccountDetailItemProps = {
@@ -55,11 +70,20 @@ function AccountDetailItem({ href, icon: Icon, label, value }: AccountDetailItem
   );
 }
 
-export function AccountDetails({ user, credentialSummary }: AccountDetailsProps) {
+/** パスワードの項目の行き先と文(持つ = 変更 / 持たずメールあり = 設定 / メールも無い = 先にメールを登録) */
+function passwordRow(user: User, summary: CredentialSummary, texts: AccountCredentialTexts): { href: string; value: string } {
+  if (summary.selfPasswordChange) return { href: "/mypage/account/password", value: texts.passwordChange };
+  if (user.email) return { href: "/mypage/account/password", value: texts.passwordSet };
+  return { href: "/mypage/account/email", value: texts.passwordNeedsEmail };
+}
+
+export function AccountDetails({ user, credentialSummary, credentialTexts }: AccountDetailsProps) {
+  const { texts } = userConfig.account;
+  const password = passwordRow(user, credentialSummary, credentialTexts);
   return (
     <Section>
       <Stack gap="md">
-        <AccountPageHeader title="アカウント基本情報" backHref="/mypage" />
+        <AccountPageHeader title={texts.title} backHref="/mypage" />
         {userConfig.avatarEnabled && (
           <AccountAvatarSection user={user} />
         )}
@@ -68,15 +92,15 @@ export function AccountDetails({ user, credentialSummary }: AccountDetailsProps)
             <AccountDetailItem
               href="/mypage/account/profile"
               icon={UserPenIcon}
-              label="プロフィール"
-              value={user.name ?? "未設定"}
+              label={texts.profileLabel}
+              value={user.name ?? texts.nameUnset}
             />
           )}
           {isAccountItemEditable("email") && (
             <AccountDetailItem
               href="/mypage/account/email"
               icon={MailIcon}
-              label="メールアドレス"
+              label={credentialTexts.emailLabel}
               value={
                 user.email ? (
                   <>
@@ -84,7 +108,7 @@ export function AccountDetails({ user, credentialSummary }: AccountDetailsProps)
                     <CheckCircleIcon className="h-3.5 w-3.5 text-success-text" />
                   </>
                 ) : (
-                  "未設定"
+                  credentialTexts.emailUnset
                 )
               }
             />
@@ -93,7 +117,7 @@ export function AccountDetails({ user, credentialSummary }: AccountDetailsProps)
             <AccountDetailItem
               href="/mypage/account/phone"
               icon={PhoneIcon}
-              label="電話番号"
+              label={texts.phoneLabel}
               value={
                 user.phoneNumber ? (
                   <>
@@ -101,21 +125,21 @@ export function AccountDetails({ user, credentialSummary }: AccountDetailsProps)
                     {user.phoneVerifiedAt ? (
                       <CheckCircleIcon className="h-3.5 w-3.5 text-success-text" />
                     ) : (
-                      gate.enabled("phoneVerification") && "(未認証)"
+                      gate.enabled("phoneVerification") && texts.phoneUnverifiedSuffix
                     )}
                   </>
                 ) : (
-                  gate.enabled("phoneVerification") ? "未認証" : "未登録"
+                  gate.enabled("phoneVerification") ? texts.phoneUnverified : texts.phoneUnset
                 )
               }
             />
           )}
-          {isAccountItemEditable("password") && credentialSummary.selfPasswordChange && (
+          {isAccountItemEditable("password") && (
             <AccountDetailItem
-              href="/mypage/account/password"
+              href={password.href}
               icon={LockIcon}
-              label="パスワード"
-              value="パスワードを変更"
+              label={credentialTexts.passwordLabel}
+              value={password.value}
             />
           )}
         </Grid>

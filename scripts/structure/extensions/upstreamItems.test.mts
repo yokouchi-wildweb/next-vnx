@@ -21,8 +21,7 @@ import { buildCouponAdminSectionTabs } from "@/domains/core/coupon/lib/adminSect
 import { activeCoinIssuanceSources } from "@/domains/core/analytics/services/server/coinIssuance/activeSources";
 import type { CoinIssuanceSource } from "@/domains/core/analytics/services/server/coinIssuance/types";
 
-import { userLineProfileWebhookHandlers } from "@/domains/core/userLineProfile/extensions/userLineProfileWebhookHandlers";
-import { dispatchWebhookEvents } from "@/domains/core/userLineProfile/services/server/dispatchWebhookEvents";
+import { connectionEvents } from "@/domains/core/auth/extensions/connectionEvents";
 
 import { adminCommandCategories as categories } from "@/domains/core/adminCommand/extensions/adminCommandCategories";
 import { adminCommandPlugins as plugins } from "@/domains/core/adminCommand/extensions/adminCommandPlugins";
@@ -60,7 +59,7 @@ test("上流の項目の組: 宣言と受け口がそろい、機能に閉じる
   const plan = planExtensions(ROOT);
   assert.deepEqual(plan.problems, [], plan.problems.join("\n"));
   const names = (owner: string, point: string) => itemsOf(plan, owner, point).map((i: { name: string }) => i.name);
-  assertUpstreamItems(names("src/domains/core/user", "userLifecycle"), ["dailyActivities", "providerAccount", "sessionInvalidation", "messagingEndpoints", "messagingPreferences", "messagingPromotionConsent", "milestones", "purchaseRequest", "counters", "wallet"]);
+  assertUpstreamItems(names("src/domains/core/user", "userLifecycle"), ["dailyActivities", "connections", "providerAccount", "sessionInvalidation", "messagingEndpoints", "messagingPreferences", "messagingPromotionConsent", "milestones", "purchaseRequest", "counters", "wallet"]);
   assertUpstreamItems(names("src/domains/core/analytics", "analyticsCoinIssuanceSources"), ["purchaseBonusGap", "walletBonusGrant"]);
   assertUpstreamItems(names("src/domains/core/analytics", "analyticsRollupMetrics"), [
     "messagingBounced", "messagingClicked", "messagingComplained", "messagingDelivered", "messagingFailed", "messagingOpened",
@@ -145,35 +144,24 @@ for (const [entry, rawFn, arg] of ENTRIES) {
   });
 }
 
-test("LINE Webhook: 一致する項目を順に全部呼ぶ、失敗は続行、上流の項目は 0", async () => {
-  const log: string[] = [];
-  const item = (name: string, eventType: string, fail = false) => ({
-    eventType,
-    handle: async () => {
-      log.push(name);
-      if (fail) throw new Error(name);
-    },
-  });
-  const originalError = console.error;
-  console.error = () => {};
-  try {
-    const events = [{ type: "follow" }, { type: "unknown" }, { type: "message" }] as never[];
-    await dispatchWebhookEvents(events, [item("a", "follow", true), item("b", "follow"), item("c", "message")]);
-  } finally {
-    console.error = originalError;
-  }
-  assert.deepEqual(log, ["a", "b", "c"]);
-  if (isTier1) assert.deepEqual(userLineProfileWebhookHandlers, []);
+test("提供元の出来事 connectionEvents: 上流の項目は auth の lineFriendStatus(LINE の follow・unfollow)だけ", () => {
+  const upstream = connectionEvents.find((entry) => entry.domain === "auth" && entry.name === "lineFriendStatus");
+  assert.ok(upstream, "上流の項目 auth/lineFriendStatus が一覧に在る");
+  assert.equal(upstream.plug.provider, "line");
+  assert.deepEqual([...upstream.plug.kinds], ["follow", "unfollow"]);
+  if (isTier1) assert.deepEqual(connectionEvents.map((entry) => `${entry.domain}/${entry.name}`), ["auth/lineFriendStatus"]);
 });
 
-test("タスクの走査: 上流のドメインのタスク・移行 12 本、名前の一致と読み込み(置き方の誤りの形は scripts/runner/task/discover.test.ts)", async () => {
+test("タスクの走査: 上流のドメインのタスク・移行 14 本、名前の一致と読み込み(置き方の誤りの形は scripts/runner/task/discover.test.ts)", async () => {
   const tasks = listOneShotTasks(ROOT).filter((t) => t.file.startsWith("src/domains/core/"));
   assert.deepEqual(tasks.map((t) => t.name), [
     "analytics:rollup-backfill",
     "outbox:reprocess",
     "pairedDevice:pair",
     "purchaseQuota:cleanup",
+    "setting:maintenance-unlock",
     "user:bulk-change-status",
+    "user:hard-delete",
     "user:name-dedup",
     "user:status-history-backfill",
     "wallet:bulk-grant",
@@ -191,6 +179,9 @@ test("システムの連絡: 上流の auth・user の連絡は生成の一覧�
     "auth.accountLocked",
     "auth.earlyRegistration",
     "auth.emailChange",
+    "auth.emailChanged",
+    "auth.loginAdded",
+    "auth.passwordChanged",
     "auth.passwordReset",
     "auth.verification",
     "user.earlyRegistrationComplete",
@@ -218,7 +209,7 @@ test("デモ: カテゴリ分けと項目の集合が移設前と同じ、カテ
     overlay: ["async-picker-modal", "overlay", "popover"],
     ui: ["block-appearance", "fade-slider", "scroll-slider", "sortable-list", "status-badge", "tables"],
     media: ["seamless-av", "seamless-video"],
-    auth: ["fingerprint", "google-popup", "google-redirect"],
+    auth: ["fingerprint"],
     payment: ["bank-transfer-vision", "dummy-payment"],
   };
   const groups = groupDemoPagesByCategory(demoPages);

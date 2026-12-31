@@ -11,7 +11,14 @@ import analyticsDailyRollupConfig from "@/domains/core/analytics/entities/analyt
 import userDailyActivityConfig from "@/domains/core/analytics/entities/userDailyActivity/entity.json";
 import auditLogConfig from "@/domains/core/auditLog/entities/auditLog/entity.json";
 import auditLogFailedConfig from "@/domains/core/auditLog/entities/auditLogFailed/entity.json";
-import authConfig from "@/domains/core/auth/entities/authIntent/entity.json";
+import authIdentityConfig from "@/domains/core/auth/entities/authIdentity/entity.json";
+import authIntentConfig from "@/domains/core/auth/entities/authIntent/entity.json";
+import authPasswordCredentialConfig from "@/domains/core/auth/entities/authPasswordCredential/entity.json";
+import authProviderInfoConfig from "@/domains/core/auth/entities/authProviderInfo/entity.json";
+import authProviderKeyConfig from "@/domains/core/auth/entities/authProviderKey/entity.json";
+import authRegistrationTicketConfig from "@/domains/core/auth/entities/authRegistrationTicket/entity.json";
+import authUseGrantConfig from "@/domains/core/auth/entities/authUseGrant/entity.json";
+import authVerificationLinkConfig from "@/domains/core/auth/entities/authVerificationLink/entity.json";
 import bankTransferReviewConfig from "@/domains/core/bankTransferReview/entities/bankTransferReview/entity.json";
 import batchJobConfig from "@/domains/core/batchJob/entities/batchJob/entity.json";
 import batchJobItemConfig from "@/domains/core/batchJob/entities/batchJobItem/entity.json";
@@ -27,6 +34,7 @@ import fingerprintChallengeAccessEventConfig from "@/domains/core/fingerprintCha
 import interactionCounterConfig from "@/domains/core/interactionTracking/entities/interactionCounter/entity.json";
 import interactionDailyCounterConfig from "@/domains/core/interactionTracking/entities/interactionDailyCounter/entity.json";
 import interactionEventConfig from "@/domains/core/interactionTracking/entities/interactionEvent/entity.json";
+import legalConfig from "@/domains/core/legal/entities/termsConsent/entity.json";
 import messageDeliveryConfig from "@/domains/core/messaging/entities/messageDelivery/entity.json";
 import messageDispatchConfig from "@/domains/core/messaging/entities/messageDispatch/entity.json";
 import messageDispatchRecipientConfig from "@/domains/core/messaging/entities/messageDispatchRecipient/entity.json";
@@ -70,11 +78,9 @@ import userGroupDefinitionConfig from "@/domains/core/userGroup/entities/userGro
 import userGroupMemberConfig from "@/domains/core/userGroup/entities/userGroupMember/entity.json";
 import userGroupVersionConfig from "@/domains/core/userGroup/entities/userGroupVersion/entity.json";
 import userGroupVersionMemberConfig from "@/domains/core/userGroup/entities/userGroupVersionMember/entity.json";
-import userLineProfileConfig from "@/domains/core/userLineProfile/entities/userLineProfile/entity.json";
 import userLoginEventConfig from "@/domains/core/userLoginEvent/entities/userLoginEvent/entity.json";
 import contributorProfileConfig from "@/domains/core/userProfile/entities/contributorProfile/entity.json";
 import userTagConfig from "@/domains/core/userTag/entities/userTag/entity.json";
-import userXProfileConfig from "@/domains/core/userXProfile/entities/userXProfile/entity.json";
 import walletConfig from "@/domains/core/wallet/entities/wallet/entity.json";
 import walletLotConfig from "@/domains/core/wallet/entities/walletLot/entity.json";
 import walletHistoryConfig from "@/domains/core/walletHistory/entities/walletHistory/entity.json";
@@ -90,7 +96,14 @@ export const domainConfigMap = {
   user_daily_activity: { ...userDailyActivityConfig, singular: "user_daily_activity", label: "userDailyActivity", fields: [] },
   audit_log: { ...auditLogConfig, singular: "audit_log", label: "監査ログ", fields: [] },
   audit_log_failed: { ...auditLogFailedConfig, singular: "audit_log_failed", label: "auditLogFailed", fields: [] },
-  auth: { ...authConfig, singular: "auth_intent", label: "認証", fields: [] },
+  auth_identity: { ...authIdentityConfig, singular: "auth_identity", label: "authIdentity", fields: [] },
+  auth_intent: { ...authIntentConfig, singular: "auth_intent", label: "authIntent", fields: [] },
+  auth_password_credential: { ...authPasswordCredentialConfig, singular: "auth_password_credential", label: "authPasswordCredential", fields: [] },
+  auth_provider_info: { ...authProviderInfoConfig, singular: "auth_provider_info", label: "authProviderInfo", fields: [] },
+  auth_provider_key: { ...authProviderKeyConfig, singular: "auth_provider_key", label: "authProviderKey", fields: [] },
+  auth_registration_ticket: { ...authRegistrationTicketConfig, singular: "auth_registration_ticket", label: "authRegistrationTicket", fields: [] },
+  auth_use_grant: { ...authUseGrantConfig, singular: "auth_use_grant", label: "authUseGrant", fields: [] },
+  auth_verification_link: { ...authVerificationLinkConfig, singular: "auth_verification_link", label: "authVerificationLink", fields: [] },
   bank_transfer_review: { ...bankTransferReviewConfig, singular: "bank_transfer_review", label: "振込の確認", fields: [] },
   batch_job: { ...batchJobConfig, singular: "batch_job", label: "バッチ処理", fields: [] },
   batch_job_item: { ...batchJobItemConfig, singular: "batch_job_item", label: "batchJobItem", fields: [] },
@@ -106,6 +119,7 @@ export const domainConfigMap = {
   interaction_counter: { ...interactionCounterConfig, singular: "interaction_counter", label: "interactionCounter", fields: [] },
   interaction_daily_counter: { ...interactionDailyCounterConfig, singular: "interaction_daily_counter", label: "interactionDailyCounter", fields: [] },
   interaction_event: { ...interactionEventConfig, singular: "interaction_event", label: "interactionEvent", fields: [] },
+  legal: { ...legalConfig, singular: "terms_consent", label: "法務の文書", fields: [] },
   message_delivery: { ...messageDeliveryConfig, singular: "message_delivery", label: "messageDelivery", fields: [] },
   message_dispatch: { ...messageDispatchConfig, singular: "message_dispatch", label: "messageDispatch", fields: [] },
   message_dispatch_recipient: { ...messageDispatchRecipientConfig, singular: "message_dispatch_recipient", label: "messageDispatchRecipient", fields: [] },
@@ -149,11 +163,9 @@ export const domainConfigMap = {
   user_group_member: { ...userGroupMemberConfig, singular: "user_group_member", label: "userGroupMember", fields: [] },
   user_group_version: { ...userGroupVersionConfig, singular: "user_group_version", label: "userGroupVersion", fields: [] },
   user_group_version_member: { ...userGroupVersionMemberConfig, singular: "user_group_version_member", label: "userGroupVersionMember", fields: [] },
-  user_line_profile: userLineProfileConfig,
   user_login_event: { ...userLoginEventConfig, singular: "user_login_event", label: "ログインの記録", fields: [] },
   contributor_profile: contributorProfileConfig,
   user_tag: userTagConfig,
-  user_x_profile: { ...userXProfileConfig, singular: "user_x_profile", label: "X のプロフィール", fields: [] },
   wallet: { ...walletConfig, singular: "wallet", label: "財布", fields: [] },
   wallet_lot: { ...walletLotConfig, singular: "wallet_lot", label: "walletLot", fields: [] },
   wallet_history: { ...walletHistoryConfig, singular: "wallet_history", label: "財布の履歴", fields: [] },
@@ -171,7 +183,14 @@ export const coreRegistrations: readonly string[] = [
   "userDailyActivity",
   "auditLog",
   "auditLogFailed",
-  "auth",
+  "authIdentity",
+  "authIntent",
+  "authPasswordCredential",
+  "authProviderInfo",
+  "authProviderKey",
+  "authRegistrationTicket",
+  "authUseGrant",
+  "authVerificationLink",
   "bankTransferReview",
   "batchJob",
   "batchJobItem",
@@ -187,6 +206,7 @@ export const coreRegistrations: readonly string[] = [
   "interactionCounter",
   "interactionDailyCounter",
   "interactionEvent",
+  "legal",
   "messageDelivery",
   "messageDispatch",
   "messageDispatchRecipient",
@@ -230,11 +250,9 @@ export const coreRegistrations: readonly string[] = [
   "userGroupMember",
   "userGroupVersion",
   "userGroupVersionMember",
-  "userLineProfile",
   "userLoginEvent",
   "contributorProfile",
   "userTag",
-  "userXProfile",
   "wallet",
   "walletLot",
   "walletHistory",

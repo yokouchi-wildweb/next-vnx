@@ -16,12 +16,16 @@ import {
 
 const IMPLEMENTATION = "firebase";
 
+/** Firebase Auth の ID トークンの iss の頭(後ろは projectId) */
+const FIREBASE_ISSUER_PREFIX = "https://securetoken.google.com/";
+
 function toAccount(user: UserRecord): AuthAccount {
   return {
     accountId: user.uid,
     email: user.email ?? null,
     phoneNumber: user.phoneNumber ?? null,
     disabled: user.disabled,
+    hasPassword: user.providerData.some((p) => p.providerId === "password"),
   };
 }
 
@@ -148,23 +152,14 @@ export function createFirebaseAuthOperations(getAuth: () => Auth): AuthOperation
       };
     },
 
-    async revokeSessions(accountId) {
-      await nullIfNotFound(() => getAuth().revokeRefreshTokens(accountId));
+    accountIssuer() {
+      const projectId = getAuth().app.options.projectId;
+      if (!projectId) throw new Error("[authBackend] Firebase の projectId が無いので発行元を決められない");
+      return `${FIREBASE_ISSUER_PREFIX}${projectId}`;
     },
 
-    async createEmailLink({ kind, email, newEmail, continueUrl }) {
-      const auth = getAuth();
-      switch (kind) {
-        case "signIn":
-          return auth.generateSignInWithEmailLink(email, { url: continueUrl, handleCodeInApp: true });
-        case "passwordReset":
-          return auth.generatePasswordResetLink(email, { url: continueUrl });
-        case "changeEmail":
-          if (!newEmail) {
-            throw new TypeError("createEmailLink(changeEmail) needs newEmail");
-          }
-          return auth.generateVerifyAndChangeEmailLink(email, newEmail, { url: continueUrl });
-      }
+    async revokeSessions(accountId) {
+      await nullIfNotFound(() => getAuth().revokeRefreshTokens(accountId));
     },
   };
 }

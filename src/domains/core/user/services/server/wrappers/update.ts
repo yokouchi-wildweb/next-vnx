@@ -10,6 +10,7 @@ import { hasRoleProfile, type UserRoleType } from "@/domains/core/user/constants
 import { userProfileService } from "@/domains/core/userProfile/services/server/userProfileService";
 import { syncBelongsToManyRelations } from "@/lib/crud/server";
 import { db } from "@/lib/drizzle";
+import { assertEmailFree } from "../helpers/emailMatch";
 import { resolveUserNameForGuard, withUserNameGuard } from "../helpers/nameAvailability";
 import { assertSelfUpdateAllowed, selfUpdateSchema } from "../helpers/selfUpdate";
 import { userFacingValidationMessage } from "../helpers/validationMessage";
@@ -17,6 +18,7 @@ import { lifecycleBaseOf, runUserLifecycle, withUserLifecycleTransaction } from 
 import type { UserLifecycleAttribute, UserProviderAccountIntent } from "@/domains/core/user/types";
 import { providerAccountItem } from "../creation/console/providerAccount";
 import { userConfig } from "@/domains/user/config";
+import { normalizeEmail } from "@/utils/normalizeEmail";
 
 /** 節目 attributesChanged が知らせる属性 */
 const LIFECYCLE_ATTRIBUTES = ["name", "email", "phoneNumber", "role"] as const satisfies readonly UserLifecycleAttribute[];
@@ -38,16 +40,14 @@ export async function update(id: string, rawData?: UpdateUserInput): Promise<Use
 
 /** 本人の更新。actor は route の ctx.user */
 export async function updateSelf(actor: { userId: string; role: string }, rawData?: UpdateUserInput): Promise<User> {
-  return applyUpdate(actor.userId, rawData, selfUpdateSchema(actor), (current) =>
-    assertSelfUpdateAllowed(actor, current.providerType),
-  );
+  return applyUpdate(actor.userId, rawData, selfUpdateSchema(actor), () => assertSelfUpdateAllowed(actor));
 }
 
 async function applyUpdate(
   id: string,
   rawData: UpdateUserInput | undefined,
   schema: UpdateSchema,
-  guard?: (current: User) => void,
+  guard?: (current: User) => Promise<void>,
 ): Promise<User> {
   if (!rawData || typeof rawData !== "object") {
     throw new DomainError("更新データが不正です", { status: 400 });
@@ -62,7 +62,7 @@ async function applyUpdate(
   // パスワードは auth の setAccountPassword(POST /api/admin/user/[userId]/password)だけが書く(黙って捨てずに断る)
   // 型(UpdateUserInput)には無いキー: 外から来た値として読む
   const untrusted = rawData as Record<string, unknown>;
-  if (hasValue(untrusted.newPassword) || hasValue(untrusted.localPassword)) {
+  if (hasValue(untrusted.newPassword) || hasValue(untrusted.password)) {
     throw new DomainError("パスワードはこの更新では変更できません(パスワード設定の操作を使ってください)", { status: 400 });
   }
 
@@ -71,7 +71,7 @@ async function applyUpdate(
     throw new DomainError("ユーザーが見つかりません", { status: 404 });
   }
 
-  guard?.(current);
+  await guard?.(current);
 
   const result = await schema.safeParseAsync(restRawData);
 
@@ -93,6 +93,11 @@ async function applyUpdate(
   const phoneNumber = parsedData.phoneNumber as string | null | undefined;
 
   const updatePayload = omitUndefined(rest) as Partial<User>;
+  // メールは正規化した値で比べて書く(D91 (a))。1 メール 1 アカウント(D73): 提供元に書く前にほかの行(論理削除も)とのぶつかりを 409
+  if (typeof updatePayload.email === "string") {
+    updatePayload.email = normalizeEmail(updatePayload.email);
+    if (updatePayload.email !== current.email) await assertEmailFree(updatePayload.email, { exceptUserId: id });
+  }
 
   // 電話番号変更時に phoneVerifiedAt も更新
   if (phoneNumber !== undefined && phoneNumber !== current.phoneNumber) {
@@ -148,16 +153,16 @@ async function applyUpdate(
 
 /**
  * 変わったログインの名前(メール・電話)を提供元に書く(①②)。意図を返し、呼び手が本体の TX で settle する(③)。
- * メールは値がある時だけ(項目がメールとパスワードの行に絞る)、電話は null = 外す。提供元の行を持たない行・変わらない値は呼ばない
+ * メールは値がある時だけ(項目がメールとパスワードのアカウントに絞る)、電話は null = 外す。変わらない値は呼ばない。
+ * 提供元のアカウントを持たない利用者は項目が何もしない(身元の表で決める、古い列は読まない)
  */
 async function writeLoginNames(current: User, updatePayload: Partial<User>): Promise<UserProviderAccountIntent[]> {
   const emailChanged = typeof updatePayload.email === "string" && updatePayload.email.length > 0 && updatePayload.email !== current.email;
   const phoneChanged = updatePayload.phoneNumber !== undefined && updatePayload.phoneNumber !== current.phoneNumber;
-  if ((!emailChanged && !phoneChanged) || !current.providerUid) return [];
+  if (!emailChanged && !phoneChanged) return [];
   const item = providerAccountItem();
-  const account = { providerType: current.providerType, providerUid: current.providerUid, userId: current.id };
   const intents: UserProviderAccountIntent[] = [];
-  if (emailChanged) intents.push(await item.setLoginEmail({ ...account, email: updatePayload.email as string }));
-  if (phoneChanged) intents.push(await item.setLoginPhone({ ...account, phoneNumber: updatePayload.phoneNumber ?? null }));
+  if (emailChanged) intents.push(await item.setLoginEmail({ userId: current.id, email: updatePayload.email as string }));
+  if (phoneChanged) intents.push(await item.setLoginPhone({ userId: current.id, phoneNumber: updatePayload.phoneNumber ?? null }));
   return intents;
 }

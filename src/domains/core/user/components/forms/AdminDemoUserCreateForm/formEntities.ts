@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { passwordRuleSchema } from "@/lib/passwordHash/rule";
+
 import { UserNameFormSchema } from "@/domains/core/user/entities/userName";
 
 import {
@@ -15,9 +17,8 @@ const emailSchema = z
   .min(1, { message: "メールアドレスを入力してください" })
   .email({ message: "メールアドレスの形式が不正です" });
 
-const localPasswordSchema = z
-  .string({ required_error: "パスワードを入力してください" })
-  .min(8, { message: "パスワードは8文字以上で入力してください" });
+// パスワードの決まりは lib passwordHash の 1 か所(登録・再設定・管理者の設定と同じ、値は削らない)
+const passwordSchema = passwordRuleSchema;
 
 // profileData バリデーション関数（adminEdit タグでフィルタリング）
 const allProfiles = { ...getProfilesByCategory("admin"), ...getProfilesByCategory("user") };
@@ -27,7 +28,7 @@ export const FormSchema = z
   .object({
     name: nameSchema,
     email: emailSchema,
-    localPassword: localPasswordSchema,
+    password: passwordSchema,
     role: z.string(),
     profileData: z.record(z.unknown()).optional(),
   })
@@ -38,7 +39,7 @@ export const FormSchema = z
 export type FormValues = {
   name: string;
   email: string;
-  localPassword: string;
+  password: string;
   role: string;
   profileData?: Record<string, unknown>;
 };
@@ -47,6 +48,6 @@ export const DefaultValues: FormValues = {
   name: "",
   email: "",
   role: "user",
-  localPassword: "",
+  password: "",
   profileData: {},
 };

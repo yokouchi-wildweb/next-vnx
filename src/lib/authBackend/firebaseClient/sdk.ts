@@ -4,9 +4,6 @@
 // "use client" は付けない: 部品でなく、印を付けるとサーバーの束から読んだ時に client の参照になる(core/lib.md entry_no_use_client と同じ理由)
 
 import {
-  applyActionCode,
-  checkActionCode,
-  confirmPasswordReset,
   linkWithCredential,
   linkWithPhoneNumber,
   onAuthStateChanged,
@@ -14,12 +11,9 @@ import {
   RecaptchaVerifier,
   signInWithCustomToken,
   signInWithEmailAndPassword,
-  signInWithEmailLink,
   signOut,
   unlink,
-  updatePassword,
   type User,
-  verifyPasswordResetCode,
 } from "firebase/auth";
 
 import { auth } from "@/lib/firebase/client";
@@ -36,12 +30,6 @@ export const firebaseClientSdk: FirebaseClientSdk = {
   signInWithCustomToken: (token) => signInWithCustomToken(auth, token),
   signOut: () => signOut(auth),
   onAuthStateChanged: (listener) => onAuthStateChanged(auth, listener),
-  verifyPasswordResetCode: (code) => verifyPasswordResetCode(auth, code),
-  confirmPasswordReset: (code, newPassword) => confirmPasswordReset(auth, code, newPassword),
-  checkActionCode: (code) => checkActionCode(auth, code),
-  applyActionCode: (code) => applyActionCode(auth, code),
-  signInWithEmailLink: (email, url) => signInWithEmailLink(auth, email, url),
-  updatePassword: (user, newPassword) => updatePassword(asUser(user), newPassword),
   createVerifier: (container, onExpired) =>
     new RecaptchaVerifier(auth, container, { size: "invisible", ...(onExpired ? { "expired-callback": onExpired } : {}) }),
   linkWithPhoneNumber: (user, phoneNumber, verifier) => linkWithPhoneNumber(asUser(user), phoneNumber, asVerifier(verifier)),

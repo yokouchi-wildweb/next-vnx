@@ -51,8 +51,6 @@ function toSessionUserFromTokenPayload(payload: TokenPayload): SessionUser | nul
     role: payload.role,
     status: payload.status,
     isDemo: payload.isDemo,
-    providerType: payload.providerType,
-    providerUid: payload.providerUid,
     name: payload.name,
   });
 
@@ -79,7 +77,7 @@ async function verifyAndParseToken(token: string): Promise<TokenPayload | null> 
 /**
  * セッションの利用者を DB で確かめた結果。
  * - { user }: 確かめられた（user = null は未ログイン同然: JWT 不正・削除済み・失効）。user があれば carried = 検証したトークンが運ぶ値
- *   (新しいクレームの無いトークンは強さ不明 UNKNOWN_CARRIED)
+ *   (運ぶ値のクレームの無いトークンは検証で落ちる = { user: null }、D105)
  * - { unavailable }: 確かめられない（DB アクセス障害）。「利用者なし」とは区別する
  */
 export type SessionUserOutcome =
@@ -90,7 +88,7 @@ export type SessionUserOutcome =
 /**
  * JWT を検証し、DB から最新のユーザー情報を取得して SessionUser を構築する（障害を「利用者なし」と区別する形）。
  *
- * 戻り値の status / role / isDemo / name / providerType / providerUid はすべて
+ * 戻り値の status / role / isDemo / name はすべて
  * DB の現在値が反映される。JWT のクレームは userId の証明にのみ利用する。
  *
  * - JWT 検証失敗 → { user: null }
@@ -134,8 +132,6 @@ export async function resolveSessionUserOutcome(token: string): Promise<SessionU
     role: dbUser.role,
     status: dbUser.status,
     isDemo: dbUser.isDemo,
-    providerType: dbUser.providerType,
-    providerUid: dbUser.providerUid,
     name: dbUser.name,
   });
 
@@ -199,8 +195,6 @@ export async function refreshSession(
       role: user.role,
       status: user.status,
       isDemo: user.isDemo,
-      providerType: user.providerType,
-      providerUid: user.providerUid,
       name: user.name ?? null,
     },
     carried,

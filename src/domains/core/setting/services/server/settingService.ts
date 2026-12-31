@@ -1,9 +1,10 @@
 // src/domains/setting/services/server/settingService.ts
 import type { Setting, SettingValues } from "@/domains/core/setting/entities";
+import { auditLogger } from "@/domains/core/auditLog/services/server";
 import type { User } from "@/domains/core/user/entities";
 import { createAdmin } from "@/domains/core/user/services/server/creation/console";
 import { checkAdminUserExists } from "@/domains/core/user/services/server/finders/checkAdminUserExists";
-import { isDatabaseConfigured } from "@/lib/drizzle";
+import { db, isDatabaseConfigured } from "@/lib/drizzle";
 import { DomainError } from "@/lib/errors";
 
 import { settingConfig } from "../../config";
@@ -11,6 +12,7 @@ import { fields } from "../../definitions";
 import { activeMaintenanceLevel, type MaintenanceLevel } from "../../utils/maintenanceWindow";
 import type { AdminSetupInput } from "../types";
 import { codeValueKeys, codeValues, isCodeKey } from "./codeValues";
+import { createMaintenanceUnlock } from "./maintenanceUnlock";
 import { settingBase } from "./settingBase";
 import { readSettingValues } from "./read";
 import { createReadMemo } from "./readMemo";
@@ -83,6 +85,19 @@ async function isMaintenanceActive(): Promise<boolean> {
   return (await getActiveMaintenanceLevel()) !== null;
 }
 
+/**
+ * 人が解く 1 つの命令(pnpm task setting:maintenance-unlock)が DB に残った厳しい段を normal に下ろす(./maintenanceUnlock.ts、"manual-unlock")
+ */
+const { unlockStrictMaintenance } = createMaintenanceUnlock({
+  readMaintenance: async () => (await readSettingKeys(["maintenance"])).maintenance,
+  isCodeValue: () => isCodeKey("maintenance"),
+  transaction: (fn) => db.transaction(fn),
+  save: (maintenance, tx) => saveSettingValues({ maintenance }, tx),
+  audit: (input, tx) => auditLogger.record({ ...input, tx }),
+  afterWrite: invalidateReads,
+  log: (line) => console.warn(JSON.stringify(line)),
+});
+
 export async function initializeAdminSetup(data: AdminSetupInput): Promise<User> {
   // 初回セットアップ専用: 管理者が既に存在する場合は未認証経路からの管理者追加を拒否する
   // NOTE: 存在チェックと作成は同一トランザクションではないため、初回セットアップ完了前の
@@ -120,6 +135,7 @@ export const settingService = {
   getAdminListPerPage,
   getActiveMaintenanceLevel,
   isMaintenanceActive,
+  unlockStrictMaintenance,
   initializeAdminSetup,
   /** コードで持つキーの名前(config の codeValues) */
   codeValueKeys,

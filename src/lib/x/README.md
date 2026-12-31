@@ -8,10 +8,10 @@
 
 | レイヤー | パス | 役割 |
 |---------|------|------|
-| ライブラリ | `src/lib/x/` | API ラッパー（本ファイル） |
-| ライブラリ | `src/lib/crypto/` | トークン暗号化（AES-256-GCM、汎用） |
-| ドメイン | `src/domains/core/userXProfile/` | プロフィール + 暗号化トークン保存 |
-| ルート | `src/app/api/auth/x/` | OAuth フロー（login / callback / unlink） |
+| ライブラリ | `src/lib/x/` | API ラッパー + 提供元の項目 `x`(入口 `xConnectionProvider`、本ファイル) |
+| ドメイン | `src/domains/core/auth/` | つながりの流れ・身元(X のユーザー ID)・暗号にした鍵・情報 |
+| ドメイン | `src/domains/core/userXProfile/` | X の API の用途 `api` の置き場(表なし。`userXProfileService.getValidClient`) |
+| ルート | `src/app/api/auth/connections/[provider]/`・`src/app/api/me/connections/` | つなぐ(start / callback)・外す(auth の汎用の route の x) |
 
 ## Usage
 
@@ -23,7 +23,7 @@
 4. アプリの「Settings」→「User authentication settings」→「Set up」で以下を設定:
    - **App permissions**: `Read and write`（投稿に必要）
    - **Type of App**: `Web App, Automated App or Bot`
-   - **Callback URI**: `https://<your-domain>/api/auth/x/callback`（ローカル開発: `http://localhost:3000/api/auth/x/callback`）
+   - **Callback URI**: `https://<your-domain>/api/auth/connections/x/callback`（ローカル開発: `http://localhost:3000/api/auth/connections/x/callback`）
    - **Website URL**: アプリの URL
 5. 保存すると **Client ID** と **Client Secret** が表示される → `X_OAUTH2_CLIENT_ID` / `X_OAUTH2_CLIENT_SECRET`
 6. 「Keys and tokens」タブで以下を生成（メディアアップロード・公式アカウント投稿に必要な場合のみ）:
@@ -33,7 +33,7 @@
 ### セットアップ: 環境変数
 
 ```env
-# OAuth 2.0 PKCE（ユーザー認証フロー）
+# OAuth 2.0（X の提供元の項目 x: ログイン・用途 api）
 # Developer Portal → App → Keys and tokens → OAuth 2.0 Client ID and Client Secret
 X_OAUTH2_CLIENT_ID=
 X_OAUTH2_CLIENT_SECRET=
@@ -56,7 +56,7 @@ ENCRYPTION_KEY=
 
 ### セットアップ: テーブル
 
-- `user_x_profiles`(userXProfile ドメイン、`users` と 1:1)を `pnpm db:push` で作る。列は API「user_x_profiles」
+- つなぐのに表は要らない(身元・鍵・情報は auth の表 `auth_identities`・`auth_provider_keys`・`auth_provider_infos`)
 
 ### ツイートを投稿する
 
@@ -129,77 +129,35 @@ const client = createXUserClient();
 await deleteTweet(client, "1234567890");
 ```
 
-### OAuth 2.0 PKCE（ユーザー認証フロー）
+### X の提供元の項目(connectionProviders の項目 x)
 
-ユーザーに X アカウントでの認証を求め、そのユーザーとして操作する場合に使用。
+lib authBackend の増設点 `connectionProviders` の X の項目 `x`(`plugs/connectionProviders/x.ts`、D106)。X のアカウントでログインする道と、API の用途でつなぐ道。項目は提供元と話して身元・鍵を返すだけで DB を持たない(身元・許可・暗号にした鍵の書き込みはドメイン認証)。
 
-```ts
-// --- 認可URL生成（ログインボタン押下時） ---
-import { buildXAuthorizationUrl, X_SCOPES } from "@/lib/x";
-
-const { url, codeVerifier, state } = buildXAuthorizationUrl(
-  "https://example.com/api/auth/x/callback",
-  [X_SCOPES.TWEET_READ, X_SCOPES.TWEET_WRITE, X_SCOPES.USERS_READ, X_SCOPES.OFFLINE_ACCESS],
-);
-
-// state と codeVerifier を Cookie/セッションに保存してからリダイレクト
-```
-
-```ts
-// --- コールバック処理 ---
-import { exchangeXCodeForToken } from "@/lib/x";
-
-const { client, accessToken, refreshToken, expiresIn } = await exchangeXCodeForToken(
-  code,           // クエリパラメータから取得
-  codeVerifier,   // Cookie/セッションから復元
-  "https://example.com/api/auth/x/callback",
-);
-
-// client はそのユーザーとして認証済み
-// accessToken, refreshToken を DB に保存
-```
-
-```ts
-// --- トークンのリフレッシュ ---
-import { refreshXToken } from "@/lib/x";
-
-const { client, accessToken, refreshToken: newRefreshToken } = await refreshXToken(savedRefreshToken);
-// 新しいトークンで DB を更新
-```
-
-```ts
-// --- トークンの失効（ログアウト時など） ---
-import { revokeXToken } from "@/lib/x";
-
-await revokeXToken(savedAccessToken);
-```
+- 宣言: 証し `oauth2`(X は ID トークンを持たない: サーバーでコードを交換し、`GET /2/users/me` の `id` を subject に)・用途 `login`(`users.read tweet.read`)と `api`(`tweet.read tweet.write users.read offline.access`)・鍵の枠 `oauth2`(api の用途だけ鍵を返す)・取り消し `revoke`(`POST /2/oauth2/revoke`、アクセスとリフレッシュを順に)・アプリ内ブラウザで使える
+- 発行元 `X_ISSUER` = `https://x.com`(項目が宣言する変わらない字面。userXProfile も同じ定数で身元を引く)
+- 身元: `email` は null・`authTime` は null(強さが分からない)・`received` = `{ name, preferred_username }`(画像は取らない)・`grantedScopes` = 応答の `scope`
+- 開始: 認可の URL(`https://x.com/i/oauth2/authorize`)に呼び手の `state` と PKCE(`code_challenge`、S256)。nonce は使わない
+- 誤り: 交換・利用者の API の 4xx・`access_token` や `id` の無い応答 = `AuthCredentialRejectedError`(元は `cause`)、5xx・届かない = そのまま投げる
+- 設定: `src/config/lib/x.config.ts` の `oauthClientId` / `oauthClientSecret`(既定は `X_OAUTH2_CLIENT_ID` / `X_OAUTH2_CLIENT_SECRET` を呼んだ時に読む関数)。どちらかが空なら項目は出ない。X Developer Portal のコールバック URL に `https://<your-domain>/api/auth/connections/x/callback` を足す
+- 作り手 `createXConnectionProvider({ client, endpoints? })`(入口 `.`、窓口を差し替えてテストする)。検査 `pnpm test src/lib/x/connectionProvider/createXConnectionProvider.test.ts`
 
 ### X 連携ボタン（ダウンストリームでの最小実装）
 
-LINE 連携と同じパターン。`redirect_after` で連携後の戻り先を指定する。
+auth のつながりの流れで用途 `api` をつなぐ(ログイン中の利用者だけ。userXProfile の機能が開いている時)。`redirect_after` でつないだ後の戻り先を指定する。
 
 ```tsx
 // マイページ等に設置(リンクは棚の Link。next/link や生の a は使わない)
 import { Link } from "@/components/Navigation/Link";
 
-<Link href="/api/auth/x/login?redirect_after=/mypage">X と連携する</Link>
+<Link href="/api/auth/connections/x/start?use=api&redirect_after=/mypage">X と連携する</Link>
 ```
 
-リダイレクト後のクエリパラメータで結果を判定:
-
-| パラメータ | 値 | 意味 |
-|-----------|-----|------|
-| `x_linked` | `"true"` | 連携成功 |
-| `x_link_error` | エラーメッセージ | 連携失敗 |
+- 成功は `redirect_after` へそのまま戻る。失敗は戻り先に `?connection_error=<code>`(`held_by_other`・`limit_reached` ほか。一覧は `src/domains/core/auth/README.md` Usage「外部の提供元のつながり」)
 
 ### X 連携解除
 
-```ts
-// クライアント（UI からは fork のフックで包む。例: useDomainMutation）
-import { unlinkX } from "@/domains/core/userXProfile/services/client/userXProfileClient";
-
-await unlinkX(); // POST /api/auth/x/unlink（normalizeHttpError 済みのエラー）
-```
+- `DELETE /api/me/connections/x/api`(本人だけ)。画面はマイページのつないでいるアカウントの画面 `/mypage/connections` が出す
+- 鍵は auth が使えない印を付け、送り箱 `auth.revokeProviderKey` で X の側を取り消してから消す
 
 ### ユーザーとして投稿する(推奨: userXProfileService)
 
@@ -207,45 +165,23 @@ await unlinkX(); // POST /api/auth/x/unlink（normalizeHttpError 済みのエラ
 import { userXProfileService } from "@/domains/core/userXProfile/services/server/userXProfileService";
 import { postTweet } from "@/lib/x";
 
-// ユーザーの代わりに投稿（トークン管理は全て自動）
-const { client } = await userXProfileService.getValidClient(userId);
+// ユーザーの代わりに投稿（鍵の取り直しと書き戻しは auth の useKey）
+const { client, account } = await userXProfileService.getValidClient(userId);
 await postTweet(client, "当選おめでとうございます！🎉");
+// account = { userId, xUserId, username, name }
 ```
+
+- 用途 `api` でつないでいない = 400『X 連携されていません』
 
 ### OAuth 2.0 保存済みトークンからクライアント生成
 
-DBに保存したアクセストークンから「そのユーザーとして」操作するクライアントをワンライナーで生成。
+アクセストークンから「そのユーザーとして」操作するクライアントを作る(userXProfile の `getValidClient` もこれを使う。利用者の鍵は auth が持つので、自前で持つ時だけ直接使う)。
 
 ```ts
 import { createXOAuth2UserClient, postTweet } from "@/lib/x";
 
-// DBから取得したトークンでクライアント生成
-const client = createXOAuth2UserClient(user.xAccessToken);
+const client = createXOAuth2UserClient(accessToken);
 await postTweet(client, "ユーザーとして投稿！");
-```
-
-### トークン自動リフレッシュ
-
-アクセストークンの有効期限(通常 2 時間)を確かめ、期限切れ前なら自動リフレッシュしてクライアントを返す。トークン更新時はコールバックで保存し直す(userXProfile なら `getValidClient` がここまで済ませる)。
-
-```ts
-import { getOrRefreshXClient, postTweet } from "@/lib/x";
-
-const { client, refreshed, tokens } = await getOrRefreshXClient({
-  tokens: {
-    accessToken,
-    refreshToken,
-    expiresAt,  // Unix timestamp(ミリ秒)
-  },
-  // トークンが更新された場合に保存し直す(サービス経由。例: userXProfileService.updateTokens)
-  onTokenRefreshed: async (newTokens) => {
-    await userXProfileService.updateTokens(userId, newTokens);
-  },
-  // 期限の何秒前にリフレッシュするか(既定: 300 秒 = 5 分)
-  refreshMarginSeconds: 300,
-});
-
-await postTweet(client, "当選おめでとうございます！");
 ```
 
 ### エラーハンドリング
@@ -421,13 +357,6 @@ import {
   getReadWriteClient,      // readWrite 権限クライアント取得
   getReadOnlyClient,       // readOnly 権限クライアント取得
 
-  // OAuth 2.0 PKCE
-  buildXAuthorizationUrl,  // 認可URL生成
-  exchangeXCodeForToken,   // コード→トークン交換
-  refreshXToken,           // トークンリフレッシュ
-  revokeXToken,            // トークン失効
-  getOrRefreshXClient,     // 期限チェック + 自動リフレッシュ
-
   // ツイート操作
   postTweet,               // ツイート投稿
   postTweetWithMedia,      // メディア付き投稿
@@ -466,16 +395,17 @@ import {
 } from "@/lib/x";
 ```
 
-- 保存済みトークンで操作するサーバーのサービス: `@/domains/core/userXProfile/services/server/userXProfileService`
+- 提供元の項目: `xConnectionProvider`(設定済みの connectionProviders の項目 x。auth の公開の読み口に渡す)
+- 利用者として操作するサーバーのサービス: `@/domains/core/userXProfile/services/server/userXProfileService`(詳しくは `src/domains/core/userXProfile/README.md` API)
 
 | メソッド | 説明 |
 |---------|------|
-| `linkXAccount(userId, options)` | X アカウントを紐付け（トークン暗号化、重複時は 409） |
-| `unlinkXAccount(userId)` | X 連携解除（X 側 revoke + レコード削除） |
-| `findByUserId(userId)` | ユーザーIDから連携プロフィール検索 |
-| `findByXUserId(xUserId)` | X userId から連携プロフィール検索 |
-| `getValidClient(userId)` | 有効なクライアント取得（期限切れ時は自動リフレッシュ + DB更新） |
-| `updateTokens(userId, tokens)` | トークンを暗号化して更新 |
+| `getValidClient(userId)` | `{ client, account }`。鍵は auth の `useKey`(期限切れは取り直し + 書き戻し済み)。用途 api でつないでいない = 400 |
+| `updateTokens(userId, { accessToken, refreshToken?, expiresAt })` | 呼び手が取り直した鍵を `useKey` の `save` で書き戻す(`expiresAt` = ミリ秒・Date・null) |
+| `findByUserId(userId)` | `XAccount \| null`(X の身元が無ければ null) |
+| `findByXUserId(xUserId)` | `XAccount \| null`(持ち主が居なければ null) |
+
+- `XAccount` = `{ userId, xUserId(身元の subject), username(情報 preferred_username、null あり), name(情報 name) }`
 
 ### エラーコード
 
@@ -491,37 +421,23 @@ import {
 
 ### API ルート
 
+X の route はこのライブラリに無い。どれも auth の汎用の route の x:
+
 | メソッド | パス | 説明 |
 |---------|------|------|
-| GET | `/api/auth/x/login` | OAuth 2.0 PKCE フロー開始。`redirect_after` 必須、`scopes` 任意 |
-| GET | `/api/auth/x/callback` | X からの OAuth コールバック（直接呼び出さない） |
-| POST | `/api/auth/x/unlink` | X 連携解除（トークン revoke + レコード削除） |
-
-### user_x_profiles
-
-```
-user_x_profiles
-├── id (uuid, PK)
-├── user_id (uuid, FK → users, unique)     ← 1:1
-├── x_user_id (text, unique)               ← X のユーザーID
-├── username (text, nullable)              ← @スクリーンネーム
-├── display_name (text, nullable)
-├── access_token_encrypted (text)          ← AES-256-GCM 暗号化
-├── refresh_token_encrypted (text)         ← AES-256-GCM 暗号化
-├── token_expires_at (timestamp)           ← 期限管理
-├── scopes (text[], nullable)              ← 認可スコープ
-├── created_at / updated_at
-```
+| GET | `/api/auth/connections/x/start?use=<login \| api>&redirect_after=<パス>` | つながりの流れの開始(auth README Usage「外部の提供元のつながり」) |
+| GET | `/api/auth/connections/x/callback` | X からの戻り（直接呼び出さない） |
+| DELETE | `/api/me/connections/x/api` | 本人の用途 api を外す(鍵は送り箱で取り消し) |
 
 ## Internals
 
 ### セキュリティ
 
-- **トークン暗号化**: `src/lib/crypto/` の AES-256-GCM でアクセストークン・リフレッシュトークンを暗号化して DB に保存。`v1:iv:tag:ciphertext` フォーマットでバージョン管理
+- **トークン暗号化**: 用途 api の鍵は auth が暗号にして `auth_provider_keys` に保存する(`src/lib/crypto/` の AES-256-GCM、`v1:iv:tag:ciphertext`)
 - **Webhook 署名検証**: HMAC-SHA256 + タイミングセーフ比較（`timingSafeEqual`）で検証
-- **OAuth 2.0 PKCE**: code_verifier による認可コード横取り攻撃の防止
-- **CSRF 対策**: OAuth フローの state パラメータ + nonce cookie によるリクエスト偽造防止
-- **連携解除時の revoke**: `unlinkXAccount` は X 側のトークン失効も実行（失敗しても解除は続行）
+- **OAuth 2.0 PKCE**: X の項目が S256 の code_challenge で認可コードの横取りを防ぐ
+- **CSRF 対策**: つながりの流れの state(auth の提供元ごとの cookie で照らす)
+- **連携解除時の revoke**: 外す道・退会で、auth が鍵に使えない印を付け、送り箱 `auth.revokeProviderKey` で X の項目の `revoke`(`POST /2/oauth2/revoke`)を呼んでから消す
 
 ### 制約
 
@@ -533,7 +449,8 @@ user_x_profiles
 ## Related
 
 - トークン暗号化: `src/lib/crypto/`
-- 連携の保存: `src/domains/core/userXProfile/`
+- つながりの流れ・鍵・身元: `src/domains/core/auth/README.md`
+- X の API の用途: `src/domains/core/userXProfile/README.md`
 - `twitter-api-v2`: https://github.com/PLhery/node-twitter-api-v2
 - API 料金(2026 年 2 月〜、変わりうる外部の情報):
 

@@ -24,9 +24,9 @@ mock.module("@/domains/core/user/components/common/UserAdminMemoCell", {
   namedExports: { UserAdminMemoCell: ({ memo }: { memo: string | null }) => createElement("span", null, memo ?? "") },
 });
 mock.module("@/domains/core/user/entities/display", { namedExports: { domainDisplay: {} } });
-// 列が使う 6 つだけ(`<field>:<value>` を返す)
+// 列が使う 5 つだけ(`<field>:<value>` を返す)
 const fakePresenters = Object.fromEntries(
-  ["status", "role", "name", "providerType", "email", "createdAt"].map((field) => [
+  ["status", "role", "name", "email", "createdAt"].map((field) => [
     field,
     ({ value }: { value: unknown }) => `${field}:${String(value)}`,
   ]),
@@ -67,12 +67,12 @@ const actionCell = (options: GeneralUserListColumnOptions) => {
 };
 
 test("列の並び: メモなし = 6 列 + 操作", () => {
-  assert.deepEqual(headers(base), ["ステータス", "ロール", "表示名", "認証方法", "メールアドレス", "登録日", "操作"]);
+  assert.deepEqual(headers(base), ["ステータス", "ロール", "表示名", "メールアドレス", "登録日", "操作"]);
 });
 
 test("列の並び: メモあり = 登録日の後・操作の前にメモ", () => {
   assert.deepEqual(headers({ ...base, canMemo: true }), [
-    "ステータス", "ロール", "表示名", "認証方法", "メールアドレス", "登録日", "メモ", "操作",
+    "ステータス", "ロール", "表示名", "メールアドレス", "登録日", "メモ", "操作",
   ]);
 });
 

@@ -9,6 +9,7 @@ export default {
       source: "own",
       document: {
         title: "利用規約",
+        lastUpdatedAt: "2026年11月21日",
         sectionNumbering: "article",
         sections: [
           {
@@ -248,6 +249,7 @@ export default {
       source: "own",
       document: {
         title: "プライバシーポリシー",
+        lastUpdatedAt: "2026年11月21日",
         sectionNumbering: "none",
         sections: [
           {
@@ -367,6 +369,7 @@ export default {
       source: "own",
       document: {
         title: "特定商取引法に基づく表示",
+        lastUpdatedAt: "2026年11月21日",
         sectionNumbering: "numeric",
         sections: [
           {
