@@ -1,6 +1,6 @@
 // src/domains/core/auth/services/client/authClientPort.ts
 // 認証の口の画面の側(@/lib/authBackend/client)をこのドメインのアプリのセッションの操作で束ねる、ただ 1 つの所。
-// フック(auth・phoneVerification)は画面の側の口の操作をここからだけ得る。
+// auth のフックは画面の側の口の操作をここからだけ得る。
 // - 選んだ実装が local: パスワードのログイン = 自前のログイン API(localLogin)、ログアウト = logout
 // - 選んだ実装が firebase: 渡した操作は使わない(提供元でログインし、トークンをサーバーでアプリのセッションに替える)
 
@@ -29,7 +29,7 @@ const appSession: AuthClientAppSession<LocalLoginResponse> = {
     try {
       const response = await localLogin(input);
       return {
-        session: { accountId: response.accountId, email: input.email, phoneNumber: null },
+        session: { accountId: response.accountId, email: input.email },
         result: response,
       };
     } catch (error) {

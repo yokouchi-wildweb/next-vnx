@@ -1,22 +1,24 @@
 # SMS認証（電話番号認証）のセットアップ方法
 
-このドキュメントでは、Firebase Phone Authentication を利用した SMS 認証機能のセットアップ手順をまとめます。
-Firebase Console と Google Cloud Console の両方で設定が必要です。
+SMS 認証の準備は、選択表 `backend-selection.json` の `phoneVerification` で選んだ実装で変わります。
 
-## アーキテクチャ（ハイブリッド方式）
+| 実装 | コードを作って照合する側 | 手順 |
+| --- | --- | --- |
+| `firebase`（上流の既定） | Firebase | このドキュメント |
+| `twilio` | このアプリ（Twilio は送るだけ） | [Twilio（SMS の送信）](services/twilio.md) |
 
-本テンプレートでは「ハイブリッド方式」を採用しています：
+ここから下は `firebase` を選んだ時の手順です。Firebase Phone Authentication を使い、Firebase Console と Google Cloud Console の両方で設定します。パスワードの持ち方（`auth`）は `firebase` でも `local` でもかまいません。
 
-1. **Firebase側**: 既存ユーザー（メール認証済み）に電話番号プロバイダをリンク
-   - `linkWithPhoneNumber()` を使用
-   - 将来的なMFA（多要素認証）対応が可能
-   - アカウントリカバリーの手段として利用可能
+## 仕組み
+
+1. **Firebase 側**: SMS の送信とコードの照合だけを受け持つ
+   - 確認ごとに、アプリのログインとは別の一時的な Firebase のログインで確かめる
+   - 電話番号はログインのアカウントに結ばない
+   - 確認で新しく出来た電話番号だけのアカウントは、番号を保存した後にサーバーが消す
 
 2. **自前DB側**: `phoneNumber` と `phoneVerifiedAt` を保存
    - ビジネスロジックでの信用度判定に使用
    - 1電話番号1アカウントの制約を管理
-
-この方式により、Firebase の認証基盤の恩恵を受けつつ、自前のビジネスロジックにも対応できます。
 
 ---
 
@@ -61,9 +63,27 @@ Firebase Console と Google Cloud Console の両方で設定が必要です。
 1. **Authentication** > **Settings**（設定）タブを開きます。
 2. 「承認済みドメイン」セクションを確認します。
 3. 以下のドメインが含まれていることを確認してください：
-   - `localhost`（開発環境用）
+   - 開発で電話番号の確認を試す https のドメイン（下の注意）
+   - `localhost`（ほかのログインの開発用。電話番号の確認には足りません）
    - 本番ドメイン（例: `example.com`）
    - Firebase のデフォルトドメイン（`<project-id>.firebaseapp.com`）
+
+> **注意**: 開発でも、電話番号の確認は承認済みドメインに足した https のドメインで開いて試してください。`localhost` が一覧にあるだけでは足りません。
+>
+> - Firebase のドキュメントは、電話番号の認証に `localhost` を使えないとしています。
+> - 2027-01-01 に試した時は、自動操作のブラウザで `localhost` から送ると `INVALID_APP_CREDENTIAL` で断られ、ふつうの Chrome で承認済みの https のドメインから送ると通りました。`localhost` と自動操作のブラウザのどちらが効いたのかは、分けて確かめていません。
+
+### 2.4 SMS を送れる地域の設定（必須）
+
+SMS は画面から Firebase に頼むので、アプリの送信の上限が効くのはアプリを通る送信だけです。宛先の地域は Firebase の側でも必ず絞ります。
+
+1. **Authentication** > **Settings**（設定）タブを開きます。
+2. SMS の地域のポリシー（SMS region policy）を開き、許可する地域だけを指定する方式（Allow）を選びます。
+3. 必要な国だけを選んで保存します（上流の既定に合わせるなら日本だけ）。
+
+新しい Firebase プロジェクトはどの地域も許可していないので、この設定をするまで SMS は送れません。公式の手順: [SMS の地域の設定](https://docs.cloud.google.com/identity-platform/docs/admin/sms-regions)
+
+アプリの側の国の一覧（`src/config/domains/phoneVerification.config.ts` の `allowedCallingCodes`）と同じ国にします。国を足す時は両方を変えます。
 
 ---
 
@@ -88,18 +108,22 @@ Firebase Phone Authentication では reCAPTCHA Enterprise を使用して不正�
 
 ### 4.1 環境変数の確認
 
-SMS 認証に追加の環境変数は不要です。既存の Firebase 設定が正しく行われていれば動作します。
+画面の側は Firebase の公開の設定、サーバーの側はサービスアカウントの鍵を使います。`auth` に `local` を選んだリポでも、この 7 つが要ります。
 
 確認すべき環境変数：
 ```
 NEXT_PUBLIC_FIREBASE_API_KEY
 NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN
 NEXT_PUBLIC_FIREBASE_PROJECT_ID
+NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET
+NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID
+NEXT_PUBLIC_FIREBASE_APP_ID
+MY_SERVICE_ACCOUNT_KEY
 ```
 
 ### 4.2 reCAPTCHA コンテナの配置
 
-アプリケーション内で reCAPTCHA の invisible モードを使用するため、DOM 内に reCAPTCHA 用のコンテナ要素が必要です。本テンプレートでは `usePhoneVerification` フックが自動的に処理しますが、コンテナ ID（`phone-verification-recaptcha`）の要素がレンダリングされていることを確認してください。
+アプリケーション内で reCAPTCHA の invisible モードを使用するため、DOM 内に reCAPTCHA 用のコンテナ要素が必要です。コンテナ（ID `phone-verification-recaptcha`）は、機能 `phoneVerification` を開けると画面の根に自動で置かれます。
 
 ---
 
@@ -130,6 +154,7 @@ NEXT_PUBLIC_FIREBASE_PROJECT_ID
 - テスト用電話番号を使用している（テスト番号には実際の SMS は送信されない）
 - 電話番号の形式が正しくない
 - SMS 送信クォータの上限に達している
+- 宛先の国が、SMS を送れる地域の設定（2.4）に入っていない
 
 **解決方法**:
 1. 本番テスト時は実際の電話番号を使用
@@ -138,7 +163,7 @@ NEXT_PUBLIC_FIREBASE_PROJECT_ID
 
 ### 5.4 「この電話番号は既に使用されています」エラー
 
-**原因**: 別のユーザーアカウントで同じ電話番号が既に認証済み。
+**原因**: 別のユーザーが同じ電話番号を保存している（自前 DB の `phoneNumber`。Firebase に残っている番号は関係しない）。
 
 **解決方法**:
 - 本テンプレートでは1つの電話番号は1つのアカウントにのみ紐付け可能な仕様です
@@ -164,7 +189,12 @@ NEXT_PUBLIC_FIREBASE_PROJECT_ID
 
 - reCAPTCHA Enterprise による自動防御が有効
 - 異常な送信パターンは Firebase により自動的にブロックされる場合があります
-- アプリ側でもレート制限（再送信間隔など）を実装済み
+- アプリは、コードを送る前に宛先の国と回数を確かめます。初めの値は次のとおりです（変え方: `src/domains/core/phoneVerification/README.md` の Extension）
+  - 送れるのは日本の番号だけ
+  - 同じ番号へは 60 秒に 1 回、24 時間に 5 回まで
+  - 1 人の利用者は 24 時間に 10 回まで、同じ IP からは 1 時間に 100 回まで
+- `firebase` を選んだ時、この上限が効くのはアプリを通る送信だけです。SMS を送れる地域の設定（2.4）を必ず行ってください
+- サーバーがコードを作って送る形の実装（`twilio`）なら、全部の送信がアプリの上限を通ります
 
 ---
 
@@ -172,10 +202,12 @@ NEXT_PUBLIC_FIREBASE_PROJECT_ID
 
 セットアップ完了後、以下の項目を確認してください：
 
+- [ ] 選択表の `phoneVerification` が `firebase`(`pnpm workflow backend-selection set phoneVerification firebase`)
 - [ ] 機能 `phoneVerification` を開けた(`pnpm ops features set phoneVerification on`。上流の既定は閉。中身は `src/domains/core/phoneVerification/README.md`)
 - [ ] Firebase Authentication で電話番号プロバイダが有効
 - [ ] Google Cloud Console で reCAPTCHA Enterprise API が有効
-- [ ] 承認済みドメインに `localhost` と本番ドメインが含まれている
+- [ ] 承認済みドメインに本番ドメインと、開発で電話番号の確認を試す https のドメインが含まれている（`localhost` だけでは足りない。2.3）
+- [ ] SMS を送れる地域を必要な国だけにした（2.4。アプリの `allowedCallingCodes` と同じ国）
 - [ ] 開発環境用のテスト電話番号が登録されている
 - [ ] テスト用電話番号で認証フローが完了することを確認
 - [ ] データベースに `phoneNumber` と `phoneVerifiedAt` が正しく保存されることを確認
@@ -184,6 +216,7 @@ NEXT_PUBLIC_FIREBASE_PROJECT_ID
 
 ## 関連ドキュメント
 
+- [Twilio（SMS の送信）](services/twilio.md)
 - [Firebase（認証のクライアント）](services/firebase.md)
 - [GCP のサービスアカウントの鍵](services/gcpServiceAccount.md)
 - [Firebase Phone Authentication 公式ドキュメント](https://firebase.google.com/docs/auth/web/phone-auth)

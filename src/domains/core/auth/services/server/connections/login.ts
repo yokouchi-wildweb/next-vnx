@@ -71,7 +71,6 @@ export async function completeConnectionLogin(input: ConnectionLoginInput): Prom
     bound = await bindVerifiedIdentity({
       accountId: verified.subject,
       email: verified.email,
-      phoneNumber: null,
       authTime: verified.authTime ?? input.exchangedAt,
       issuer: verified.issuer,
       method: "oauth",
@@ -134,7 +133,7 @@ async function handToSignup(input: ConnectionLoginInput, status: string | null):
     keys: sealConnectionKeys(verified.keys),
   };
   try {
-    await resolveSignupTarget({ email, identity: identityKey, providers: input.providers });
+    await resolveSignupTarget({ email, identity: identityKey, providers: input.providers, ticketOpenedAt: null });
   } catch (error) {
     if (error instanceof AlreadyRegisteredError) {
       const { token, ticket } = await openTicket({

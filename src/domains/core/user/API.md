@@ -13,9 +13,11 @@ user の README の API を分けた文書。列・型・スキーマと、公�
 - `signupIp`: 登録時 IP（referral / 管理画面が参照）
 - `metadata`: JSONB。`loginHistory`（直近ログイン履歴）等を格納
 
-- 秘匿カラムは無い: パスワードのハッシュとロックの数は auth のパスワードの資格の表（`auth_password_credentials`、D97）。メールで引くのは `finders/listActiveByEmail.ts`（論理削除されていない行、auth の自前のログインが自前の身元を持つ行を選ぶ）・`finders/listActiveByNormalizedEmail.ts`（退会済みも返す、論理削除は飛ばす。auth のパスワードの再設定が読む）・`finders/listByNormalizedEmail.ts`（論理削除の行も = `users_email_uq` が数える行の全部。auth の重複・メールの変更の確かめが読む）。`localCredentials.ts` は口 auth の local の store が呼ぶ書き込みだけ（メール・電話を、自前の身元の利用者の id の行へ）。
+- 秘匿カラムは無い: パスワードのハッシュとロックの数は auth のパスワードの資格の表（`auth_password_credentials`、D97）。メールで引くのは `finders/listActiveByEmail.ts`（論理削除されていない行、auth の自前のログインが自前の身元を持つ行を選ぶ）・`finders/listActiveByNormalizedEmail.ts`（退会済みも返す、論理削除は飛ばす。auth のパスワードの再設定が読む）・`finders/listByNormalizedEmail.ts`（論理削除の行も = `users_email_uq` が数える行の全部。auth の重複・メールの変更の確かめが読む）。`localCredentials.ts` は口 auth の local の store が呼ぶ書き込みだけ（メールを、自前の身元の利用者の id の行へ）。
 
 - メール（D73 D91 (a)）: 保存する形は `normalizeEmail`（前後の空白・NFC・小文字。スキーマの `email` が書く前にそろえる）。1 メール 1 アカウント = 部分一意 `users_email_uq`（メールの在る行の全部、退会・論理削除の行も。アドレスを空けるのは物理削除だけ）。書く前の確かめと書いた時のぶつかりは `helpers/emailMatch.ts`（`assertEmailFree`・`withEmailUnique`）で同じ 409「同じメールアドレスのユーザーが既に存在します」
+
+- 電話番号: 保存する形は `normalizePhoneNumber`（`PhoneNumberSchema` が受けた時にそろえる）。書く前の確かめは `helpers/assertPhoneAvailability.ts`（前の形で保存した行・退会・論理削除の行にも当たる。409「この電話番号は既に使用されています」）。退会で空く決まりは [Internals.md「電話番号」](./Internals.md#電話番号)
 
 - 更新の入口: `userService.update(id, data)` = 認可済みの呼び手用（汎用 API は管理者限定、サーバー内の処理。管理者のスキーマで検証し、セッションは読まない）。`userService.updateSelf(actor, data)` = 本人用（`actor` は route の `ctx.user`。本人のスキーマ = 管理者専用の項目は落とす。管理者が自分を直す時は管理者のスキーマ。パスワードの持ち方では分けない）。
   - どちらも status とパスワードは書かない: data に `status` があると 400（状態は `changeStatus` / `withdrawUser` / `pauseUser` / `reactivateUser`。README「他のドメインから users を書く」）。
@@ -28,7 +30,8 @@ user の README の API を分けた文書。列・型・スキーマと、公�
 
 - 検証の失敗: スキーマが書いた文はそのまま返し、Zod の既定の文（"Invalid url" など）は `src/domains/core/user/config.ts の updateValidation` の固定文に置き換える。失敗した項目の path と code だけを server にログ（値は出さない）。
 
-- パスワード: `update` / `updateSelf` は書かない（`newPassword` / `password` が来ると 400）。管理者による設定は auth の `setAccountPassword`（`POST /api/admin/user/[userId]/password`、[auth API.md](../auth/API.md)）が保存先（local = 自前の資格・email = 提供元）へ振り分け、ロックアウトの数のリセットと全セッション失効までする
+- パスワード: `update` / `updateSelf` は書かない（`newPassword` / `password` が来ると 400）。管理者による設定は auth の `setAccountPassword`（`POST /api/admin/user/[userId]/password`、[auth API.md](../auth/API.md)）が保存先（自前の資格か、選んだ実装のアカウント）を身元で決め、ロックアウトの数のリセットと全セッション失効までする
+- ログインの失敗のロック: `userService.lockForSecurity({ userId, fromStatus, failedLoginCount: { before, after } }) → boolean`(auth の `localLogin` だけが呼ぶ)。状態が `fromStatus` のままの時だけ `security_locked` に移し、履歴(trigger `security_lockout`)・節目 statusChanged・監査 `auth.account.locked_permanent` を残す。移した時だけ true(同時に呼ばれても 1 回)。いつ移すかは auth が決める
 
 - IP データの所在に注意: ログイン / サインアップの IP は `signupIp` 列・`metadata.loginHistory` (JSONB)・専用テーブル `user_login_events` の 3 か所に併存する
   - IP の検索の口は [`userLoginEvent` ドメイン](../userLoginEvent/README.md) の `countDistinctUsersByIp` / `findUsersBySameIp` / `findUsersBySubnet`、端末受け渡しの検出は `findSessionHandoffsByUser` / `findSessionHandoffsByIp`。明示ログアウト (logout / pause / withdraw) も同テーブルに `logout` 行として入る。併存の理由と移行方針は同 README を参照。
@@ -137,7 +140,7 @@ const { user, isNewUser, isRejoin } = await userService.createSignupUser({
 | 戻り(古い仮の行 `pending`) | 同じく `active` に → 監査 `user.registered` | `isNewUser: false` |
 | 戻せない状態 | 409 | - |
 
-- 戻りの行は TX の中で `FOR UPDATE` で押さえて読む(同じ人の 2 つの送信は 1 つだけ通る)。メールのぶつかりは 409(`withEmailUnique`)
+- 戻りの行は TX の中で `FOR UPDATE` で押さえて読む(同じ人の 2 つの送信は 1 つだけ通る)。メールのぶつかりは 409(新規 = `withEmailUnique`、戻り = `userBase.update` の crud の 409)
 - どちらも一番外のコミットの後にログインの記録 `signup`(queueAfterCommit)
 - 入れない物: 招待コード・流入の記録・プロフィール・登録完了のメール(auth の送信がコミットの後に。メールは `userService.sendRegistrationCompleteMail`)
 - 退会者を断るのは auth(`withdrawn` の 1 か所の判断)

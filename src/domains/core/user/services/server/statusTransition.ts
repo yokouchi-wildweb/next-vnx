@@ -18,7 +18,7 @@ export type WriteStatusTransitionInput = {
   fromStatus: UserStatus;
   toStatus: UserStatus;
   trigger: UserStatusTransitionTrigger;
-  /** 状態と一緒に書く列(例: ロック解除のカウンタのリセット) */
+  /** 状態と一緒に書く列(省略 = 状態だけ) */
   columns?: Partial<User>;
   tx: DbTransaction;
 };
@@ -33,6 +33,6 @@ export async function writeStatusTransition({
   tx,
 }: WriteStatusTransitionInput): Promise<User> {
   const updated = await userBase.update(userId, { ...columns, status: toStatus } as Partial<User>, tx);
-  await recordStatusTransition({ userId, fromStatus, toStatus, trigger, tx });
-  return updated;
+  const freed = await recordStatusTransition({ userId, fromStatus, toStatus, trigger, tx });
+  return { ...updated, ...freed };
 }

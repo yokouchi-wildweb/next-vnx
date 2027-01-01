@@ -3,7 +3,7 @@
 // 資格の要約(auth.credentialSummary、D14・D15(a)): その利用者がパスワードを持つか・使える方法・本人がマイページで変えられるか。
 // 画面は資格の置き場で分けずにこれを読む(useCredentialSummary / useAdminCredentialSummary、GET /api/me/credentials・
 // GET /api/admin/user/[userId]/credentials)。身元と資格の表から読む(02-6):
-// - 自前の身元にハッシュのある資格 → pwd(本人の変更は無い)
+// - 自前の身元にハッシュのある資格 → pwd
 // - 選んだ実装のメールとパスワードのアカウント(./identity/passwordAccount.ts)→ pwd・link
 // - passwordHolder = パスワードの持ち方(パスワードを持つ人の 1 つの判断 reset/holder.ts holderOfUser と同じ順: 自前の資格が先)。
 //   own = 自前の資格(変える時は今のパスワード)/ provider = 選んだ実装のアカウント(変える時は画面が口 authClient でログインし直したトークン)/ null = 持たない
@@ -12,12 +12,15 @@
 // - デモの利用者(身元を持たない、サーバーの発行するトークン)→ token
 // - loginIssuers = login の許可のある身元の発行元(重なりなし・字面の順)。管理画面の認証の方法の表示に使う
 // - 管理者の要約(getAdminCredentialSummary)だけ、自前の資格のロックの状態 lock を足す(管理画面の状態のタブ。ロックは資格の行が持つ、D97)
+//   と canSetPassword = 管理者がパスワードを設定できるか(パスワードを持つ人と、以前の土台の人 ./identity/formerAccount.ts)を足す。
+//   以前の土台の人は、本人の要約ではパスワードを持たない人(マイページは『パスワードを設定』)
 // ハッシュは読むだけで返さない
 
 import { userService } from "@/domains/core/user/services/server/userService";
 import { LOCAL_AUTH_ISSUER, type AuthMethod } from "@/lib/authBackend/server";
 
 import { LOGIN_USE, listGrantsOfUser } from "./connections/store";
+import { formerAccountOf } from "./identity/formerAccount";
 import { passwordAccountOf } from "./identity/passwordAccount";
 import { localCredentialOf } from "./identity/identityReads";
 
@@ -88,8 +91,13 @@ export type CredentialLockState = {
   lastFailedLoginAt: string | null;
 };
 
-/** 管理者が見る資格の要約 = 要約 + 自前の資格のロックの状態(自前の資格の無い利用者は null) */
-export type AdminCredentialSummary = CredentialSummary & { lock: CredentialLockState | null };
+/** 管理者が見る資格の要約 */
+export type AdminCredentialSummary = CredentialSummary & {
+  /** 自前の資格のロックの状態(自前の資格の無い利用者は null) */
+  lock: CredentialLockState | null;
+  /** 管理者がパスワードを設定できるか(パスワードを持つ、または以前の土台の人) */
+  canSetPassword: boolean;
+};
 
 /** 管理者が見る利用者の資格の要約。居なければ null */
 export async function getAdminCredentialSummary(userId: string): Promise<AdminCredentialSummary | null> {
@@ -103,5 +111,6 @@ export async function getAdminCredentialSummary(userId: string): Promise<AdminCr
         lastFailedLoginAt: credential.last_failed_login_at?.toISOString() ?? null,
       }
     : null;
-  return { ...summary, lock };
+  const canSetPassword = summary.hasPassword || (await formerAccountOf(userId)) !== null;
+  return { ...summary, lock, canSetPassword };
 }

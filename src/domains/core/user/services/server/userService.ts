@@ -34,19 +34,13 @@ import { changeRole } from "./wrappers/changeRole";
 import { softDelete } from "./wrappers/softDelete";
 import { searchWithProfile } from "./wrappers/searchWithProfile";
 import { bulkUpdate, bulkUpdateByIds } from "./wrappers/bulkUpdate";
-import { checkLockState, recordFailedLogin } from "./wrappers/lockoutPolicy";
+import { lockForSecurity } from "./wrappers/lockForSecurity";
 
 export type { UserLoginNameValues } from "./finders/findLoginNameValues";
 export type { GrantBlock } from "./finders/grantBlockOf";
 export { requireUserRecord } from "./resolvers/requireUserRecord";
-export {
-  formatShortLockMessage,
-  PERMANENT_LOCK_MESSAGE,
-  type LockState,
-  type FailedLoginOutcome,
-} from "./wrappers/lockoutPolicy";
 
-// 行を作る一括書き込み・複製系は update ラッパー (表示名の一意性ガード / ステータス履歴 / Firebase 同期 /
+// 行を作る一括書き込み・複製系は update ラッパー (表示名の一意性ガード / ステータス履歴 / 提供元のログインの名前 /
 // セッション失効) を通らないため公開しない。汎用 /api/user/** の該当ルートは 404、CSV インポートも拒否される。
 // サービス内部で必要な場合は base を直接使う (例: registration/createSignupUser.ts の base.upsert)。
 // bulkUpdate / bulkUpdateByIds は副作用の無い列に限ったラッパーを公開する (wrappers/bulkUpdate.ts)。
@@ -84,9 +78,9 @@ export const userService = {
   // 正規化したメールで引く、論理削除の行も(auth の重複・メールの変更の確かめ。users_email_uq が数える行の全部)
   listByNormalizedEmail,
   checkAdminUserExists,
-  // 提供元の欄だけ(auth の userLifecycle の項目が TX の中で読む。論理削除済みも返す)
+  // ログインの名前(メール)とロールだけ(auth の資格の意図の照合が読む。論理削除済みも返す)
   findLoginNameValues,
-  // 自前の資格の利用者の行のメール・電話(auth の credentialStore だけが書く。TX を受ける)
+  // 自前の資格の利用者の行のメール(auth の credentialStore だけが書く。TX を受ける)
   localCredentials,
   findSignupSummariesByIds,
   // 他人の行いで付く物(紹介の報酬・クーポンの発行者への報酬)を受け取り手に付けてよいか(退会・削除・永久追放は付けない、D390。TX を受ける)
@@ -101,9 +95,8 @@ export const userService = {
   searchWithProfile,
   bulkUpdate,
   bulkUpdateByIds,
-  // lockout policy
-  checkLockState,
-  recordFailedLogin,
+  // 続けてのログインの失敗で security_locked に移す(auth の localLogin だけが呼ぶ。数える決まりは auth)
+  lockForSecurity,
   // creation (console)
   createAdmin,
   createGeneralUser,

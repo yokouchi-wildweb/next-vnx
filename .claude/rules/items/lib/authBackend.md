@@ -13,7 +13,7 @@ use: always
 change: select = pnpm workflow backend-selection set auth <name> (both points) | add an implementation = <your lib>/plugs/auth/<name>.ts and plugs/authClient/<name>.ts, same name (declaration + adapter), passing authContract and authClientContract | add a provider = add an item <your lib>/plugs/connectionProviders/<name>.ts (export const provider)
 rules:
 using:
-- own_credentials_only: the port holds email + password, email links, phone confirmation and sign-in with a server-issued token only | external providers (LINE, X, Google …) for login and connected uses go through connectionProviders, never a provider's built-in external login
+- own_credentials_only: the port holds email + password and sign-in with a server-issued token only | no phone number: neither written, linked nor returned (confirmation = lib phoneVerificationBackend) | external providers (LINE, X, Google …) for login and connected uses go through connectionProviders, never a provider's built-in external login
 - not_the_domain: identities, credential tables, lock, audit, notices, status branches and sessions stay in the auth domain | this lib only talks to the provider
 - bind_store: server operations come only from adapter.bind(store) | the store reads / writes the caller's credential records inside the caller's tx | no per-op deps argument
 - bind_app: client operations come only from getAuthClientAdapter().bind(app) | app = the caller domain's services/client sign-in / sign-out of the app session | the lib knows no route
@@ -24,6 +24,7 @@ using:
 - providers_via_registry: provider items are read only through connectionProviderRegistry from @/wiring/authBackend, by routes and wiring callers, which pass it to the auth domain | domains never read wiring
 - providers_independent: connectionProviders is not a selecting point | its items are listed whatever auth implementation is selected
 - has_password: whether an account can log in with email + password = AuthAccount.hasPassword (getAccount / findAccountByEmail)
+- account_base: which implementation an issuer belongs to, selected or not = accountBaseOf(issuer) (no env, no SDK) | never compare an issuer prefix on the server | a fork's own implementation = null
 - facts_errors: the lib throws AuthAccountExistsError / AuthAccountNotFoundError / AuthCredentialRejectedError / AuthOperationUnsupportedError | the caller maps them to DomainError
 editing:
 - no_domains: the lib imports no @/domains and no @/config (district-no-domains)
