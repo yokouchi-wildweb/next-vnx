@@ -295,6 +295,7 @@ export type AuthConfig = {
    * - forgot*: 再設定のリンクを送る画面 / sent*: 送った後 / emailLimited: 宛先ごとの回数の上限 /
    *   notFoundSignupLabel: アカウントが無い時の新規登録への道
    * - reset*: リンクの着地(新しいパスワード、送ると今の端末でログインして行き先へ)/ linkInvalid: 使えないリンク / retryLabel: 送り直しへ
+   * - forgotTitle / resetTitle: ページの題(Screen が描く、部品 ForgotPassword / ResetPassword は描かない)
    */
   passwordReset: {
     texts: {
@@ -345,8 +346,8 @@ const defaults: AuthConfig = {
       backToStartLabel: "新規登録へ戻る",
       registerSubmitLabel: "登録を完了",
       termsAgreement: "利用規約とプライバシーポリシーに同意する",
-      welcomeTitle: "ようこそ",
-      welcomeBody: "ご登録ありがとうございます。さっそくはじめましょう。",
+      welcomeTitle: "登録完了",
+      welcomeBody: "ご登録ありがとうございます。\nアカウントの作成が完了しました。",
       welcomeLabel: "はじめる",
       entryTitle: "事前登録はこちら",
       entrySubmitLabel: "メールアドレスで事前登録",
@@ -514,7 +515,7 @@ const defaults: AuthConfig = {
   },
   passwordReset: {
     texts: {
-      forgotTitle: "パスワードをお忘れですか？",
+      forgotTitle: "パスワードの再設定",
       forgotBody: "ご登録のメールアドレスを入力してください。パスワードを再設定するリンクをお送りします。",
       forgotSubmitLabel: "再設定のリンクを送る",
       sentTitle: "メールを送りました",
@@ -522,8 +523,8 @@ const defaults: AuthConfig = {
       emailLimited: "このメールアドレスへの送信の回数が上限に達しました。しばらくしてからお試しください。",
       notFoundSignupLabel: "新規登録へ",
       backToLoginLabel: "ログイン画面に戻る",
-      resetTitle: "新しいパスワードを設定",
-      resetBody: "新しいパスワードを入れて『続ける』を押すと、パスワードを変えてログインします。",
+      resetTitle: "パスワードの再設定",
+      resetBody: "新しいパスワードを入力すると、パスワードを更新してログインします。",
       resetSubmitLabel: "続ける",
       linkInvalid: "このリンクは使えません(期限切れか、使用済みです)。もう一度再設定のリンクを送ってください。",
       retryLabel: "再設定のリンクを送り直す",
