@@ -47,30 +47,6 @@ export type UserConfig = {
     enableSelectionTable: { general: boolean; managerial: boolean };
   };
   /**
-   * アカウントロックアウト(連続ログイン失敗に対する 2 段階防御)
-   * - 短期ロック: shortLockThreshold 回失敗で shortLockDurationSeconds 秒間ロック (時間経過で自動解除)
-   * - 永続ロック: permanentLockThreshold 回失敗で status=security_locked (管理者解除のみ)
-   *
-   * 失敗カウントは下記契機でリセット:
-   * - ログイン成功
-   * - パスワードリセット完了
-   * - 管理者による security_locked 解除
-   * - 直近失敗から countResetWindowSeconds 秒以上経過後の新たな失敗 (時間窓ベース)
-   *
-   * 短期ロック中は認証処理ごと即ブロックし、カウントは増分しない
-   * (攻撃者が永続ロックへの到達を意図的に早められないため)。
-   */
-  authLockout: {
-    /** 短期ロック発動の累積失敗回数 */
-    shortLockThreshold: number;
-    /** 永続ロック発動の累積失敗回数 (status=security_locked へ遷移) */
-    permanentLockThreshold: number;
-    /** 短期ロックの継続時間 (秒) */
-    shortLockDurationSeconds: number;
-    /** 直近失敗からの経過時間がこれを超えると累積カウントを 0 にリセット (秒) */
-    countResetWindowSeconds: number;
-  };
-  /**
    * ユーザーの一括更新（userService.bulkUpdateByIds / bulkUpdate）。
    * fields に無い列は 400 で拒否する。表示名・ステータス・ロール・メール・電話番号・パスワード・isDemo は
    * wrappers の処理が要るので足さない。
@@ -116,9 +92,19 @@ export type UserConfig = {
   account: {
     /**
      * 利用者が変えられる項目(アカウントのトップのメニューに出し、各画面はこの一覧に無ければトップへ戻す)。
-     * 配列は丸ごと置き換え。password はメール登録の利用者だけ。phone は SMS 認証の機能 phoneVerification が開なら SMS の手順、閉なら SMS なしの入力
+     * 配列は丸ごと置き換え。password はパスワードの変更と、まだ持たない人の設定。phone は SMS 認証の機能 phoneVerification が開なら SMS の手順、閉なら SMS なしの入力
      */
     editableItems: readonly AccountEditableItem[];
+    /**
+     * SMS なしで番号を変える口(PATCH /api/me/phone)が「使われている」と答えてよい回数。番号が使用中かを何度も調べさせない。
+     * 空いている番号を書く時は数えない。SMS の手順の上限は phoneVerification の設定 limits(既定の値は同じ)
+     */
+    phoneInUseLimits: {
+      /** 1 人の利用者に */
+      perUser: { max: number; windowSeconds: number };
+      /** 同じ IP に。IP が分からない時は数えない */
+      perIp: { max: number; windowSeconds: number };
+    };
     /**
      * アカウント基本情報の画面(部品 AccountDetails)の文言(fork の値)。メールとパスワードの項目の文は auth の account.texts(画面が渡す)
      */
@@ -153,12 +139,6 @@ const defaults: UserConfig = {
       managerial: false,
     },
   },
-  authLockout: {
-    shortLockThreshold: 5,
-    permanentLockThreshold: 15,
-    shortLockDurationSeconds: 30 * 60,
-    countResetWindowSeconds: 24 * 60 * 60,
-  },
   bulkUpdate: {
     fields: ["adminMemo", "user_tag_ids"],
     maxIds: 1000,
@@ -175,6 +155,10 @@ const defaults: UserConfig = {
   },
   account: {
     editableItems: ["email", "password", "profile"],
+    phoneInUseLimits: {
+      perUser: { max: 10, windowSeconds: 86_400 },
+      perIp: { max: 100, windowSeconds: 3_600 },
+    },
     texts: {
       title: "アカウント基本情報",
       profileLabel: "プロフィール",

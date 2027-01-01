@@ -1,7 +1,7 @@
 // src/domains/core/auth/services/server/duplicates/findAccountsByEmail.ts
 //
 // 同じメールの利用者が居るかと、居ればその人のログインの手段(D86 D91 (c)、auth.signupFlow の重複の確かめ)。
-// 確かめる所: 確かめのリンクを送る時(POST /api/auth/links/signup)・外部の提供元からの戻り(T69)・最後は DB の unique(02-10)。
+// 確かめる所: 確かめのリンクを送る時(POST /api/auth/links/signup)・外部の提供元からの戻り・最後は DB の一意 users_email_uq。
 // - メールは正規化して比べる(normalizeEmail。users.email はこの形で保存する = 部分一意 users_email_uq なので、
 //   user の listByNormalizedEmail は正規化した入力を保存した値とそのまま比べる)。読む行は一意が数える行の全部(論理削除の行も、D73)
 // - 論理削除の行(管理者の削除)だけが持つアドレス = unavailable(D122: 呼び手は断る ../signup/withdrawn.ts EmailUnavailableError、
@@ -9,7 +9,7 @@
 // - 当たり = 本登録済みの状態(USER_REGISTERED_STATUSES)の利用者。退会済みだけの時は withdrawn: true(当たりにしない、
 //   戻すか断るかは身元を確かめた後の 1 つの判断 ../signup/withdrawn.ts)。登録の途中(pending)の古い行は当たりにせず、returning で返す
 //   (登録の送信が同じ users.id に戻す。仮の行は 02-9 の切り替えで消え、今は作られない = 古い行が残っている時だけ返る)
-// - 手段: パスワードを持つ(自前の資格 または 選んだ実装のメールとパスワードのアカウント)→ password(ログイン・再設定へ)。無ければ外部の身元の提供元(providers: 名前と表示名)
+// - 手段: パスワードを持つ(自前の資格 または 選んだ実装のメールとパスワードのアカウント、以前の土台の人も)→ password(ログイン・再設定へ)。無ければ外部の身元の提供元(providers: 名前と表示名)
 //   の並び(『このメールアドレスは LINE で登録されています』)。提供元の項目は呼び手が渡す(ドメインは wiring を読まない)、
 //   項目の無い発行元は発行元の字面を名前と表示名にする
 // 依存は createFindAccountsByEmail に渡す(本物の束は ./index.ts)
@@ -35,14 +35,15 @@ export type DuplicateCheckResult = {
   withdrawn: boolean;
   /** 生きている行が無く、論理削除の行(管理者の削除)だけがこのメールを持つ(D122: 断る) */
   unavailable: boolean;
-  /** 本登録済みは居ないが、戻せる行(退会者、無ければ古い仮の行 pending)が居る。登録の送信は同じ users.id に戻す */
-  returning: { userId: string; status: "withdrawn" | "pending" } | null;
+  /** 本登録済みは居ないが、戻せる行(退会者、無ければ古い仮の行 pending)が居る。登録の送信は同じ users.id に戻す。
+   * sessionsInvalidatedAt = その人の全セッション失効の境目(../signup/target.ts が登録の券の古さと比べる) */
+  returning: { userId: string; status: "withdrawn" | "pending"; sessionsInvalidatedAt: Date | null } | null;
   /** 当たった利用者(本登録済み、無ければ退会済み)の id。画面には出さない */
   userId: string | null;
 };
 
 /** 読む利用者の最小の形 */
-export type DuplicateUserRow = { id: string; status: string; createdAt?: Date | null; deletedAt?: Date | null };
+export type DuplicateUserRow = { id: string; status: string; createdAt?: Date | null; deletedAt?: Date | null; sessionsInvalidatedAt?: Date | null };
 
 export type FindAccountsDeps = {
   /** 正規化したメールの行の全部(論理削除の行も。deletedAt で見分ける) */
@@ -60,6 +61,8 @@ export type FindAccountsOptions = {
   tx?: DbTransaction;
 };
 
+const returningOf = (row: DuplicateUserRow, status: "withdrawn" | "pending") => ({ userId: row.id, status, sessionsInvalidatedAt: row.sessionsInvalidatedAt ?? null });
+
 const NONE: DuplicateCheckResult = { registered: false, means: "none", providers: [], withdrawn: false, unavailable: false, userId: null, returning: null };
 
 export function createFindAccountsByEmail(deps: FindAccountsDeps) {
@@ -73,9 +76,9 @@ export function createFindAccountsByEmail(deps: FindAccountsDeps) {
       const deleted = rows.length === 0 ? all.find((row) => row.deletedAt) : undefined;
       if (deleted) return { ...NONE, unavailable: true, userId: deleted.id };
       const withdrawn = rows.find((row) => row.status === "withdrawn");
-      if (withdrawn) return { ...NONE, withdrawn: true, userId: withdrawn.id, returning: { userId: withdrawn.id, status: "withdrawn" } };
+      if (withdrawn) return { ...NONE, withdrawn: true, userId: withdrawn.id, returning: returningOf(withdrawn, "withdrawn") };
       const pending = rows.find((row) => row.status === "pending");
-      return pending ? { ...NONE, userId: pending.id, returning: { userId: pending.id, status: "pending" } } : NONE;
+      return pending ? { ...NONE, userId: pending.id, returning: returningOf(pending, "pending") } : NONE;
     }
     if (await deps.hasPassword(hit.id, options.tx)) {
       return { ...NONE, registered: true, means: "password", userId: hit.id };

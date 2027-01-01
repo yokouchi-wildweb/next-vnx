@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
+import { createPasswordHolders } from "../reset/holder";
 import { createFindAccountsByEmail, type DuplicateUserRow } from "./findAccountsByEmail";
 
 const LINE = "https://access.line.me";
@@ -49,12 +50,13 @@ test("外部だけの人: 提供元の名前と表示名(local は除く、項�
 });
 
 test("退会済みだけ: 当たりにせず withdrawn。登録の途中(pending)は当たりにせず戻す行", async () => {
-  const withdrawn = setup({ users: [{ id: "u3", status: "withdrawn" }] });
-  assert.deepEqual(await withdrawn.find("a@example.com", { providers }), { registered: false, means: "none", providers: [], withdrawn: true, unavailable: false, userId: "u3", returning: { userId: "u3", status: "withdrawn" } });
+  const left = new Date("2026-12-01T00:00:00Z");
+  const withdrawn = setup({ users: [{ id: "u3", status: "withdrawn", sessionsInvalidatedAt: left }] });
+  assert.deepEqual(await withdrawn.find("a@example.com", { providers }), { registered: false, means: "none", providers: [], withdrawn: true, unavailable: false, userId: "u3", returning: { userId: "u3", status: "withdrawn", sessionsInvalidatedAt: left } });
   const pending = setup({ users: [{ id: "u4", status: "pending" }] });
   const pendingResult = await pending.find("a@example.com", { providers });
   assert.equal(pendingResult.registered, false);
-  assert.deepEqual(pendingResult.returning, { userId: "u4", status: "pending" });
+  assert.deepEqual(pendingResult.returning, { userId: "u4", status: "pending", sessionsInvalidatedAt: null });
 });
 
 test("手段の無い登録済み(デモなど): registered で means none", async () => {
@@ -79,11 +81,30 @@ test("生きている行が在れば論理削除の行より先にそちらで�
   const { find } = setup({ users: [{ id: "u7", status: "active", deletedAt }, { id: "u8", status: "withdrawn" }] });
   const result = await find("a@example.com", { providers });
   assert.equal(result.registered, false);
-  assert.deepEqual(result.returning, { userId: "u8", status: "withdrawn" });
+  assert.deepEqual(result.returning, { userId: "u8", status: "withdrawn", sessionsInvalidatedAt: null });
 });
 
 test("空のメールは引かない", async () => {
   const { find, asked } = setup({ users: [{ id: "u1", status: "active" }] });
   assert.equal((await find("  ", { providers })).registered, false);
   assert.deepEqual(asked, []);
+});
+
+test("以前の土台の人: 本物のパスワードを持つ人の判断を通して password(ログイン・再設定へ)。提供元の並びにしない", async () => {
+  const FIREBASE = "https://securetoken.google.com/p";
+  const { holderOfUser } = createPasswordHolders({
+    listUsers: async () => [],
+    isRegistered: () => true,
+    localCredentialOf: async () => null,
+    passwordAccountOf: async () => null,
+    formerAccountOf: async (id) => (id === "u-former" ? { issuer: FIREBASE, subject: "f1" } : null),
+  });
+  const find = createFindAccountsByEmail({
+    listUsers: async () => [{ id: "u-former", status: "active" }],
+    isRegistered: () => true,
+    hasPassword: async (id, tx) => Boolean(await holderOfUser(id, tx)),
+    issuersOf: async () => [FIREBASE, GOOGLE],
+  });
+  const result = await find("a@example.com", { providers });
+  assert.deepEqual([result.registered, result.means, result.providers], [true, "password", []]);
 });

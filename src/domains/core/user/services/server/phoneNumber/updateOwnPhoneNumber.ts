@@ -1,29 +1,28 @@
 // src/domains/core/user/services/server/phoneNumber/updateOwnPhoneNumber.ts
 // 本人が SMS 認証なしで電話番号を登録・変更・消す(設定の議会 D122・L1.39)。
-// 番号は DB だけに書き、認証の印 phoneVerifiedAt は null にする(Firebase の電話番号は SMS 認証で link したときだけ)。
+// 番号は DB だけに書き、認証の印 phoneVerifiedAt は null にする(印を付けるのは SMS での確認と管理者の保存。番号は提供元のアカウントに結ばない)。
 // 受け付ける条件(一覧に phone があり SMS 認証が閉)は呼び手の route が確かめる
 
 import { z } from "zod";
 
 import type { User } from "@/domains/core/user/entities";
-import { E164_PHONE_REGEX } from "@/domains/core/user/utils/phoneNumber";
+import { PhoneNumberSchema } from "@/domains/core/user/entities/phoneNumber";
+import { normalizePhoneNumber } from "@/domains/core/user/utils/phoneNumber";
 import { DomainError } from "@/lib/errors";
 
 import { userBase } from "../userBase";
-import { assertPhoneAvailability } from "../helpers/assertPhoneAvailability";
+import { assertOwnPhoneAvailable } from "./inUseLimit";
 
 const OwnPhoneNumberSchema = z.object({
-  phoneNumber: z
-    .string()
-    .trim()
-    .regex(E164_PHONE_REGEX, { message: "電話番号はE.164形式で入力してください" })
-    .nullable(),
+  phoneNumber: PhoneNumberSchema.nullable(),
 });
 
 export type UpdateOwnPhoneNumberParams = {
   userId: string;
   /** { phoneNumber: E.164 の文字列 | null(消す) }。検証前の値 */
   input: unknown;
+  /** 要求の IP。分からなければ null */
+  ip: string | null;
 };
 
 export type UpdateOwnPhoneNumberResult = {
@@ -32,10 +31,10 @@ export type UpdateOwnPhoneNumberResult = {
 };
 
 /**
- * 本人の電話番号を書く。同じ番号なら何も書かない。他の利用者が使う番号は 409。
+ * 本人の電話番号を書く。同じ番号なら何も書かない。他の利用者が使う番号は 409(答えた回数に上限があり、届いたら 429)。
  * 書くときは base.update を通す(監査が素通りしない)
  */
-export async function updateOwnPhoneNumber({ userId, input }: UpdateOwnPhoneNumberParams): Promise<UpdateOwnPhoneNumberResult> {
+export async function updateOwnPhoneNumber({ userId, input, ip }: UpdateOwnPhoneNumberParams): Promise<UpdateOwnPhoneNumberResult> {
   const parsed = OwnPhoneNumberSchema.safeParse(input);
   if (!parsed.success) {
     throw new DomainError(parsed.error.errors[0]?.message ?? "入力内容が不正です", { status: 400 });
@@ -46,12 +45,13 @@ export async function updateOwnPhoneNumber({ userId, input }: UpdateOwnPhoneNumb
   if (!current) {
     throw new DomainError("ユーザーが見つかりません", { status: 404 });
   }
-  if (current.phoneNumber === phoneNumber) {
+  const currentNumber = current.phoneNumber ? normalizePhoneNumber(current.phoneNumber) : null;
+  if (currentNumber === phoneNumber) {
     return { phoneNumber: current.phoneNumber ?? null, phoneVerifiedAt: current.phoneVerifiedAt ?? null };
   }
 
   if (phoneNumber) {
-    await assertPhoneAvailability({ phoneNumber, excludeUserId: userId });
+    await assertOwnPhoneAvailable({ userId, phoneNumber, ip });
   }
 
   const updated = await userBase.update(userId, {

@@ -15,8 +15,9 @@ import { DomainError } from "@/lib/errors";
 import { passwordRuleSchema } from "@/lib/passwordHash";
 import { assertEmailAvailability } from "@/domains/core/user/services/server/helpers/assertEmailAvailability";
 import { withEmailUnique } from "@/domains/core/user/services/server/helpers/emailMatch";
-import { createHash } from "@/utils/hash";
+import { hashPassword } from "@/lib/passwordHash/server";
 import { findSoftDeletedUser } from "@/domains/core/user/services/server/finders/findSoftDeletedUser";
+import { generalAccountKind } from "@/domains/core/user/services/server/helpers/accountKind";
 import { lifecycleBaseOf, runUserLifecycle } from "@/domains/core/user/services/server/lifecycle";
 import { recordStatusTransition } from "@/domains/core/user/services/server/statusHistory";
 import { userProfileService } from "@/domains/core/userProfile/services/server/userProfileService";
@@ -29,7 +30,7 @@ import { getPublicColumns, type DbTransaction } from "@/lib/crud/server";
 /**
  * デモユーザーを登録する。
  * - adminカテゴリ: 自前の資格(自前の身元・login の許可・パスワードの資格を行と同じ取引で)
- * - userカテゴリ: 提供元のメールとパスワードのアカウント(受け口 userProviderAccount、上流は auth)
+ * - userカテゴリ: メールとパスワードのアカウント(受け口 userProviderAccount、上流は auth。口 auth が local なら自前の資格、ほかは選んだ実装のアカウント)
  */
 export async function createDemoUser(data: CreateDemoUserInput): Promise<User> {
   if (!data.email) {
@@ -65,6 +66,7 @@ async function createDemoAdmin(data: CreateDemoUserInput): Promise<User> {
   // ソフトデリート済みユーザーを検索
   const softDeletedUser = await findSoftDeletedUser({
     account: "local",
+    role: data.role,
     email: data.email,
   });
 
@@ -91,7 +93,7 @@ async function createDemoAdmin(data: CreateDemoUserInput): Promise<User> {
   });
   // 自前の身元の subject(行の id とは別の値)とパスワードの資格のハッシュ
   const subject = randomUUID();
-  const passwordHash = await createHash(data.password);
+  const passwordHash = await hashPassword(data.password);
 
   // 自前の身元・用途 login の許可・パスワードの資格を行と同じ取引で(受け口 userProviderAccount、上流は auth)
   return insertDemoUser(values, (user, tx) => providerAccountItem().linkLocalAccount({ userId: user.id, subject, passwordHash }, tx));
@@ -101,8 +103,10 @@ async function createDemoGeneralUser(data: CreateDemoUserInput): Promise<User> {
   assertPasswordRule(data.password);
 
   // ソフトデリート済みユーザーを検索（提供元のアカウントを作る前に実行）
+  const accountKind = generalAccountKind();
   const softDeletedUser = await findSoftDeletedUser({
-    account: "provider",
+    account: accountKind,
+    role: data.role,
     email: data.email,
   });
 
@@ -114,7 +118,7 @@ async function createDemoGeneralUser(data: CreateDemoUserInput): Promise<User> {
       password: data.password,
       role: data.role,
       isDemo: true,
-      account: "provider",
+      account: accountKind,
     });
   }
 
