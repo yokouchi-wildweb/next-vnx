@@ -8,14 +8,13 @@
 
 ```bash
 pnpm workflow devcheck plan [--json]      # 事実(方針・fork の項目・文脈・今の状態)と候補。最後の候補はいつも片付け
-pnpm workflow devcheck status [--json]    # 今の状態だけ(この作業場所のサーバー・動いている dev-tab の数と上限・管理者の有無)
 pnpm workflow devcheck run <候補> [引数…] [--manual-go]   # 候補 1 つを実行
 pnpm workflow devcheck cleanup            # この命令が作った DB の行を消し、立てたサーバーを止める
 pnpm workflow devcheck allow <スイッチ名…> [--words "<人の言葉>"]   # manual の種類に 1 回分の許可を書く(/allow スキルだけが打つ)
 pnpm workflow devcheck danger <dbp|evp|dep>   # 危険な種類に今できること(読むだけ: off の 1 行 / 許可が要る / 打つ命令)
 ```
 
-plan と status は何も書かない(記録を消さない。管理者の有無は `pnpm workflow dev-admin run --check` の読む入口)。
+plan は何も書かない(記録を消さない。管理者の有無は `pnpm workflow dev-admin run --check` の読む入口)。
 
 ## API
 
@@ -23,16 +22,16 @@ plan と status は何も書かない(記録を消さない。管理者の有無
 
 | 種類 | run の形 | 打つコマンド |
 |---|---|---|
-| server | `run server` | `pnpm workflow dev-tab run`(文脈が server=background なら `--background`)。立てる前に動いている dev-tab の数を数え、上限(dev_max)以上なら 5 秒ごとに数え直して待つ(`DEVCHECK_WAIT` 秒、既定 300)。数え直しと立てるはリポで共有のロック(git の共有ディレクトリの `devcheck-server.lock`)の中で 1 つ(同時に立てて上限を越えない) |
+| server | `run server` | `pnpm workflow dev-tab run`(文脈が server=background なら `--background`)。立てる前に動いている dev-tab の数を数え、上限(dev_max)以上なら数と上限を 1 行出して、待たずに立てる(上限は数の目安、止めない) |
 | browser | (run しない) | エージェントが Playwright MCP で行う。データは画面からだけ作る |
 | login | `run login` | `pnpm workflow dev-admin run`(確認用の管理者。JSON をそのまま出す) |
 | db-write | `run db-write "INSERT INTO <表> … RETURNING <列>"` | `pnpm ops db inspect query "<SQL>" --json`。返った id を記録し、cleanup で消す |
 | db-delete | `run db-delete "DELETE FROM <表> WHERE …"` | 同じ入口 |
-| env-add | `run env-add <鍵>`(値は標準入力) | `.env.development` だけに 1 行足す。もうある鍵は書き換えない。値は表示しない |
+| env-add | `run env-add <鍵>`(値は標準入力) | `.env.development` だけに書く: 無い鍵は 1 行足し、もうある鍵はその行を置き換えて「置き換えました」の 1 行。値は表示しない |
 | fork の項目 | `run <項目の名前>` | 項目のファイルのコマンド(引数は取らない) |
 
 - スキーマの push(`pnpm db:push`)・本番(`--env production`・`--confirm`)はどの種類にも無い(テストで固定)
-- テスト・検査(`pnpm test` / `check` / `typecheck` / `lint`)も種類に無い: 検査は出荷の道具の中だけで回す(D357: /ship の手順 2・/flux の区間の検査)。devcheck は動く画面と開発の道具の確かめだけ。fork の項目の command にも書けない
+- テスト・検査(`pnpm test` / `check` / `typecheck` / `lint`)も種類に無い: 検査は出荷の道具の中だけで回す(D357: /sluice の手順 2・/flux の区間の検査)。devcheck は動く画面と開発の道具の確かめだけ
 - DB の種類は **開発のテスト用データ専用**。guard を通る入口(`pnpm ops db inspect query`: 書く入口として guard を通り、既定は開発、本番は人の確認が要る)を `--env` を付けずに使う。workflow の道具は DB を直接書けない(lint `tools-no-db-write`)
   - 生の SQL なのでサービスを通らない(監査・リクエストの記憶・日付の扱い)。user・setting(リクエストの記憶を持つ表)の行は画面から作る
   - 1 文だけ: `INSERT INTO <表> … RETURNING <列>`(作った行を消すため RETURNING が要る)/ `DELETE FROM <表> WHERE …`。DDL・UPDATE・複数の文・WHERE の無い削除・スキーマつきの表は断る
@@ -40,16 +39,16 @@ plan と status は何も書かない(記録を消さない。管理者の有無
 
 ### 終了コード
 
-- plan / status: 0 = 出した / 2 = 方針・項目・文脈が読めない
+- plan: 0 = 出した / 2 = 方針・項目・文脈が読めない
 - allow: 0 = 書いた / 2 = 知らないスイッチ名 / 4 = 方針で断った(off・auto)| danger: 0 = 打つ命令を出した / 2 = 危険な種類でない / 4 = 打てない
-- run: 打ったコマンドのもの(server の 3 = dev-tab の「この道具の外で開発サーバーが動いている」)/ 1 = 失敗・使い方 / 2 = 方針・項目・文脈が読めない・断った文 / 4 = 方針で断った / 5 = サーバーの上限で待ちきれない
+- run: 打ったコマンドのもの(server で dev-tab の外のサーバーが動いていれば、立てずにそれを使う 1 行で 0)/ 1 = 失敗・使い方 / 2 = 方針・項目・文脈が読めない・断った文 / 4 = 方針で断った
 - cleanup: 0 = 片付けた(片付けるもの無しも)/ 1 = 残った物がある
 
 ## Extension
 
 ### 方針(policy)
 
-置き場はリポ直下の `repo.json` の `agent.*` の鍵(平らな 1 鍵 1 行、読み手は `src/lib/forkOwnership/forkIds.mjs`)。どのリポも自分の版を持つ。種類と既定値は上流のコード(`lib.kinds.mjs`)。書くのは `pnpm workflow repo-json set <鍵> <値>` か `/repo-policy`(直接の書き換えは許可のフックが止める)。
+置き場はリポ直下の `repo.json` の組 `agent`(入れ子、1 鍵 1 行、呼び方は点の道 `agent.<種類>`・`agent.entries.<種類>`。読み手は `src/lib/forkOwnership/forkIds.mjs`)。どのリポも自分の版を持つ。種類と既定値は上流のコード(`lib.kinds.mjs`)。書くのは `pnpm workflow repo-json set <鍵> <値>` か `/repo-config`(直接の書き換えは許可のフックが止める)。
 
 | 鍵 | 値 | 既定 |
 |---|---|---|
@@ -57,34 +56,36 @@ plan と status は何も書かない(記録を消さない。管理者の有無
 | `agent.peer`(許可のフックだけの種類、計画の候補に出ない: `pnpm workflow peer`) | 同じ | `manual` |
 | `agent.enabled`(全体のスイッチ) | `true` / `false` | `true` |
 | `agent.db_push`(開発の DB の反映だけ)・`agent.env_production`(本番の env を書く)・`agent.deploy`(本番へ出す、本番の DB の反映を含む) | `off` / `manual`(`auto`・知らない値は `off`) | `manual` |
-| `agent.db_push.entry` | 入口の命令 | `pnpm db:push` |
-| `agent.env_production.entry` | 同じ(`-` = 上流の入口なし、fork が自分の命令を書く) | `-` |
-| `agent.deploy.entry` / `agent.deploy.db_entry` | 本番へ出す命令 / 本番の DB の反映の命令 | `pnpm live` / `pnpm db:push -- --env production` |
+| `agent.entries.db_push` | 入口の命令 | `pnpm db:push` |
+| `agent.entries.env_production` | 同じ(checkout の `.env.production` に書く。`<名前>...` はエージェントが埋める(1 つ以上、1 回の実行 = 許可 1 回分)。値は標準入力か `--value-file`、2 つ以上は `NAME=値` の行: `scripts/operations/setup/README.md`。`-` = 入口なし、人が手で行う。Vercel の env は入口に数えず `pnpm ops vercel env-*` が自分で方針と evp の許可を読む: `scripts/operations/vercel/README.md`) | `pnpm ops setup env-production <名前>...` |
+| `agent.entries.deploy` / `agent.entries.deploy_db` | 本番へ出す命令 / 本番の DB の反映の命令 | `pnpm live` / `pnpm db:push -- --env production` |
+| `agent.intervene`(別のタブの入力欄に 1 行打つ: `/intervene`・`pnpm workflow agent-terminal type`、D411) | `off` / `manual`(`auto`・知らない値は `off`) | `manual` |
 
-- 書いていない鍵は全部 `manual`(危険な 3 つも): 方針を書いていない fork では、確かめも人の 1 回分の許可の後にだけ走る。自動にしたい種類は `/repo-policy`(か `pnpm workflow repo-json set agent.<種類> auto`)で書く。next-starter 自身は自動にできる種類を全部 `auto`、危険な 3 つを `manual` と書いている(`repo.json`)
+- 書いていない鍵は全部 `manual`(危険な 3 つ・`agent.intervene` も): 方針を書いていない fork では、確かめも人の 1 回分の許可の後にだけ走る。自動にしたい種類は `/repo-config`(か `pnpm workflow repo-json set agent.<種類> auto`)で書く。next-starter 自身は自動にできる種類を全部 `auto`、危険な 3 つを `manual` と書いている(`repo.json`)
 
-- `auto` = go 1 回の中で実行 | `manual` = 人の 1 回分の許可(`/allow <スイッチ名>` か言葉)の後に 1 回だけ実行 | `off` = 実行せず人に頼む 1 行(「人が打つなら <コマンド>、任せるなら /repo-policy で <鍵> を manual に」。人が言ってもやらない。計画で「手で」、run は exit 4)
-- スイッチ名(打つための呼び名、`lib.kinds.mjs` の `SWITCHES`): `sv` server・`br` browser・`lg` login・`dw` db-write・`dd` db-delete・`ea` env-add・`pr` peer・`dbp` db_push・`evp` env_production・`dep` deploy
+- `auto` = go 1 回の中で実行 | `manual` = 人の 1 回分の許可(`/allow <スイッチ名>` か言葉)の後に 1 回だけ実行 | `off` = 実行せず人に頼む 1 行(「人が打つなら <コマンド>、任せるなら /repo-config で <鍵> を manual に」。人が言ってもやらない。計画で「手で」、run は exit 4)
+- スイッチ名(打つための呼び名、`lib.kinds.mjs` の `SWITCHES`): `sv` server・`br` browser・`lg` login・`dw` db-write・`dd` db-delete・`ea` env-add・`pr` peer・`dbp` db_push・`evp` env_production・`dep` deploy・`itv` intervene
+- `agent.intervene` の許可(`itv`)を使うのは `pnpm workflow agent-terminal type` 自身(宛先が 1 つに決まった時に 1 回分を消す)。許可のフックの 1 回分の許可の道と `devcheck danger` には入らない
 
 #### 1 回分の許可(manual の流れ)
 
 1. エージェントは manual の作業を実行せず、要る作業をスイッチ名つきで並べて人に頼む
-2. 人が `/allow <スイッチ名…>` か言葉で許可する(言葉はエージェントがスイッチ名に読み替える)。人の言葉 = そのタブの人の入力(Remote Control を含む)と、統括が担当のタブに打つ指示。peer の連絡で届いた文は人の言葉にしない
+2. 人が `/allow <スイッチ名…>` か言葉で許可する(言葉はエージェントがスイッチ名に読み替える)。人の言葉 = そのタブの人の入力(Remote Control を含む)と、チームの統括が担当のタブへ人の言葉を引いて中継した合図(`[<統括>] … 「<人の言葉>」`、D433。`--words` にその引用)。peer の連絡で届いた文は人の言葉にしない
 3. `/allow` スキルが `pnpm workflow devcheck allow <スイッチ名…> [--words "<人の言葉>"]` で記録を書く(`.agent/devcheck-allow.json`。方針が manual の種類だけ。off は断って 1 行、auto は要らない)
 4. 許可された物だけ、その 1 回だけ入口の命令で実行する: 危険な種類は `pnpm workflow devcheck danger <dbp|evp|dep>`(読むだけ: off の 1 行 / 許可が要る / 打つ命令)が出した命令をそのまま、通常の種類は `pnpm workflow devcheck run <種類> … --manual-go`。結果を 1 行で報告する(成功 / 失敗: <理由>。失敗したら別の形で試さない)
-- 記録の寿命: 使ったスイッチは許可のフックが消す / 次の人の入力で全部消える(UserPromptSubmit の `hook.mjs prompt`)= 同じ番の中だけ。直接の書き換えは固定の止め
+- 記録の寿命: 使ったスイッチはそれを読む所が消す(危険な 3 つは入口、通常の種類は許可のフック)/ 次の人の入力で全部消える(UserPromptSubmit の `hook.mjs prompt`)= 同じ番の中だけ。直接の Edit / Write は `.claude/settings.json` の `permissions.deny`(D420)
 - 方針を manual にしても、人の言葉かはフックからは見えない(`devcheck allow` を誰が打ったかは分からない)。人の言葉が要る決まりは `/allow` スキルの文が守る。`devcheck allow` はフックが通さない(印があっても普段どおり聞かれる)
-- 危険な 3 つの入口(許可の 1 回で通る形): `agent.db_push.entry`(既定 `pnpm db:push`、開発の DB だけ)/ `agent.deploy.db_entry` + ` --confirm=production`(本番の DB の反映。dep の許可は残る)→ `agent.deploy.entry`(既定 `pnpm live` は ` -- --confirm=production` を付けた形も。dep の許可を使い切る)/ `agent.env_production.entry`(既定 `-` = 上流の入口なし、人が行う)
+- 危険な 3 つの入口: `agent.entries.db_push`(既定 `pnpm db:push`、開発の DB だけ。止めない、D420 (3))/ `agent.entries.deploy_db`(本番の DB の反映)→ `agent.entries.deploy`(既定 `pnpm live`)/ `agent.entries.env_production`(既定 `pnpm ops setup env-production <名前>...`、Vercel の env は `pnpm ops vercel env-*`。どちらも名前を複数受け、1 回の実行で許可 1 回分)。本番は入口の守り(`scripts/runner/guard`)が方針とこの許可を読んで通し、許可はデプロイの入口(`pnpm live` ほか)が消す(本番の DB の反映は読むだけ。`--confirm=production` は付けない。端末の人だけの省略)。フックは危険な 3 つの命令を照らさない
 - 結果は 1 行だけ返す(チームの道具への「DB 済み」の印は無い)
-- `agent.enabled: false` = 全部の種類(peer・危険な 3 つも)を `off` とみなす(種類ごとの値より強い)。計画は全部「手で」、run は断り、許可のフックは印の道で何も通さない(固定の止めはそのまま)
+- `agent.enabled: false` = 全部の種類(peer・危険な 3 つも)を `off` とみなす(種類ごとの値より強い)。計画は全部「手で」、run は断り、許可のフックは印の道で何も通さない(入口の守りは off として拒む)
 - 宣言に無い `agent.*` の鍵・通常の種類の値の誤り・真偽値でない `agent.enabled`・空の入口は止める(exit 2、フックは壊れた方針として何も返さない)。`repo.json` が無い = 全部既定
-- 危険な 3 つの値と入口は今は読むだけ(計画の 方針 の行に出る)。固定の止めは値に依らず効く
-- 一度の命令: `db_push` は開発の DB だけ。本番の DB の反映は `deploy` の `db_entry` で扱う
+- 危険な 3 つの値と入口: 計画の 方針 の行と `devcheck danger` が読み、本番は入口の守りが読む(`off` は拒否、`manual` は 1 回分の許可)
+- 一度の命令: `db_push` は開発の DB だけ。本番の DB の反映は `agent.entries.deploy_db` で扱う
 
 ### fork の項目
 
 - `items/<名前>.json` = `{ name, kind, command, what }`(書式は `items/README.md`)。受け口(上流は README だけ)
-- command はこのリポの入口(`pnpm <script>` / `pnpm workflow <対象> <動作>` / `pnpm ops <対象> <動作>` の実在する物)だけ。シェルの記号・`--env`・`--confirm`・`db:push` は断り、plan に理由を出す
+- command はシェルを通さずに打つ 1 つのコマンド(既定はこのリポの入口 `pnpm <script>` / `pnpm workflow <対象> <動作>` / `pnpm ops <対象> <動作>`)。シェルの記号を含む物は打てないので plan に理由を出す(本番の指定は入口の守り `scripts/runner/guard` が方針と許可で守るので、項目では断らない)
 - 方針はその項目の種類のものが効く
 
 ### 文脈(DEVCHECK_CONTEXT)の約束
@@ -112,32 +113,28 @@ auto=<種類>[,<種類>…]   # v=2: 方針が manual の通常の種類を、�
 
 ### 許可の層(PreToolUse のフック 1 本)
 
-共有の `.claude/settings.json` は許可の行(allow)を出荷しない。代わりに `scripts/workflow/devcheck/hook.mjs` を PreToolUse(matcher `Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__playwright__.*`)に 1 本置く。判定は `lib.grant.mjs` の `decide` の 1 か所、種類と方針は `lib.kinds.mjs`(この命令と同じ物、別の対応表は持たない)。素の node で動く(1 回 約 20 ms)。
+共有の `.claude/settings.json` は許可の行(allow)を出荷しない。代わりに `scripts/workflow/devcheck/hook.mjs` を PreToolUse(matcher `Bash|mcp__playwright__.*`)に 1 本置く。判定は `lib.grant.mjs` の `decide` の 1 か所、種類と方針は `lib.kinds.mjs`(この命令と同じ物、別の対応表は持たない)。素の node で動く(1 回 約 20 ms)。
 
 判定の順:
 
-1. **固定の止め**(印・方針・モードと独立に deny。理由と人が手で打つ形を 1 行で出す)
-   - スキーマの反映: `pnpm` / `npm` / `npx` などで `db:push`・`db:migrate`、`drizzle-kit push|migrate|drop|up`(`db:push:check` は読むだけなので止めない)
-   - 本番の確認の自動の付け足し: `pnpm` / `npm` / `npx` / `node` / `tsx` などに `--confirm=production` / `--confirm production`(本番は人が TTY で production と打つ)
-   - 本番の env への書き込み: `.env.production*` へのリダイレクト(`>` `>>` `>|` `&>`)・`tee`・`cp|mv|install|ln` の行き先・`sed -i`・`perl -i`・`rm`・`truncate`・`dd of=`、Edit / Write / MultiEdit / NotebookEdit の書く先
-   - repo.json(名前・段・方針)の直接の書き換え: Edit / Write / MultiEdit / NotebookEdit の書く先・上と同じシェルの書き込みの形(`pnpm workflow repo-json set` と `/repo-policy` を案内。読むだけ・`git` の操作は止めない)
-     - 止めないのはシステムの一時の置き場(`os.tmpdir()` と `TMPDIR`)の下の写しだけ(確かめ用に作った使い捨てのリポ)。相対の書く先は道具を呼んだ時の作業場所から解き、コマンドの中で `cd` する形は絶対の道だけを見る(読めない時は止める側)。チェックアウトと他のリポの repo.json は今どおり止める
-   - 読み方(`parseCommands`): 引用符の外のつなぐ・流す記号で命令に切り、引用符の中は文字として扱う(コミットの文・`grep db:push`・`cat .env.production` では止めない)。動く物は中まで読む: `$( … )`・`` ` … ` ``(`"…"` の中も)・`bash -c` の引数・`eval`・シェルに渡す heredoc の本文・引用符の無い区切りの heredoc の中の置き換え
-   - 外への送信・履歴を壊す git・秘密の表示は止めも許可もしない(普段どおり聞かれる)。`permissions.deny` には書かない(止めはここ 1 か所)
-0. **1 回分の許可の道**(固定の止めより前、印は要らない): Bash の 1 つのコマンドが危険な種類の入口の形と同じで方針が manual でそのスイッチの許可がある、か、manual の通常の種類の `devcheck run <種類> … --manual-go` でそのスイッチの許可がある → allow して許可を消す(上の「1 回分の許可」)。許可のあるスイッチの `pnpm workflow devcheck danger <スイッチ名>`(読むだけ)も印なしで通す(許可は使わない)
+- 止める判定は無い(D420): 命令の文字当ての止め(スキーマの反映・`--confirm=production`・本番の env・repo.json への書き込み・素の vercel の env)は廃止。守りは 2 か所:
+  - 本番の書き込み: 入口の守り `scripts/runner/guard`(非対話の本番は方針と人の 1 回分の許可。`scripts/runner/guard/README.md`「本番の確認」)
+  - 人の決定を持つファイル(`repo.json`・`.agent/devcheck-allow.json`・`.env.production*`): 共有の `.claude/settings.json` の `permissions.deny`(Edit / Write、bypassPermissions でも効く)。シェルの抜け道は塞がない
+  - 外への送信・履歴を壊す git・秘密の表示は止めも許可もしない(普段どおり聞かれる、D421)
+1. **1 回分の許可の道**(印は要らない): manual の通常の種類の `devcheck run <種類> … --manual-go` でそのスイッチの許可がある → allow して許可を消す(上の「1 回分の許可」)。危険な 3 つの命令は照らさない(入口が読む)。許可のあるスイッチの `pnpm workflow devcheck danger <スイッチ名>`(読むだけ)も印なしで通す(許可は使わない)
 2. **allow**: 手元の印 `DEVCHECK_GRANT=on`(`.claude/settings.local.json` の env。整えるスキルが書く)があり、その種類の方針が `off` でなく、許可してよい形の時だけ
    - 形はシェルの記号の無い 1 つのコマンドだけ(引用符の外の `; & | < > $ ( ) { } * ? # ! ~ [ ]`・`\`・改行は不可。`'…'` の中は文字、`"…"` の中は `$` と `` ` `` だけを見る)
-   - `pnpm workflow devcheck plan|status [--json]`・`cleanup`・`danger <スイッチ名>`(種類の方針は見ない。全部の種類が `off`(`enabled: false` を含む)の時は通さない)/ `devcheck run <種類|fork の項目> […]`(その種類の方針が `auto` の時だけ。`manual` は印の道では通さず、1 回分の許可の道だけ)
+   - `pnpm workflow devcheck plan [--json]`・`cleanup`・`danger <スイッチ名>`(種類の方針は見ない。全部の種類が `off`(`enabled: false` を含む)の時は通さない)/ `devcheck run <種類|fork の項目> […]`(その種類の方針が `auto` の時だけ。`manual` は印の道では通さず、1 回分の許可の道だけ)
    - 種類の命令: server = `pnpm workflow dev-tab run [start|status|stop] [--background] [--port <n>]` / login = `pnpm workflow dev-admin run [--check]`
    - db-write・db-delete は `devcheck run` だけ(生の `pnpm ops db inspect query` は返さない = 文の検査と片付けの記録を通す)
    - peer(フックだけの種類): `pnpm workflow peer send|reply|inbox|read|ack|who …`
    - 出荷の検査の命令 `pnpm test …`(`--db` は除く)・`pnpm check …`: 種類でも方針の鍵でもなく、印があれば方針を見ずに通す(許可で開け閉めしない。出荷の外で回さないのは core/notices.md checks_in_ship)
    - browser: `browser_navigate` は dev-tab の記録(`.agent/dev-tab.json` の port)の `http://localhost|127.0.0.1:<port>` だけ。ほかの道具は、フックが最後に見た遷移先(`.agent/devcheck-browser.json`、遷移のたびに書く)がその origin の間だけ。`browser_run_code_unsafe`・`browser_evaluate`・`browser_file_upload`・`browser_install` は返さない。`browser_navigate_back`・`browser_tabs` は返さず、最後の遷移先を消す
    - 限界: クリックでページが外へ移ったことはフックには見えない。次の遷移まで操作は通る。遷移は `browser_navigate` で行う
-3. **それ以外は何も返さない**(= 普段どおり聞かれる)。方針 `off` も deny にしない。壊れた時(入力が JSON でない・方針や上書きが読めない・記録が読めない・例外)も何も出さず exit 0(止めだけは方針に依らず効く)
+3. **それ以外は何も返さない**(= 普段どおり聞かれる)。方針 `off` も deny にしない。壊れた時(入力が JSON でない・方針や上書きが読めない・記録が読めない・例外)も何も出さず exit 0
 
-- 効き方(実測、Claude Code v2.1.322): allow は default / acceptEdits のどのモードでも確認を省き、サブエージェントにも効く。`permissions.deny` はフックの allow に勝つ。フックの deny は allow の行と bypassPermissions に勝つ。手元の env は書き換えた次の呼び出しから効く
-- 入力の形: `adaptClaude`(Claude Code の PreToolUse の入力 → `{ tool, command | file | url }`)。ほかのエージェントの形は変換を 1 つ足す
+- 効き方(実測、Claude Code v2.1.322): allow は default / acceptEdits のどのモードでも確認を省き、サブエージェントにも効く。`permissions.deny` はフックの allow に勝つ。手元の env は書き換えた次の呼び出しから効く
+- 入力の形: `adaptClaude`(Claude Code の PreToolUse の入力 → `{ tool, command | url }`)。ほかのエージェントの形は変換を 1 つ足す
 
 ### この命令の記録と片付け
 

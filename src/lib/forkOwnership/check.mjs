@@ -8,7 +8,7 @@ import { join } from "node:path";
 
 import { forkIdOfTexts, PROJECT_RULES_FILE, readForkIdentity, REPO_JSON_FILE } from "./forkIds.mjs";
 import { matchIntake, parseIntake } from "./intake.mjs";
-import { judge } from "./judge.mjs";
+import { isDefaultName, judge } from "./judge.mjs";
 import { checkLineageStructure, LINEAGE_FILE, parseLineage } from "./lineage.mjs";
 import { unitIndex, unitPlaces } from "./unitNames.mjs";
 import { checkPermits, fingerprint, parsePermits, permitsPath } from "./permits.mjs";
@@ -295,20 +295,26 @@ export function lastUpstreamSha(ledgerText) {
 const blobOf = (repoRoot, rev, path) => tryGit(repoRoot, ["rev-parse", "-q", "--verify", `${rev}:${path}`])?.trim() ?? null;
 
 /**
- * refs の履歴でそのパスが取った版(blob の id)の集合
+ * 違反の行の HEAD の中身が上流の版と同じか(D479): (a) 基準 (b) 基準 + 台帳の picked: (c) 基準から親の ref までの履歴で
+ * そのパスが持った版(各 commit の前と後の blob。基準より古い版は数えない)
  * @param {string} repoRoot
- * @param {string[]} refs
- * @param {string} path
+ * @param {{ base: string, parentRef: string | null, picks: string[], path: string, head: string | null, baseContent: string | null }} input
+ * @returns {boolean}
  */
-function upstreamBlobs(repoRoot, refs, path) {
-  /** @type {Set<string>} */
-  const out = new Set();
-  const raw = tryGit(repoRoot, ["log", "--format=", "--raw", "--no-abbrev", "--no-renames", ...refs.filter(Boolean), "--", path]) ?? "";
-  for (const line of raw.split("\n")) {
-    const m = /^:\d+ \d+ ([0-9a-f]{40}) ([0-9a-f]{40}) /.exec(line);
-    if (m) for (const b of [m[1], m[2]]) if (!/^0+$/.test(b)) out.add(b);
+export function isUpstreamVersion(repoRoot, { base, parentRef, picks, path, head, baseContent }) {
+  if (head === null) return false;
+  if (baseContent !== null && head === baseContent) return true;
+  if (picks.length > 0) {
+    const after = textAfterPicks(repoRoot, picks, path, baseContent);
+    if (after && after.text === head) return true;
   }
-  return out;
+  const blob = blobOf(repoRoot, "HEAD", path);
+  if (!blob || !parentRef) return false;
+  const raw = tryGit(repoRoot, ["log", "--format=", "--raw", "--no-abbrev", "--no-renames", `${base}..${parentRef}`, "--", path]) ?? "";
+  return raw.split("\n").some((line) => {
+    const m = /^:\d+ \d+ ([0-9a-f]{40}) ([0-9a-f]{40}) /.exec(line);
+    return m !== null && (m[1] === blob || m[2] === blob);
+  });
 }
 
 /**
@@ -476,7 +482,7 @@ export function treeSnapshot(repoRoot, rev) {
     .split("\n")
     .filter(Boolean)
     .map((path) => path.replace(/^src\/lib\//, ""));
-  const hasCore = (tryGit(repoRoot, ["ls-tree", "-d", "--name-only", rev, "src/features/core"]) ?? "").trim() !== "";
+  const hasCore = (tryGit(repoRoot, ["ls-tree", "-d", "--name-only", rev, "src/domains/core"]) ?? "").trim() !== "";
   const hasGate = (tryGit(repoRoot, ["ls-tree", "-d", "--name-only", rev, "src/featureGate"]) ?? "").trim() !== "";
   const hasRulesCore = (tryGit(repoRoot, ["ls-tree", "-d", "--name-only", rev, ".claude/rules/core"]) ?? "").trim() !== "";
   // 単位名の同名・自分の項目への override(D137 の印の代わり): 基準のファイルの単位と照らす
@@ -487,10 +493,12 @@ export function treeSnapshot(repoRoot, rev) {
  * fork の検査の前提をそろえる(runCheck と pnpm workflow ownership who の共通の入口)。順に: 名前の宣言 → Tier1 なら打ち切り →
  * 直接の親との基準 → 基準の受け口の一覧 → 鮮度(台帳に無い notice)→ Tier1 の版。どこかで欠ければ unverified(exit 2)
  * @param {string} repoRoot
- * @param {{ parent?: string, branch?: string, fetch?: boolean }} [options]
+ * @param {{ parent?: string, branch?: string, fetch?: boolean, base?: string }} [options]
+ *   base = 基準にする版(既定 = 直接の親との merge-base)。pnpm workflow ownership who --base(/flux が取り込む区間の merge 先を渡す、D313)。
+ *   基準を渡したときは「取り込み済みの notice が台帳に無い」で止めない(取り込みの途中の答え。所有の検査 check は渡さない)
  * @returns {{ status: "tier1", ownerId: string } | Unverified | ForkContext}
  */
-export function resolveForkContext(repoRoot, { parent, branch, fetch = true } = {}) {
+export function resolveForkContext(repoRoot, { parent, branch, fetch = true, base: givenBase } = {}) {
   // 自分の名前と Tier1 の判定は forkIds.mjs だけが読む(project.md の fork_id:、CATALOG.md の先頭の節。origin は読まない、D27)
   const identity = readForkIdentity(repoRoot);
   const ownerId = identity.own;
@@ -502,7 +510,9 @@ export function resolveForkContext(repoRoot, { parent, branch, fetch = true } = 
 
   const resolved = resolveParentBase(repoRoot, ownerId, { parent, branch, fetch });
   if (resolved.status === "unverified") return resolved;
-  const { remote, branch: parentBranch, base, parentRef } = resolved;
+  const { remote, branch: parentBranch, parentRef } = resolved;
+  const base = givenBase === undefined ? resolved.base : tryGit(repoRoot, ["rev-parse", "--verify", "--quiet", `${givenBase}^{commit}`])?.trim();
+  if (!base) return unverified(`基準の版 ${givenBase} が無い`, { ownerId, remote, branch: parentBranch });
   const where = { ownerId, remote, branch: parentBranch, base };
 
   const intakeText = show(repoRoot, base, INTAKE_PATH);
@@ -510,7 +520,7 @@ export function resolveForkContext(repoRoot, { parent, branch, fetch = true } = 
   const intake = parseIntake(intakeText);
   if (intake.errors.length > 0) return unverified(`基準の ${INTAKE_PATH} に書式の誤りがある`, { ...where, errors: intake.errors });
 
-  const unrecorded = unrecordedNotices(repoRoot, base, parentRef, ownerId);
+  const unrecorded = givenBase === undefined ? unrecordedNotices(repoRoot, base, parentRef, ownerId) : [];
   if (unrecorded.length > 0) {
     return unverified("取り込み済みの notice が台帳に無い(/flux で記録してから検査する)", { ...where, unrecorded });
   }
@@ -525,7 +535,7 @@ export function resolveForkContext(repoRoot, { parent, branch, fetch = true } = 
 
 const SERVICE_PREFIX = ".claude/rules/service/";
 /** @type {Readonly<Record<string, string | undefined>>} core・門番・決まりの core への追加 → Tier1 の置き場 */
-const TIER1_ADD_PREFIXES = { "core-add": "src/features/core/", "gate-add": "src/featureGate/", "rules-core-add": ".claude/rules/core/" };
+const TIER1_ADD_PREFIXES = { "core-add": "src/domains/core/", "gate-add": "src/featureGate/", "rules-core-add": ".claude/rules/core/" };
 
 /**
  * Tier1 の版に無いファイルの違反を `middle-tier`(合格・参考)に付け替える(D29)。entries を書き換え、付け替えた分を返す
@@ -545,6 +555,8 @@ export function reassignMiddleTier(entries, tier1Files) {
     const folder = entry.reason === "inside-unit-add" ? (entry.unitFolder ?? /^src\/lib\/[^/]+(?=\/)/.exec(target)?.[0] ?? null) : null;
     // 業務の全体像 .claude/rules/service/ は中間 Tier が足した物も下流で直せない(D117: このフォルダだけ中間 Tier の付け替えをしない)
     if (target.startsWith(SERVICE_PREFIX)) continue;
+    // 祖先の既定(*.default.*)の削除・名前の変更: 中間 Tier の既定も親の物(CLAUDE.md multi-tier の例外 an ancestor's .default)
+    if ((entry.reason === "deleted" || entry.reason === "renamed") && isDefaultName(target)) continue;
     // core・門番・決まりの core への追加: どれも Tier1 の物(足したファイルは Tier1 の版に無いが、中間 Tier の物にしない)
     const tier1Prefix = TIER1_ADD_PREFIXES[entry.reason];
     const tier1Owned =
@@ -595,30 +607,17 @@ export function judgeFork(repoRoot, context) {
     baseUnits: snapshot.units,
   });
   const middleTier = reassignMiddleTier(judged.entries, tier1Files);
-  // 親の緊急修正の pick(台帳の picked:)。基準 + pick と同じ中身、または pick がそのファイルを変えていて上流のどれかの版と
-  // 同じ中身なら違反にしない(fork が更に変えた分は違反のまま)。
+  // 上流の版と同じ中身は上流の物として通す(D479、決まり 1 つ): 違反の行の HEAD の中身が (a) 基準の版 (b) 基準に台帳の
+  // picked: を順に当てた版 (c) 基準から親の ref までの履歴でそのパスが持ったどれかの版、のどれかと同じなら upstream-version
+  // 基準より古い版は数えない。それ以外は違反のまま(fork 自身の変更 = push の前の止め)。
   // 既に基準に入った pick は差分に出ないので外す
   const picks = pickedShas(headText(`.notices/applied/${ownerId}.md`)).filter(
     (sha) => tryGit(repoRoot, ["cat-file", "-e", `${sha}^^{commit}`]) !== null && tryGit(repoRoot, ["merge-base", "--is-ancestor", sha, base]) === null,
   );
   for (const entry of judged.entries) {
-    if (entry.verdict !== "violation" || picks.length === 0) continue;
-    const targets = entry.from ? [entry.from, entry.path] : [entry.path];
-    // 基準 + pick と同じ中身、または pick がそのファイルを変えていて、上流(parentRef)の履歴のそのパスのどれかの版と
-    // ファイルごと同じ中身(fork が触っていない上流のファイルを緊急修正の版に置き換えた形: pnpm workflow notices hotfixApply)
-    const onlyPicked = targets.every((path) => {
-      const head = headText(path);
-      const after = textAfterPicks(repoRoot, picks, path, baseText(path));
-      if (after?.touched && after.text === head) return true;
-      const touched = picks.some((sha) => {
-        const next = show(repoRoot, sha, path);
-        return next !== show(repoRoot, `${sha}^`, path);
-      });
-      const blob = blobOf(repoRoot, "HEAD", path);
-      return touched && head !== null && blob !== null && upstreamBlobs(repoRoot, [parentRef, ...picks], path).has(blob);
-    });
-    if (!onlyPicked) continue;
-    entry.reason = "picked";
+    if (entry.verdict !== "violation") continue;
+    if (!isUpstreamVersion(repoRoot, { base, parentRef, picks, path: entry.path, head: headText(entry.path), baseContent: baseText(entry.path) })) continue;
+    entry.reason = "upstream-version";
     entry.verdict = "ok";
   }
   const permitFile = permitsPath(ownerId);

@@ -1,0 +1,57 @@
+// src/domains/core/accountLifecycle/services/server/reactivate.ts
+
+import { withAfterCommit } from "@/lib/drizzle";
+import type { User } from "@/domains/core/user/entities";
+import { auditLogger } from "@/domains/core/auditLog/services/server";
+import { userService } from "@/domains/core/user/services/server/userService";
+import { DomainError } from "@/lib/errors";
+
+export type ReactivateResult = {
+  user: User;
+};
+
+/**
+ * ユーザーの復帰処理を行う。
+ * - ステータスを "active" に変更
+ * - 監査ログを記録
+ *
+ * actor は AsyncLocalStorage 経由で routeFactory から自動注入される。
+ */
+export async function reactivate(userId: string): Promise<ReactivateResult> {
+  const user = await userService.get(userId);
+
+  if (!user) {
+    throw new DomainError("ユーザーが見つかりません", { status: 404 });
+  }
+
+  if (user.status === "active") {
+    throw new DomainError("すでにアクティブです", { status: 400 });
+  }
+
+  if (user.status !== "inactive") {
+    throw new DomainError("復帰できるステータスではありません", { status: 400 });
+  }
+
+  const beforeStatus = user.status;
+
+  // 状態・状態の履歴(節目 statusChanged、user の userService.reactivateUser)・監査を 1 つの節目の TX で
+  const updatedUser = await withAfterCommit(undefined, async (tx) => {
+    const updated = await userService.reactivateUser({ userId, fromStatus: beforeStatus, tx });
+
+    await auditLogger.record({
+      targetType: "user",
+      targetId: userId,
+      subjectUserId: userId,
+      action: "user.reactivated",
+      before: { status: beforeStatus },
+      after: { status: "active" },
+      tx,
+    });
+
+    return updated;
+  });
+
+  return {
+    user: updatedUser,
+  };
+}

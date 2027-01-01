@@ -47,6 +47,7 @@ import { RecordSelectionTable } from "@/lib/tableSuite";
 
 - `canSelectRow?: (item, index) => boolean`: 選べない行はチェックが押せず(disabled)、ヘッダーの全部の選択にも入らない(未指定 = 全部選べる)
 - `rangeSelect?: boolean`: shift を押した行 / チェックのクリックで、前に切り替えた行から今の行までを同じ値にする(既定 false)
+- 一覧(items)から消えた行(取り直し・絞り込み・頁の替わり)は選択から外す。制御(selectedKeys)では外した並びを onSelectionChange で知らせる。まだ一覧に来ていない行の初めの選択は外さない
 
 #### 選択の出し方（selectionMode）
 
@@ -277,7 +278,7 @@ const handleSortChange = (nextSort: SortState) => {
 
 #### buildDomainColumns との連携
 
-`presenters` を渡していない列は、生成の presenters.ts と同じ答え（`presenterFor`、src/lib/domain/README.md「表示の種類の決め方(`presenterFor`)」）で描く（boolean は「はい / いいえ」、数値の型は桁区切り、配列は「, 」区切り、enum は選択肢のラベル、画像はサムネイル、主の集まりは先頭 1 件と +N）。一覧特有の扱いは 2 つ: 空・null は空欄（presenters の「―」ではない）、textarea の文字列は `truncateLength` で切り詰める。リレーション・id・createdAt / updatedAt の列は今までどおり。
+`presenters` を渡していない列は、生成の `<登録名>Presenters.ts` と同じ答え（`presenterFor`、src/lib/domain/README.md「表示の種類の決め方(`presenterFor`)」）で描く（boolean は「はい / いいえ」、数値の型は桁区切り、配列は「, 」区切り、enum は選択肢のラベル、画像はサムネイル、主の集まりは先頭 1 件と +N）。一覧特有の扱いは 2 つ: 空・null は空欄（presenters の「―」ではない）、textarea の文字列は `truncateLength` で切り詰める。リレーション・id・createdAt / updatedAt の列は今までどおり。
 
 `buildDomainColumns` の `sortableFields` オプションで sortKey を自動設定できる。
 
@@ -442,7 +443,9 @@ const fullWidthRows: FullWidthRow[] = [
 
 ### 印刷の表（variant="print"）
 
-DataTable に `variant="print"` を渡すと印刷の表になる: スクロールの箱を付けない（`maxHeight` / `scrollContainerRef` は効かない）、小さな文字（text-xs）、セルに素の罫線、行の hover と縞なし。印刷の場所（portal・印刷用の CSS）と `window.print()` は呼び手が持つ。選択・編集の表では効かない（RecordSelectionTable は型で受けるが常に list）。
+DataTable・EditableGridTable のスクロールの箱は印 `data-scroll-restore="table"` を持ち、戻る・進むの後に表の中の位置が戻る（`src/lib/scrollRestore`。lib の依存は足さず属性の名前で結ぶ）。
+
+DataTable に `variant="print"` を渡すと印刷の表になる: スクロールの箱を付けない（`maxHeight` / `scrollContainerRef` は効かない、印も無し）、小さな文字（text-xs）、セルに素の罫線、行の hover と縞なし。印刷の場所（portal・印刷用の CSS）と `window.print()` は呼び手が持つ。選択・編集の表では効かない（RecordSelectionTable は型で受けるが常に list）。
 
 ```tsx
 <DataTable items={rows} columns={columns} variant="print" className="print-area" />
@@ -523,35 +526,37 @@ const { items, total, isFetchingMore, hasMore, sentinelRef } = useMyRows({ obser
 
 ### 一括操作の受け口(管理一覧)
 
-管理一覧の一括操作は、`bulkActions` の中に手で書かず、持ち主のドメインの受け口 `adminBulkActions` に **1 項目 1 ファイル**で置く。上流の既定の操作も同じ受け口の項目で、fork は項目を足すか、上流の項目を `<名前>.override.ts` で外す・並べ替える。
+管理一覧の一括操作は、`bulkActions` の中に手で書かず、点 `adminBulkActions`(`src/domains/core/admin` の 1 点)の項目として**差す側のドメインの** `<ドメイン>/plugs/adminBulkActions/<名前>.tsx` に **1 項目 1 ファイル**で置く。項目は差したドメインの一覧に効く。ほかのドメインの一覧(fork が上流の一覧に足す時など)に効かせる項目は、自分のドメインに置いて項目の `domain` でその一覧のドメインを名指す(上流のドメインの中には足さない、D26)。
+- 閉じ方は 2 つ: 差した側のドメインが閉じれば門番が項目を外す / 効く先のドメインが閉じればその一覧ごと無い上流の既定の操作も同じ受け口の項目で、fork は項目を足すか、上流の項目を `<名前>.override.ts` で外す・並べ替える。
 
-- 項目の型 `BulkActionItem<Row, Access>` = `{ key, Component, lists?, enabled?, order?, access? }`。`Component` は `{ selection, onDone }` を受ける部品
-  - `key`: 受け口の中で一意。override の宛先
+- 項目の型 `BulkActionItem<Row, Access>` = `{ key, Component, lists?, enabled?, order?, access? }`。`Component` は `{ selection, onDone }` を受ける部品。管理一覧の項目はこれに `domain?`(効く一覧のドメインのフォルダ名、省略 = 差したドメイン)を足した `AdminBulkActionItemOf<Row>`(`@/domains/core/admin/types/adminBulkAction`)で、各ドメインの `<Domain>AdminBulkActionItem` はそこから作る
+  - `key`: 一覧の中で一意(ドメインをまたいでは見ない)
   - `lists`: 出す一覧の名前（省略 = 全部の一覧。user は `"general"` / `"managerial"` / `"demo"`）
   - `enabled`: `false` か `() => boolean`（機能の設定に従うときは関数）
   - `order`: 小さい順（省略 = 100、同じなら key の順）
   - `access`: 表示の出し分け（管理一覧は `{ roles: [...] }` = `AdminBulkActionAccess`）。見せ方だけ（権限の守りは API）
-- `selectBulkActions(items, { list, can })` が絞って並べ（`list` 省略 = `lists` を持つ項目は出さない、`can` 省略 = `access` を持つ項目は出さない）、`<BulkActionItems items selection onDone? />` が描く。項目の `onDone` は選択を外してから容器の `onDone` を呼ぶ。容器はドメインのフック（`useUserAdminBulkActions(list)` など）でこの 2 つを呼ぶ
+- `selectBulkActions(items, { list, can })` が絞って並べ（`list` 省略 = `lists` を持つ項目は出さない、`can` 省略 = `access` を持つ項目は出さない）、`<BulkActionItems items selection onDone? />` が描く。項目の `onDone` は選択を外してから容器の `onDone` を呼ぶ。容器はドメインのフック（`useUserAdminBulkActions(list)` など）で、`@/domains/core/admin/hooks/useDomainAdminBulkActions` の `useDomainAdminBulkActions<自分の項目の型>("<ドメイン>")` が返す項目にこの 2 つを使う
 - よくある一括変更は `@/lib/crud` の作成関数で数行: `bulkFieldAction`（列挙型の列）・`bulkBelongsToAction`・`bulkRelationAction`（多対多。`mode: "replace" | "add"`）・`bulkDeleteAction`。ボタン（`Bulk*Button`）は成功で `router.refresh()` する
 - 汎用の一括ボタンは**副作用の無い列だけ**。記録が必須の操作（状態の一括変更など）は上流が専用のサービス・API と作成関数で出す
+  - 上流の専用の作成関数: `bulkUserStatusAction`(状態のまとめての変更、`@/domains/core/user/components/AdminUserBulkStatusAction`)・`bulkWalletGrantAction`(まとめての付与・補填、`@/domains/core/wallet/components/AdminWalletBulkGrantAction`)。どちらも確かめ(dryRun)→ 実行。上流の一覧には差していない(項目は fork が足す)
 
 ```tsx
-// src/features/core/user/adminBulkActions/userTags.tsx（上流の既定の項目）
+// src/domains/core/user/plugs/adminBulkActions/userTags.tsx（上流の既定の項目）
 export const bulkAction: UserAdminBulkActionItem = bulkRelationAction(
   { key: "userTags", lists: ["general"], order: 10 },
   { domain: userDisplay, relation: "userTag", mode: "replace", icon: Tags, label: "タグ設定" },
 );
 
-// fork: src/features/core/user/adminBulkActions/userTags.override.ts（上流の項目を外す・並べ替える。書けるのは enabled・order）
+// fork: src/domains/core/user/plugs/adminBulkActions/userTags.override.ts（上流の項目を外す・並べ替える。書けるのは enabled・order）
 export const override = { enabled: false };
 ```
 
-- 受け口のある一覧:
-  - user の 3 一覧(`src/features/core/user/adminBulkActions/`)
-  - 振込審査(`src/features/core/bankTransferReview/adminBulkActions/`、既定 = メール一斉送信)
-  - 送信一覧(`src/features/core/messaging/adminBulkActions/`、既定 = 削除、RecordSelectionList)
-  - pnpm generate domain で作るドメインの一覧(`src/features/<domain>/adminBulkActions/`。受け口の宣言 `extensionPoints.ts` と型は生成器が書く。項目が無ければ選択の無い素の表)
-- 項目を置いた・消したら `pnpm generate extensions`（一覧 `extensions/adminBulkActions.ts` を作り直す）。書式: `scripts/structure/extensions/README.md`
+- 一括操作のある一覧:
+  - user の 3 一覧(`src/domains/core/user/plugs/adminBulkActions/`)
+  - 振込審査(`src/domains/core/bankTransferReview/plugs/adminBulkActions/`、既定 = メール一斉送信)
+  - 送信一覧(`src/domains/core/messaging/plugs/adminBulkActions/`、既定 = 削除、RecordSelectionList)
+  - pnpm generate domain で作るドメインの一覧(`src/domains/<domain>/plugs/adminBulkActions/`。項目の型は生成器が書く。項目が無ければ選択の無い素の表)
+- 項目を置いた・消したら `pnpm generate extensions`（一覧 `src/domains/core/admin/extensions/adminBulkActions.ts` を作り直す）。書式: `scripts/structure/extensions/README.md`
 
 ## Internals
 

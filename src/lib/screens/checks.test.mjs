@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 
 import { checkAdminPageScreen, findMarkerNamedFiles, parseLoaderGuard } from "./checks.mjs";
 
-const HEAD = `import { createLoader } from "@/app/admin/(protected)/guard";\nimport { adminListParts, adminEditParts, adminCreateParts, adminSortParts } from "@/wiring/adminScreenParts";\n`;
+const HEAD = `import { createLoader } from "@/app/admin/(protected)/guard";\nimport { adminListParts, adminEditParts, adminCreateParts, adminSortParts } from "@/domains/core/admin/services/server/screenParts";\n`;
 const loader = (/** @type {string} */ body) => parseLoaderGuard(HEAD + body);
 const UNREADABLE = /access が字面で読めない/;
 
@@ -65,12 +65,12 @@ test("access: 証明できない形は従来どおり「字面で読めない」
   }
 });
 
-test("access: 組の関数を @/wiring/adminScreenParts 以外から import していれば止める", () => {
+test("access: 組の関数を @/domains/core/admin/services/server/screenParts 以外から import していれば止める", () => {
   const r = parseLoaderGuard(
     `import { createLoader } from "./guard";\nimport { adminListParts } from "@/somewhere/else";\nconst p = adminListParts("d");\nexport const l = createLoader({ access: p.access, load: async () => 1 });\n`,
   );
   assert.equal(r.access, null);
-  assert.match(r.problems.join(""), /adminListParts を @\/wiring\/adminScreenParts から import していない/);
+  assert.match(r.problems.join(""), /adminListParts を @\/domains\/core\/admin\/services\/server\/screenParts から import していない/);
 });
 
 test("access: 字面のオブジェクトは従来どおり", () => {
@@ -81,7 +81,7 @@ test("access: 字面のオブジェクトは従来どおり", () => {
 
 // 管理のページの Screen は AdminPage を描く(指令 17 d3)。純関数で Tier を受け取らない = fork の管理のページにも同じに効く
 const ADMIN_IMPORT = `import { AdminPage } from "@/app/admin/_layout/AdminPage";\n`;
-const screen = (/** @type {string} */ imports, /** @type {string} */ body) => `${imports}import { loadX } from "./loader";\n\nexport async function XScreen() {\n  await loadX();\n  return ${body};\n}\n`;
+const screen = (/** @type {string} */ imports, /** @type {string} */ body) => `${imports}import { createScreen } from "@/wiring/screen";\nimport { loadXScreen } from "./loader";\n\nexport const { Screen: XScreen, generateMetadata } = createScreen({\n  load: loadXScreen,\n  render: () => ${body},\n});\n`;
 
 test("checkAdminPageScreen: AdminPage を import して描く Screen は合格(named・default・別名・相対・属性つき)", () => {
   assert.deepEqual(checkAdminPageScreen(screen(ADMIN_IMPORT, `<AdminPage title="一覧" actions={<X />}>body</AdminPage>`)), []);

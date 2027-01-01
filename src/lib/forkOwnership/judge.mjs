@@ -24,6 +24,7 @@ const MARKER_LINE = /fork entries below/;
  *   permitLine?: number,
  *   fingerprints?: { base: string, head: string },
  *   permitDraft?: string,
+ *   jsonKey?: string,
  * }} OwnershipEntry 1 ファイルの判定(verdict = ok | violation | permitted。permit 以下は checkPermits と judgeFork が足す)
  */
 
@@ -43,8 +44,8 @@ export const REASONS = {
   deleted: "violation", // 基準にあるファイルの削除
   renamed: "violation", // 基準にあるファイルの rename・移動
   "inside-unit-add": "violation", // 上流の単位の中へのファイル追加(部品の棚 src/components/<分類>/<単位>/・src/hooks|utils/<単位>/ と祖先の lib src/lib/<名前>/)
-  "core-add": "violation", // src/features/core/ の中への受け口の項目でない追加(fork のドメインは src/features/<x>)
-  "gate-add": "violation", // 門番 src/featureGate/ の中への受け口の項目でない追加(受け口は rules/・alwaysOnExceptions/・dependencyExceptions/・required/)
+  "core-add": "violation", // src/domains/core/ の中への受け口の項目でない追加(fork のドメインは src/domains/<x>)
+  "gate-add": "violation", // 門番 src/featureGate/ の中への受け口の項目でない追加(受け口は rules/・required/)
   "rules-core-add": "violation", // 上流の決まりのファイル .claude/rules/core/ の中への追加(自分の決まりは .claude/rules/ の core/ の外、D131)
   "unit-clash": "violation", // 検査する場所(部品の棚・受け口・wiring・route の隣・scripts の直下)への追加が基準の単位と同名(x.ts と x.tsx、ファイルとフォルダ)
   "override-own": "violation", // fork が足した <対象>.override の対象が基準に無い(override は上の Tier の項目にだけ)
@@ -56,9 +57,11 @@ export const REASONS = {
   "region-markers": "violation", // fork の区画の印が壊れている
   "above-marker": "violation", // 印より上も書き換えた(印が無い)
   "not-append": "violation", // 基準の中身を変えた
+  "json-unparsed": "violation", // append の *.json が JSON として読めない(基準か fork の版)
+  "json-upstream-key": "violation", // append の *.json で上流の鍵を消したか、上流の値を変えた(鍵を足すだけ。例外は JSON_FREE_KEYS)
   debt: "violation", // upstream の負債の箇所(一時許可で通す)
   "middle-tier": "ok", // 中間 Tier 以下の物(Tier1 の版に無いファイル)の書き換え・削除・rename(D29。check.mjs が付け替える、参考の一覧)
-  picked: "ok", // 親の緊急修正を pick しただけの差(台帳の picked:。check.mjs が付け替える)
+  "upstream-version": "ok", // 上流の版と同じ中身(基準・基準 + 台帳の picked:・基準から親の ref までのそのパスの版。check.mjs が付け替える、D479)
 };
 
 const libNameOf = (/** @type {string} */ path) => {
@@ -66,7 +69,7 @@ const libNameOf = (/** @type {string} */ path) => {
   return match ? match[1] : null;
 };
 
-const CORE_PREFIX = "src/features/core/";
+const CORE_PREFIX = "src/domains/core/";
 const GATE_PREFIX = "src/featureGate/";
 const RULES_CORE_PREFIX = ".claude/rules/core/";
 
@@ -77,16 +80,110 @@ const headUntilMarker = (/** @type {string | null} */ text) => {
   return index === -1 ? null : lines.slice(0, index + 1).join("\n");
 };
 
+/**
+ * append の *.json で上流の値を変えてよい鍵(D304)。リポ直下からのパス → トップの鍵 → 値を変えてよい深さ
+ *   "self" = その鍵の値そのもの(package.json の name: fork の名前)
+ *   "children" = その鍵の下の各鍵の値(依存の 4 欄: 上流の依存の版の範囲。pnpm update・pnpm add で上げてよい。鍵を消すのは違反)
+ * @type {Readonly<Record<string, Readonly<Record<string, "self" | "children">>>>}
+ */
+export const JSON_FREE_KEYS = {
+  "package.json": {
+    name: "self",
+    dependencies: "children",
+    devDependencies: "children",
+    optionalDependencies: "children",
+    peerDependencies: "children",
+  },
+};
+
+const isPlainObject = (/** @type {unknown} */ value) => typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * 値の深い同値(JSON の値だけ: 鍵の順は問わない)
+ * @returns {boolean}
+ */
+function jsonEqual(/** @type {unknown} */ a, /** @type {unknown} */ b) {
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((item, i) => jsonEqual(item, b[i]));
+  }
+  if (isPlainObject(a) && isPlainObject(b)) {
+    const ka = Object.keys(/** @type {object} */ (a));
+    const kb = Object.keys(/** @type {object} */ (b));
+    return ka.length === kb.length && ka.every((key) => Object.hasOwn(/** @type {object} */ (b), key) && jsonEqual(/** @type {any} */ (a)[key], /** @type {any} */ (b)[key]));
+  }
+  return a === b;
+}
+
+/**
+ * 基準の鍵を全部 head が持ち、値が同じか(head は鍵を足してよい: 対象はオブジェクトの下だけ再帰)。最初に違った鍵の道(a.b.c)を返す
+ * @param {unknown} base
+ * @param {unknown} head
+ * @param {string[]} path
+ * @param {(path: string[]) => "self" | "children" | null} freeAt
+ * @returns {string | null}
+ */
+function firstUpstreamChange(base, head, path, freeAt) {
+  const free = freeAt(path);
+  if (free === "self") return null;
+  if (isPlainObject(base)) {
+    if (!isPlainObject(head)) return path.join(".") || "(全体)";
+    for (const [key, value] of Object.entries(/** @type {object} */ (base))) {
+      const next = [...path, key];
+      if (!Object.hasOwn(/** @type {object} */ (head), key)) return next.join(".");
+      // children: 鍵は残す、値は変えてよい
+      if (free === "children") continue;
+      const found = firstUpstreamChange(value, /** @type {any} */ (head)[key], next, freeAt);
+      if (found !== null) return found;
+    }
+    return null;
+  }
+  return jsonEqual(base, head) ? null : path.join(".") || "(全体)";
+}
+
+/**
+ * append の *.json: 鍵を足すだけ(上流の鍵を消さない・上流の値を変えない。JSON_FREE_KEYS の例外だけ変えてよい)
+ * @param {string} path
+ * @param {string} baseText
+ * @param {string} headText
+ * @returns {{ reason: string, jsonKey?: string }}
+ */
+export function judgeJsonAppend(path, baseText, headText) {
+  let base;
+  let head;
+  try {
+    base = JSON.parse(baseText);
+    head = JSON.parse(headText);
+  } catch {
+    return { reason: "json-unparsed" };
+  }
+  const free = JSON_FREE_KEYS[path] ?? {};
+  const freeAt = (/** @type {string[]} */ keys) => (keys.length === 1 ? (free[keys[0]] ?? null) : null);
+  const jsonKey = firstUpstreamChange(base, head, [], freeAt);
+  return jsonKey === null ? { reason: "append" } : { reason: "json-upstream-key", jsonKey };
+}
+
 const withoutTrailingNewlines = (/** @type {string} */ text) => text.replace(/\n+$/, "");
 
 /**
  * 基準にあるファイルの書き換えの reason
  * @param {{ kind: string | null } | null} rule
+ * @param {string} path
+ * @param {string} baseText
+ * @param {string} headText
+ * @returns {{ reason: string, jsonKey?: string }}
+ */
+function judgeModified(rule, path, baseText, headText) {
+  if (rule?.kind === "append" && path.endsWith(".json")) return judgeJsonAppend(path, baseText, headText);
+  return { reason: judgeModifiedReason(rule, baseText, headText) };
+}
+
+/**
+ * @param {{ kind: string | null } | null} rule
  * @param {string} baseText
  * @param {string} headText
  * @returns {string}
  */
-function judgeModified(rule, baseText, headText) {
+function judgeModifiedReason(rule, baseText, headText) {
   const kind = rule?.kind ?? null;
   if (kind === "edit") return "intake";
   if (kind === "self") return "self";
@@ -121,7 +218,7 @@ const isFramePlain = (/** @type {string} */ path) => path.startsWith("src/app/")
 /** 基準にそのフォルダのルート(page / layout)か枠の宣言があるか */
 const baseHasRoute = (/** @type {Map<string, string>} */ baseUnits, /** @type {string} */ dir) => ["page", "layout", "frame", "frame.default"].some((name) => baseUnits.has(`${dir}/${name}`));
 /** <名前>.default.<拡張子>(既定。D173: そこを作ったリポだけが書く) */
-const isDefaultName = (/** @type {string} */ path) => classifyDottedName(path.slice(path.lastIndexOf("/") + 1)).kind === "default";
+export const isDefaultName = (/** @type {string} */ path) => classifyDottedName(path.slice(path.lastIndexOf("/") + 1)).kind === "default";
 
 /**
  * @param {{
@@ -129,7 +226,7 @@ const isDefaultName = (/** @type {string} */ path) => classifyDottedName(path.sl
  *   baseText: (path: string) => string | null,                   // 基準側の中身(無ければ null)
  *   headText: (path: string) => string | null,                   // fork 側の中身(無ければ null)
  *   baseLibs: Iterable<string>,                                  // 基準の src/lib 直下のディレクトリ名
- *   baseHasCore?: boolean,                                       // 基準に src/features/core/ があるか
+ *   baseHasCore?: boolean,                                       // 基準に src/domains/core/ があるか
  *   baseHasGate?: boolean,                                       // 基準に src/featureGate/ があるか
  *   baseHasRulesCore?: boolean,                                  // 基準に .claude/rules/core/ があるか
  *   intake: Pick<IntakeRule, "kind" | "glob" | "exclude" | "line">[],  // parseIntake(基準側の intake.txt).rules
@@ -153,21 +250,23 @@ export function judge({ changes, baseText, headText, baseLibs, baseHasCore = fal
     let clash;
     /** @type {string | undefined} */
     let unitFolder;
+    /** @type {string | undefined} */
+    let jsonKey;
     if (status === "A") {
       const lib = libNameOf(change.path);
       const unit = places ? placeUnitOf(change.path, places) : null;
       const shelfUnit = places ? shelfUnitOf(change.path, places) : null;
       const target = overrideTargetUnit(change.path);
       const folder = places ? unitFolderOf(change.path, places) : null;
-      if (folder !== null || (lib !== null && libs.has(lib))) {
+      // 受け口の add / edit の行に当たる追加は宣言された場所(core/ownership.md fork_ownership: outside a declared place だけが違反)
+      const declared = rule !== null && (rule.kind === "add" || rule.kind === "edit");
+      if (!declared && (folder !== null || (lib !== null && libs.has(lib)))) {
         reason = "inside-unit-add";
         unitFolder = folder ?? `src/lib/${lib}`;
       }
       else if (baseHasCore && change.path.startsWith(CORE_PREFIX) && (rule === null || rule.kind === "debt")) reason = "core-add";
       else if (baseHasGate && change.path.startsWith(GATE_PREFIX) && (rule === null || rule.kind === "debt")) reason = "gate-add";
       else if (baseHasRulesCore && change.path.startsWith(RULES_CORE_PREFIX)) reason = "rules-core-add";
-      else if (places && isDefaultName(change.path) && baseDirs.has(dirOf(change.path))) reason = "default-add";
-      else if (places && isFramePlain(change.path) && baseHasRoute(baseUnits, dirOf(change.path))) reason = "frame-plain";
       else if (unit !== null && baseUnits.has(unit)) {
         reason = "unit-clash";
         clash = baseUnits.get(unit);
@@ -176,6 +275,9 @@ export function judge({ changes, baseText, headText, baseLibs, baseHasCore = fal
         reason = "unit-clash";
         clash = baseUnits.get(shelfUnit) ?? `${shelfUnit}/`;
       } else if (places && target !== null && (isFrameOverride(change.path) ? !baseHasRoute(baseUnits, dirOf(change.path)) : !baseUnits.has(target))) reason = "override-own";
+      // README「判定」の順: unit-clash → override-own → default-add → frame-plain
+      else if (places && isDefaultName(change.path) && baseDirs.has(dirOf(change.path))) reason = "default-add";
+      else if (places && isFramePlain(change.path) && baseHasRoute(baseUnits, dirOf(change.path))) reason = "frame-plain";
       else reason = "added";
     } else if (status === "D") {
       reason = "deleted";
@@ -184,9 +286,9 @@ export function judge({ changes, baseText, headText, baseLibs, baseHasCore = fal
     } else if (places && isDefaultName(change.path)) {
       reason = "default-edit";
     } else {
-      reason = judgeModified(rule, baseText(change.path) ?? "", headText(change.path) ?? "");
+      ({ reason, jsonKey } = judgeModified(rule, change.path, baseText(change.path) ?? "", headText(change.path) ?? ""));
     }
-    return { ...change, status, kind: rule?.kind ?? null, reason, verdict: REASONS[reason], ...(clash ? { clash } : {}), ...(unitFolder ? { unitFolder } : {}) };
+    return { ...change, status, kind: rule?.kind ?? null, reason, verdict: REASONS[reason], ...(clash ? { clash } : {}), ...(unitFolder ? { unitFolder } : {}), ...(jsonKey ? { jsonKey } : {}) };
   });
 
   /** @type {Record<string, number>} */

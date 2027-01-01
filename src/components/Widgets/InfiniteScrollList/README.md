@@ -23,7 +23,7 @@
 import { InfiniteScrollList } from "@/components/Widgets/InfiniteScrollList";
 import { Stack } from "@/components/Layout/Stack";
 // 派生フック: 中で useInfiniteScrollQuery({ fetcher: (params) => orderClient.search(params), limit: 20 }) を返す
-import { useMyOrders } from "@/features/order/hooks/useMyOrders";
+import { useMyOrders } from "@/domains/order/hooks/useMyOrders";
 
 export function OrderList() {
   const { items, isInitialLoading, isFetchingMore, hasMore, error, sentinelRef, retry } = useMyOrders();
@@ -51,7 +51,7 @@ export function OrderList() {
 }
 ```
 
-- `useInfiniteScrollQuery` の呼び出しは client service を包んだドメインの派生フック(`features/<domain>/hooks/`)に置く(Component から client service を直接呼ばない: CLAUDE.md ARCHITECTURE)。派生フックがフックの戻り値をそのまま返せば、`updateItems` なども使える
+- `useInfiniteScrollQuery` の呼び出しは client service を包んだドメインの派生フック(`domains/<domain>/hooks/`)に置く(Component から client service を直接呼ばない: CLAUDE.md ARCHITECTURE)。派生フックがフックの戻り値をそのまま返せば、`updateItems` なども使える
 
 ### ボタンで読む・上に足す
 
@@ -103,6 +103,7 @@ else removeItems((o) => done.has(o.id));
 
 ### その他
 
+- 戻る・進むで前の画面に戻った時は、フックが同じ履歴の項目・同じ条件(モード・limit・initialPage・params・deps)で読み込み済みだった行と続きの位置をデータのキャッシュ(SWR の cache)から使い回して描き、初回の取得をしない(`initialData` より先)。スクロールの位置は `@/lib/scrollRestore` が戻す。リンクで入った時は今のまま 1 ページ目から読む。呼び手の書き足しは無い(D160)
 - タブに戻ったときに最新化したい一覧(メッセージ・スレッド等、SWR の revalidateOnFocus 相当)は、フックに `revalidateOnFocus: true` を渡す(既定 false)。一覧を表示したまま `revalidate()` する(5 秒に 1 回まで。複数ページ読み込み済みなら 1 ページ目に戻る)
 
 ## API

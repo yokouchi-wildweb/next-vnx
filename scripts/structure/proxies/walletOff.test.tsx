@@ -21,9 +21,10 @@ import { overrideSwitches } from "@/featureGate/ruleList";
 import { GateProvider, useGate, type ClientGate } from "@/featureGate/client";
 import { rules } from "@/featureGate/node";
 
-import { adminSidebarHrefs } from "../../../src/featureGate/checks/adminSidebar";
+import { adminSidebarHrefs } from "../../../src/featureGate/checks/__tests__/adminSidebar";
 import { folderSourcePattern, gatedImports } from "../../../src/featureGate/checks/alwaysOnEntries.mjs";
 import { loadCronTasks } from "../cron/discover";
+import { assertUpstreamItems } from "../../../src/lib/forkOwnership/node.mjs";
 import { planExtensions } from "../extensions/extensions.mjs";
 
 const ROOT = resolve(import.meta.dirname, "../../..");
@@ -36,10 +37,14 @@ const OFF: FeatureName[] = ["wallet", "payment"];
 async function withWalletOff<T>(fn: () => T | Promise<T>, off: readonly FeatureName[] = OFF): Promise<T> {
   const saved = new Map<GeneratedFeatureRule, GeneratedFeatureRule["enabled"]>();
   const savedDefaults = new Map<GeneratedFeatureRule, boolean>();
+  // when(ドメインの値の条件)も外す: 作り物の開閉は enabled の差し替えだけで決める
+  const savedWhen = new Map<GeneratedFeatureRule, string[]>();
   // fork の switches.config.ts の値も外す(規則の値を作り物だけで決める)
   const restoreSwitches = overrideSwitches();
   for (const rule of generatedRules) {
     saved.set(rule, rule.enabled);
+    savedWhen.set(rule, rule.when);
+    rule.when = [];
     // 入切の既定(defaultEnabled)は開にそろえ、開閉は enabled の差し替えだけで決める
     savedDefaults.set(rule, rule.defaultEnabled);
     rule.defaultEnabled = true;
@@ -49,6 +54,7 @@ async function withWalletOff<T>(fn: () => T | Promise<T>, off: readonly FeatureN
     return await fn();
   } finally {
     for (const [rule, enabled] of saved) rule.enabled = enabled;
+    for (const [rule, when] of savedWhen) rule.when = when;
     for (const [rule, value] of savedDefaults) rule.defaultEnabled = value;
     restoreSwitches();
   }
@@ -76,12 +82,8 @@ const offFolders = () => offRules().flatMap((rule) => rule.domains ?? []);
 test("(a) cron: wallet / payment のタスクは住所が閉じ、discover の closedBy が付く", async () => {
   const tasks = await withWalletOff(() => loadCronTasks(ROOT));
   const closed = tasks.filter((task) => task.closedBy !== null).map((task) => `${task.name}:${task.closedBy}`).sort();
-  assert.deepEqual(closed, [
-    "expire-pending-purchases:payment",
-    "wallet-expiration-notice:wallet",
-    "wallet-expire-lots:wallet",
-    "wallet-lots-prune:wallet",
-  ]);
+  // Tier1 は完全一致。fork は自分の cron を wallet / payment に依る機能の住所に置いてよいので、上流の 3 つを含むこと
+  assertUpstreamItems(closed, ["expire-pending-purchases:payment", "wallet-expiration-notice:wallet", "wallet-expire-lots:wallet"], { repoRoot: ROOT });
   const open = await withWalletOff(() => loadCronTasks(ROOT), []);
   assert.ok(open.every((task) => task.closedBy === null));
 });
@@ -96,9 +98,9 @@ test("(b) 常時実行の拡張点: wallet / payment のフォルダを読む項
     .filter((item) => gatedImports(readFileSync(join(ROOT, item.file), "utf8"), patterns).length > 0);
   const files = items.map((item) => item.file);
   for (const expected of [
-    "src/features/core/batchJob/jobHandlers/walletBulkAdjust.ts",
-    "src/features/core/user/cleanupHandlers/wallet.ts",
-    "src/features/core/user/cleanupHandlers/purchaseRequest.ts",
+    "src/domains/core/wallet/plugs/batchJobJobHandlers/walletBulkAdjust.ts",
+    "src/domains/core/wallet/plugs/userLifecycle/wallet.ts",
+    "src/domains/core/purchaseRequest/plugs/userLifecycle/purchaseRequest.ts",
   ]) assert.ok(files.includes(expected), `${expected} が常時の項目の走査に入らない(走査を確認)`);
   // 規則の enabled と同じ config の式を直に読む項目(gate を通らない。L1.10: 設定の議会の指令 03 が gate に直す)。
   // 本物の config では規則と同じ値で閉じるので、式が同じことだけ確かめて既知として出す
@@ -158,9 +160,9 @@ test("(e) 閉じる住所: 画面・汎用 API・自前の API・webhook・cron"
 
 test("coupon の購入割引のカテゴリ: payment を閉じると登録されない", async () => {
   await withWalletOff(async () => {
-    await import("@/features/core/coupon/handlers/init");
-    const { getRegisteredCategories } = await import("@/features/core/coupon/handlers");
-    const { PURCHASE_DISCOUNT_CATEGORY } = await import("@/features/core/purchaseRequest/types/couponEffect");
+    await import("@/domains/core/coupon/handlers/init");
+    const { getRegisteredCategories } = await import("@/domains/core/coupon/handlers");
+    const { PURCHASE_DISCOUNT_CATEGORY } = await import("@/domains/core/purchaseRequest/types/couponEffect");
     assert.ok(!getRegisteredCategories().includes(PURCHASE_DISCOUNT_CATEGORY));
   });
 });

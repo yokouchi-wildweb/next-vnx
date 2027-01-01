@@ -55,7 +55,9 @@ const payload = behavior.getPayload();
 behavior.reset();
 ```
 
+- 計測の開始時刻はマウントの effect で入れる(描画の中で時刻・乱数を読まない: 殻に入るページで server と client の描画が食い違う)
+
 ## Related
 
-- 蓄積・照合: [`features/core/deviceFingerprint`](../../features/core/deviceFingerprint/README.md)
-- 回答チャレンジ: [`features/core/fingerprintChallenge`](../../features/core/fingerprintChallenge/README.md)
+- 蓄積・照合: [`domains/core/deviceFingerprint`](../../domains/core/deviceFingerprint/README.md)
+- 回答チャレンジ: [`domains/core/fingerprintChallenge`](../../domains/core/fingerprintChallenge/README.md)

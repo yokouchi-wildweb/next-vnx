@@ -2,7 +2,7 @@
 
 ## Overview
 
-- ドメインに属さない、汎用で単体で完結した部品の置き場。どのプロジェクトに持っていっても使えるものを置く（エンティティが要るならドメイン = `src/features/`）
+- ドメインに属さない、汎用で単体で完結した部品の置き場。どのプロジェクトに持っていっても使えるものを置く（エンティティが要るならドメイン = `src/domains/`）
 - **何があるか・誰が作ったかは [CATALOG.md](./CATALOG.md)（目録）を見る。** 新しいユーティリティや基盤を作る前に、目録で同等品が無いか確認する（重複実装の防止）。各ライブラリの詳しい仕様は、そのディレクトリの `README.md`
 - lib の 1 つ 1 つは地区(district)の 1 種(ほかはドメイン・枠・proxies。定義と一覧: [districtMap/README.md](./districtMap/README.md)・`src/registry/district-map.jsonl`)。地区は何があり何を持つかの単位で、誰の物か(所有)は下の目録の側
 
@@ -23,13 +23,13 @@
 
 1. `src/lib/<name>/` を作る（名前は camelCase。入口は `index.ts` を推奨）
 2. [CATALOG.md](./CATALOG.md) の**自分の節**に `- src/lib/<name> — <一行説明>` を足す。自分の節が無ければ末尾に `## <自分の所有者 ID>` を作る。他の節は編集しない
-3. 目録の形は `src/lib/folderCatalog/catalog.test.mjs` が守る(/ship の検査が回す。作業の中では回さない)
+3. 目録の形は `src/lib/folderCatalog/catalog.test.mjs` が守る(/sluice の検査が回す。作業の中では回さない)
 
 - 所有者 ID = 各リポの名前（リポ直下の `repo.json` の `repo_id`、読み手は `src/lib/forkOwnership/forkIds.mjs`）。origin の URL からは導かない。`.notices/applied/<repo_id>.md` の名前と同じ
 
 ### lib を閉じる手順
 
-lib 1 本を「閉じた lib」(package.json の入口だけを外から読み、宣言した物だけを読む)にする手順。1 回の作業 = 1 lib。見本 = `toast`・`isClient`・`frameDims`・`defineConfig`(`git log -- src/lib/toast` で実際の差分を見られる)。各段の確かめは diff と grep で書く。型・lint・テストの検査は手順の中で回さず、出荷の /ship が回す(落ちたら落ちた所だけを回し直す)。
+lib 1 本を「閉じた lib」(package.json の入口だけを外から読み、宣言した物だけを読む)にする手順。1 回の作業 = 1 lib。見本 = `toast`・`isClient`・`frameDims`・`defineConfig`(`git log -- src/lib/toast` で実際の差分を見られる)。各段の確かめは diff と grep で書く。型・lint・テストの検査は手順の中で回さず、出荷の /sluice が回す(落ちたら落ちた所だけを回し直す)。
 
 0. **始める前**: 同じ lib を他の作業(受信箱の依頼・進行中の別の作業)が触っていないか確かめる(受信箱 `~/.local/state/next-starter/orders/<repo-id>/` の依頼に lib の名前が出ないか・進行中の作業の範囲に lib のフォルダが入っていないか)。今の状態を見る: `pnpm check lib-package -- --list`(lib ごとに `closed` / `gaps` / `undeclared`。道具からは `-- --json`)
 1. **依存を洗い出す**: lib の中から外を読む import を一覧にし、lib / 棚(`@/components`)/ hooks・utils / `@/config` / features・app に仕分ける。features・app・`@/config` は読めない → 引数・注入で受けるか、値なら手順 6 の設定にする
@@ -38,24 +38,24 @@ lib 1 本を「閉じた lib」(package.json の入口だけを外から読み�
    - 確かめ: `git grep -n "@/hooks/<x>" -- src scripts` が 0
 3. **自分を相対で読む**: lib の中で自分を `@/lib/<name>` で読む import を相対パスに直す(宣言の後は lint `lib-self-relative` が止める)
    - 確かめ: `git grep -nE "@/lib/<name>(/|['\"])" -- src/lib/<name>` が 0(区切りを付ける: `@/lib/request` だけだと `@/lib/requestMemo` にも当たる)
-4. **package.json を置く**: `exports` は今のパスを写さず機能で整理し、外と fork が読む名前は全部入口に残す(消すのは破壊的変更 = notice を伴う別の変更)。入口の名前は `.`(client でも server でも読める物。入口に `"use client"` を書かない)・`./server`(DB・管理 SDK・秘密・node の API)・`./client`(import しただけでブラウザの SDK を引く物)・`./node`(Next の外のプログラム = scripts・eslint-rules・servers が読む物。React と Next を引かない)の 4 つだけ。`libs` = 直接読む lib、`peers` = 棚、`sideEffects` は書かない(手順 8)。形と問題の名前: [libPackage/README.md](./libPackage/README.md)・API「lib の package.json(宣言の形)」
+4. **package.json を置く**: `exports` は今のパスを写さず機能で整理し、外と fork が読む名前は全部入口に残す(消すのは破壊的変更 = notice を伴う別の変更)。入口の名前は `.`(client でも server でも読める物。入口に `"use client"` を書かない)・`./server`(DB・管理 SDK・秘密・node の API)・`./client`(import しただけでブラウザの SDK を引く物)・`./node`(Next の外のプログラム = scripts・eslint-rules・servers が読む物。React と Next を引かない)・`./points`(型だけの入口: lib が持ち主の点の約束の型だけ。差す側の項目はここだけを型として読む、D33)の 5 つだけ。`libs` = 直接読む lib、`peers` = 棚、`sideEffects` は書かない(手順 8)。形と問題の名前: [libPackage/README.md](./libPackage/README.md)・API「lib の package.json(宣言の形)」
    - 自分の節の lib(fork の自前の lib も)は `pnpm check lib-package -- declare <name>` が package.json と手順 5 の tsconfig.json の初めの形を推して書ける(既定 dry-run、決めきれない所を一覧に出す。祖先の lib は拒む。形: [scripts/structure/lib-package/README.md](../../scripts/structure/lib-package/README.md)「declare」)
-   - 確かめ: `git grep -n '"\./' -- src/lib/<name>/package.json`(exports の鍵が上の 4 つだけ・値が lib の中の実ファイル)
-   - 形の問題は `pnpm check lib-package` が守る(/ship の検査が回す。tsconfig.json が無い問題は手順 5 で直す)。入口の名前の外の鍵は `entryName`、`.` の先頭の `"use client"` は `entryUseClient`、`./node` から React・Next を辿れば `nodeEntryReact`(道を出す)で落ちる
+   - 確かめ: `git grep -n '"\./' -- src/lib/<name>/package.json`(exports の鍵が上の 5 つだけ・値が lib の中の実ファイル)
+   - 形の問題は `pnpm check lib-package` が守る(/sluice の検査が回す。tsconfig.json が無い問題は手順 5 で直す)。入口の名前の外の鍵は `entryName`、`.` の先頭の `"use client"` は `entryUseClient`、`./node` から React・Next を辿れば `nodeEntryReact`(道を出す)で落ちる
    - package.json を置いた時から lint `entry/only-entries` がその lib に効き、外から中のファイルを読む import が error になる(手順 7 で直すまで `pnpm lint` は落ちる)
-5. **tsconfig.json を置く**: 無い間は `pnpm check lib-package` が置く中身を丸ごと出すので(作業の材料として出させる。通ったかは出荷の /ship で読む)、それをそのまま `src/lib/<name>/tsconfig.json` に書く(依存の依存も閉包として入る。JS(`.mjs` / `.js`)のファイルを持つ lib は allowJs・allowImportingTsExtensions・checkJs と JS の include も入り、JS も型検査する。型の誤りは JSDoc で直す)。形: [scripts/structure/lib-package/README.md](../../scripts/structure/lib-package/README.md)
+5. **tsconfig.json を置く**: 無い間は `pnpm check lib-package` が置く中身を丸ごと出すので(作業の材料として出させる。通ったかは出荷の /sluice で読む)、それをそのまま `src/lib/<name>/tsconfig.json` に書く(依存の依存も閉包として入る。JS(`.mjs` / `.js`)のファイルを持つ lib は allowJs・allowImportingTsExtensions・checkJs と JS の include も入り、JS も型検査する。型の誤りは JSDoc で直す)。形: [scripts/structure/lib-package/README.md](../../scripts/structure/lib-package/README.md)
    - JS(`.mjs` / `.js`)の lib は、出荷の型検査の前に暗黙の any へ型を書く: `pnpm check lib-package -- jsdoc --lib <name>`(既定 dry-run、`--apply` で書く。`any` / `never[]` と出た所は本当の型に直す)。tsconfig は緩めない
    - 確かめ: `git diff -- src/lib/<name>/tsconfig.json`(paths = package.json の libs・peers の閉包と、設定を持つ lib の `@lib-config/<name>`・`@lib-config/<name>.ui` だけ)
-   - その lib の単体の型検査は `pnpm check lib-package` が守る(/ship の検査が回す)
+   - その lib の単体の型検査は `pnpm check lib-package` が守る(/sluice の検査が回す)
 6. **設定**(fork が変える値を持つ lib だけ): `config.ts` に既定(lib の設定の型で注釈)・`defineConfig`・入口から出す `XxxOverride` の型・`compose(上書き)` の結果を置き、上書きは `@lib-config/<name>` だけで読む(描画専用の `config.ui.ts` は `@lib-config/<name>.ui`)
    - 上流の空の上書き `src/config/lib/<name>.config.ts`(描画専用は `<name>.ui.config.ts`)を置く。lib が自前の合成(`defineXxxConfig` など)を持っていたら `defineConfig` に置き換えて消す
    - 上書きの値が効くテストを足す(toast の `config.test.ts` の形: 設定を受けて作る関数に `compose({...})` を渡す)。形: Extension「設定の届け方」・[defineConfig/README.md](./defineConfig/README.md)
    - 確かめ: `git grep -n "@lib-config/" -- src/lib/<name>`(自分の `<name>` / `<name>.ui` だけ)・`git ls-files "src/config/lib/<name>.*"`(持ち主の config ごとに上書きが 1 つ)
-7. **呼び手を入口へ**: 外から lib の中のファイルを読む import(`@/lib/<name>/<中のファイル>`)を入口に直す(書き換えの codemod: `pnpm check lib-package -- codemod`、既定 dry-run。`-- codemod --help`)
+7. **呼び手を入口へ**: 外から lib の中のファイルを読む import(`@/lib/<name>/<中のファイル>`)を入口に直す(`pnpm lint` の `entry/only-entries` が 1 つずつ名指す。`pnpm check lib-package -- declare` の `inner` の候補も読み手の場所から入口を添える)
    - 確かめ: `git grep -n "@/lib/<name>/" -- src scripts` が 0(入口のファイル名まで書く JS の入口 `@/lib/<name>/index.mjs` などは除く)
 8. **sideEffects**: 既定は書かない。読み込んだだけで動く物(store を作る・登録を呼ぶ・CSS を読む)がある lib に `false` を置くと検査が止める。書くのは読み込み量を測って増えた所だけ
 9. **moved: の行を書く**: 消えた・動いた古い指定子ごとに `moved: <古い指定子> -> <新しい入口>` を、コミットの本文と、依頼で行ったならその RESOLUTION の notes: に書く(fork への notice の材料)。名前を消した・変えたときはその名前と代わりも書く
-    - 下書き: `pnpm check lib-package -- moved --base <閉じる前の rev>`(notice に貼れる moved: と imports: の塊)
+    - 下書き: `git diff -M --name-status --diff-filter=R <閉じる前の rev> HEAD -- src/lib/<name>`(ファイルの移動)と、`git grep -n "@/lib/<name>/" <閉じる前の rev> -- src scripts`(消えた指定子)
     - 例: `moved: @/hooks/useIsClient -> @/lib/isClient` | `moved: @/lib/toast/useToast -> @/lib/toast` | `moved: TOAST_DEFAULT_DURATION(@/lib/toast/constants) -> src/config/lib/toast.config.ts の duration`
 
 落とし穴:
@@ -81,7 +81,7 @@ lib は `src/lib/<name>/package.json` で「外から読める入口」と「自
 }
 ```
 
-- `exports`(必須): 入口の一覧。**鍵 = 入口の名前** `.`・`./server`・`./client`・`./node` の 4 つだけ(意味は Usage 手順 4。ほかの名前は `pnpm check lib-package` が形の問題 `entryName` で止める。上流の lib にも fork の自前の lib にも効く)。**鍵 = 実パス**(`"."` = `./index.<ext>`、`"./x"` = `./x.<ext>` か `./x/index.<ext>`)。値は lib の中の実在するファイル 1 つ。パターン `./*`・条件分け(`import` / `default` など)・配列は使わない
+- `exports`(必須): 入口の一覧。**鍵 = 入口の名前** `.`・`./server`・`./client`・`./node`・`./points` の 5 つだけ(意味は Usage 手順 4。ほかの名前は `pnpm check lib-package` が形の問題 `entryName` で止める。上流の lib にも fork の自前の lib にも効く)。**鍵 = 実パス**(`"."` = `./index.<ext>`、`"./x"` = `./x.<ext>` か `./x/index.<ext>`)。値は lib の中の実在するファイル 1 つ。パターン `./*`・条件分け(`import` / `default` など)・配列は使わない
 - `libs`: この lib が読む他の lib の名前(`src/lib/<name>`)。読むのはその lib の入口だけ
 - `peers`: 共有の同一性が要る棚(今は `components` = `src/components` だけ)
 - `sideEffects`: 書かないのが既定。測って要る所だけ `false` か副作用のあるファイルの一覧(副作用を持つ lib に `false` を置くと `pnpm check lib-package` が止める)
@@ -91,6 +91,7 @@ lib は `src/lib/<name>/package.json` で「外から読める入口」と「自
 lint(`eslint-rules/import-boundaries.mjs`、全 Tier error):
 
 - `entry/only-entries`: 外から宣言済みの lib を読む import は exports の入口に当たること(`@/lib` の別名・相対・`"src/…"` を実パスに解いて照合。値も型も、scripts・テスト・.notices・eslint 設定からも)。宣言済みの lib の中からは `libs` の lib の入口・`peers` の棚・`@lib-config/<自分>`(と `<自分>.ui`)と外部パッケージだけを読む(features・app・hooks・utils・`@/config` は読まない)
+  - 見ない物: 生成された一覧(`…/extensions/<file>`)の読み | 生成の印のあるファイル(`src/wiring/*.ts` などの結び目)から lib の項目 `src/lib/<lib>/plugs/**` への読み(項目は exports に出さない。plugs の外は入口だけ)
 - `lib-self-relative`: 宣言済みの lib の中では自分を `@/lib/<自分>` で読まず相対パスで読む
 
 lint は **package.json を持つ lib にだけ**効く。宣言の無い lib(package.json の無い `src/lib/<name>`)は `pnpm check lib-package` が不備 `undeclared` で落とす(上流にも fork の自前の lib にも)。本当に要る例外は理由つきの `eslint-disable`。

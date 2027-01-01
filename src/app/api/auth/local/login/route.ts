@@ -3,13 +3,15 @@
 import { NextResponse } from "next/server";
 
 import { createApiRoute } from "@/wiring/apiRoute";
-import { localLogin } from "@/features/core/auth/services/server/localLogin";
-import { issueSessionCookie } from "@/features/core/auth/services/server/session/issueSessionCookie";
+import { localLogin } from "@/domains/core/auth/services/server/localLogin";
+import { issueSessionCookie } from "@/domains/core/auth/services/server/session/issueSessionCookie";
 import { getClientIp } from "@/lib/request";
 
 export const POST = createApiRoute(
   {
     operation: "POST /api/auth/local/login",
+    // ログインはメンテナンス中も通す（管理者・debugger がログインしてメンテナンスを解けるように）
+    maintenance: "pass",
     operationType: "write",
     access: "public",
     skipForDemo: false,
@@ -19,10 +21,13 @@ export const POST = createApiRoute(
   async (req) => {
     const body = await req.json();
     const ip = await getClientIp();
-    const { user, session, requiresReactivation, firebaseCustomToken } = await localLogin({ ...body, ip: ip ?? undefined });
+    // 退会者は 403 account_unavailable(D124、サービスが投げる。券もセッションも出さない)
+    const result = await localLogin({ ...body, ip: ip ?? undefined });
+    const { user, accountId, session, requiresReactivation, firebaseCustomToken } = result;
 
     const response = NextResponse.json({
       user,
+      accountId,
       session: {
         expiresAt: session.expiresAt.toISOString(),
       },

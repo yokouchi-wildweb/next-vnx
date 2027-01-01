@@ -15,7 +15,9 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { getAuditContext, runWithAuditContext } from "@/lib/audit/server";
 import { isDomainError, toDomainErrorBody } from "@/lib/errors";
-import { runWithUserDirtyTracking } from "@/lib/userDirty";
+import { runWithUserDirtyTracking } from "@/lib/userDirty/server";
+import { runWithCacheTags } from "@/lib/cacheTags/server";
+import { runWithEntryKicks } from "@/lib/drizzle";
 
 import type { ApiRouteBaseConfig, NextRouteHandler, RouteAccess, RouteCore } from "./createApiRoute";
 import type { RouteAuthenticatedDevice, RouteDeviceDeps, RouteUserBase, RouteUserDeps } from "./deps";
@@ -185,9 +187,11 @@ export function makeCreateDeviceRoute<
               user: null,
               operator: null,
             });
-          // 監査の主体を端末にする。userDirty の flush も端末の context の中で終わるよう、内側で敷き直す
+          // 監査の主体を端末にする。userDirty の flush も端末の context の中で終わるよう、内側で敷き直す。
+          // 共有の読みのキャッシュタグ(cacheTags)も同じ所で敷き、handler の後にまとめて消す
           const baseContext = getAuditContext();
-          const runAsDevice = () => runWithUserDirtyTracking(run);
+          // 入口の合図(runWithEntryKicks、D252): 本体の中で積んだ合図を本体の後に出す
+          const runAsDevice = () => runWithEntryKicks(() => runWithCacheTags(() => runWithUserDirtyTracking(run)));
 
           try {
             const result = baseContext

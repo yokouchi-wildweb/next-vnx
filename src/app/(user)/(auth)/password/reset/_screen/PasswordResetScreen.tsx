@@ -3,27 +3,24 @@
 // 差し替えるときは同じルートの _components/ に自分の Screen を作り page.tsx を向ける(loader の import は ../_screen/loader に直す)。
 // 手順: src/lib/screens/README.md
 //
-// oobCode の取り出しは loader、検証と再設定はセクションコンテナ ResetPassword。
+// リンクの値(t)の取り出しは loader、新しいパスワードの送信(リンクを使い切る POST)はセクションコンテナ ResetPassword。
 
 import { UserPageTitle } from "@/app/(user)/_layout/PageTitle";
 import { UserPage } from "@/app/(user)/_layout/UserPage";
 import { Flex } from "@/components/Layout/Flex";
-import { ResetPassword } from "@/features/core/auth/components/ResetPassword";
-import type { ScreenProps } from "@/lib/screens";
+import { ResetPassword } from "@/domains/core/auth/components/ResetPassword";
+import { createScreen } from "@/wiring/screen";
 
-import { loadPasswordResetScreen, type PasswordResetScreenSearchParams } from "./loader";
+import { loadPasswordResetScreen } from "./loader";
 
-export async function PasswordResetScreen(
-  props: ScreenProps<Record<string, never>, PasswordResetScreenSearchParams>,
-) {
-  const { oobCode } = await loadPasswordResetScreen(props);
-
-  return (
+export const { Screen: PasswordResetScreen, generateMetadata } = createScreen({
+  load: loadPasswordResetScreen,
+  render: ({ token }) => (
     <UserPage containerType="narrowStack">
       <Flex direction="column" justify="center" align="center" gap="lg">
         <UserPageTitle>パスワードを再設定</UserPageTitle>
-        <ResetPassword oobCode={oobCode} />
+        <ResetPassword token={token} />
       </Flex>
     </UserPage>
-  );
-}
+  ),
+});

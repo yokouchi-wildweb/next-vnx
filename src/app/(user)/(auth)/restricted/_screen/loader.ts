@@ -3,7 +3,7 @@
 // 規則と差し替え手順: src/lib/screens/README.md §4
 //
 // 仕様: 範囲 root(src/app/guard.ts)の createLoader(access public、allowStatuses = 全 status)。
-// 利用できない status の利用者を案内する画面なので、public の ctx.user を全 status で受ける(既定は active だけが非 null)。
+// 利用できない status の利用者を案内する画面なので、public の getUser() を全 status で受ける(既定は active だけが非 null)。
 // 未ログインは LOGIN_PATH(/login)へ、active は HOME_PATH(/)へ、inactive(休会)は REACTIVATE_PATH(/reactivate)へ redirect。
 // 残る status(suspended / banned / security_locked など)だけがこの画面を見る。Screen が文言を出し分けられるよう status を返す。
 // 行き先は下の名前付きの定数(export しない)。fork が変える口は持たない: 別の行き先が要る fork は同じ guard の
@@ -13,8 +13,8 @@ import "server-only";
 
 import { redirect } from "next/navigation";
 
-import { USER_STATUSES } from "@/features/core/user/constants";
-import type { UserStatus } from "@/features/core/user/types";
+import { USER_STATUSES } from "@/domains/core/user/constants";
+import type { UserStatus } from "@/domains/core/user/types";
 import { createLoader } from "@/app/guard";
 
 /** 未ログインのときの行き先 */
@@ -32,7 +32,8 @@ export type RestrictedScreenData = {
 export const loadRestrictedScreen = createLoader({
   access: "public",
   allowStatuses: USER_STATUSES,
-  load: async ({ user }): Promise<RestrictedScreenData> => {
+  load: async ({ getUser }): Promise<RestrictedScreenData> => {
+    const user = await getUser();
     if (!user) {
       redirect(LOGIN_PATH);
     }

@@ -2,17 +2,41 @@
   "extends": "../../../tsconfig.json",
   "compilerOptions": {
     "paths": {
+      "@/lib/appEnv": [
+        "../appEnv"
+      ],
+      "@/lib/appEnv/*": [
+        "../appEnv/*"
+      ],
+      "@/lib/cacheTags": [
+        "../cacheTags"
+      ],
+      "@/lib/cacheTags/*": [
+        "../cacheTags/*"
+      ],
       "@/lib/defineConfig": [
         "../defineConfig"
       ],
       "@/lib/defineConfig/*": [
         "../defineConfig/*"
       ],
+      "@/lib/errors": [
+        "../errors"
+      ],
+      "@/lib/errors/*": [
+        "../errors/*"
+      ],
       "@/lib/plainObject": [
         "../plainObject"
       ],
       "@/lib/plainObject/*": [
         "../plainObject/*"
+      ],
+      "@/lib/setup": [
+        "../setup"
+      ],
+      "@/lib/setup/*": [
+        "../setup/*"
       ],
       "@lib-config/drizzle": [
         "../../config/lib/drizzle.config.ts"

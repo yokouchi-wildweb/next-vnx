@@ -1,8 +1,8 @@
-// src/lib/task/index.ts — ドメインのタスク・移行の定義の型と、書き込み前に止まった印(公開の入口はこの 1 つ)
-// 定義は src/features/<ドメイン>/scripts/{tasks,migrations}/<名前>.ts の export const task(README.md)。
+// src/lib/task/index.ts — ドメインのタスク・移行の定義の型と、書き込み前に止まった印・バックアップの段の型(バックアップの実装の入口は ./node = backup.ts の 1 行スイッチ)
+// 定義は src/domains/<ドメイン>/scripts/{tasks,migrations}/<名前>.ts の export const task(README.md)。
 // ランナーは scripts/runner/task(pnpm task、実行のたびに task_runs へ記録)。依存なし(features・棚を読まない)。
 
-/** ドメインのタスク・移行(src/features/<ドメイン>/scripts/{tasks,migrations}/<名前>.ts の export const task)。定期実行はされない */
+/** ドメインのタスク・移行(src/domains/<ドメイン>/scripts/{tasks,migrations}/<名前>.ts の export const task)。定期実行はされない */
 export type OneShotTask = {
   /** pnpm task の名前 = <ドメイン>:<ファイル名>(タスクか移行かは置いたフォルダで決まる) */
   name: string;
@@ -17,6 +17,11 @@ export type OneShotTask = {
    * 使い方の誤りは TaskNotStartedError で投げる
    */
   stopKeys?: (args: string[]) => string[] | Promise<string[]>;
+  /**
+   * 試し走りに対応している印(任意、git に入れない移行は必須): 引数 --dry-run を自分で読み、その時は何も書かない。
+   * 無い作業に --dry-run を付けると、ランナー(pnpm task)が DB に触る前に止める(exit 2。本当に書いてしまうのを防ぐ)
+   */
+  dryRun?: true;
   /** 重い依存は run の中で動的 import する。引数は process.argv.slice(3)(`--` を除く) */
   run: () => Promise<Record<string, unknown>>;
 };
@@ -60,3 +65,25 @@ export function taskIncomplete(result: Record<string, unknown> = {}): TaskIncomp
 export function isTaskIncomplete(result: Record<string, unknown> | undefined | null): boolean {
   return result?.incomplete === true;
 }
+
+/** バックアップの段の入力(呼び手のタスクが渡す) */
+export type TaskBackupInput = {
+  /** 呼び手の名前(誤りの文に出す。例 auth:switch) */
+  label: string;
+  /** 写す表(在る表だけ。呼び手が決める) */
+  tables: readonly string[];
+  /** タスクの引数(実装が自分の引数を読む。上流の既定は --backup-to) */
+  args: readonly string[];
+};
+
+/** バックアップの段の結果(実行の記録 task_runs の結果に残す) */
+export type TaskBackupResult = { method: string; location: string } & Record<string, unknown>;
+
+/**
+ * バックアップの段(差替点 taskBackup、1 行スイッチ ./backup.ts、上流の既定 ./backup.default.ts = pg_dump)。
+ * check = 何も書く前の確かめ(行き先・道具。足りなければ TaskNotStartedError)、run = 取る(失敗は投げる)
+ */
+export type TaskBackup = {
+  check(input: TaskBackupInput): Promise<void>;
+  run(input: TaskBackupInput): Promise<TaskBackupResult>;
+};

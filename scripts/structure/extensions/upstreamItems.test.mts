@@ -1,6 +1,6 @@
 // scripts/structure/extensions/upstreamItems.test.mts
 // 拡張点へ移した上流の項目が、何も足さない状態で今までどおり動くことの回帰テスト(DB は使わない)。
-// - 退会の後片付け: 必須 → 任意の順、必須の失敗は投げる、任意の失敗は続行、enabled false は走らない。上流の項目の組
+// - 利用者の節目 userLifecycle: 上流の項目の組(動きの検査は src/domains/core/user/services/server/lifecycle/scenes.test.ts、走らせ方は src/lib/scenes/server.test.ts)
 // - コイン創出のソース: enabled false は外す。上流の項目の組(一覧の順 = ファイル名の順)
 // - 読み込み: 項目と読み手が互いを読み合っても、どの入口から読んでも壊れない(入口ごとに別プロセス)
 // fork でも走る: 動きの検査は全 Tier、上流の項目の組と既定の値の厳密な比較は Tier1 だけ(fork は項目を足し、config を書き換え、スイッチの向きを変え、機能を閉じる)
@@ -13,89 +13,42 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 
-import { onDemoUserCreated } from "@/features/core/demo/services/server/onDemoUserCreated";
-import { getCouponIssuerProgram, isCouponIssuerProgramEnabled } from "@/features/core/couponIssuerGrant/services/server/program";
-import { getPaymentSessionEnricher } from "@/features/core/purchaseRequest/services/server/payment/getSessionEnricher";
-import { getAllCoinIssuanceLabels, getCoinIssuanceLabel } from "@/features/core/analytics/services/server/coinIssuance/labels";
-import { formatActionLabel } from "@/features/core/auditLog/presenters";
-import { buildCouponAdminSectionTabs } from "@/features/core/coupon/lib/adminSectionTabs";
-import { activeCoinIssuanceSources } from "@/features/core/analytics/services/server/coinIssuance/activeSources";
-import type { CoinIssuanceSource } from "@/features/core/analytics/services/server/coinIssuance/types";
-import { runCleanupItems } from "@/features/core/user/services/server/cleanup";
+import { getCouponIssuerProgram, isCouponIssuerProgramEnabled } from "@/domains/core/couponIssuerGrant/services/server/program";
+import { getPaymentSessionEnricher } from "@/domains/core/purchaseRequest/services/server/payment/getSessionEnricher";
+import { getAllCoinIssuanceLabels, getCoinIssuanceLabel } from "@/domains/core/analytics/services/server/coinIssuance/labels";
+import { formatActionLabel } from "@/domains/core/auditLog/auditLogPresenters";
+import { buildCouponAdminSectionTabs } from "@/domains/core/coupon/lib/adminSectionTabs";
+import { activeCoinIssuanceSources } from "@/domains/core/analytics/services/server/coinIssuance/activeSources";
+import type { CoinIssuanceSource } from "@/domains/core/analytics/services/server/coinIssuance/types";
 
-import { webhookHandlers } from "@/features/core/userLineProfile/extensions/webhookHandlers";
-import { dispatchWebhookEvents } from "@/features/core/userLineProfile/services/server/dispatchWebhookEvents";
+import { connectionEvents } from "@/domains/core/auth/extensions/connectionEvents";
 
-import { categories } from "@/app/_layout/adminCommand/extensions/categories";
-import { plugins } from "@/app/_layout/adminCommand/extensions/plugins";
+import { adminCommandCategories as categories } from "@/domains/core/adminCommand/extensions/adminCommandCategories";
+import { adminCommandPlugins as plugins } from "@/domains/core/adminCommand/extensions/adminCommandPlugins";
 import { DEMO_CATEGORIES, groupDemoPagesByCategory, openDemoPages } from "@/app/(user)/demo/_data/demoPages";
 import { demoPages } from "@/app/(user)/demo/extensions/demoPages";
-import { chatRoomConfig } from "@/features/chatRoom/config";
-import { loadForAdmin } from "@/features/core/adminCommand/base/loadForAdmin";
-import { navigationItems } from "@/features/core/adminCommand/definitions/navigation/items";
-import { validateChatFile } from "@/features/core/chatRoom/utils/validation";
-import { renderers } from "@/features/core/milestone/extensions/renderers";
-import { buildStrategyMap } from "@/features/core/purchaseRequest/services/server/completion/strategyRegistry";
-import { buildRewardHandlerMap } from "@/features/core/referralReward/services/server/rewardHandlerRegistry";
+import { chatRoomConfig } from "@/domains/chatRoom/config";
+import { loadForAdmin } from "@/domains/core/adminCommand/base/loadForAdmin";
+import { adminCommandNavigationItems } from "@/domains/core/adminCommand/extensions/adminCommandNavigationItems";
+import { validateChatFile } from "@/domains/core/chatRoom/utils/validation";
+import { milestoneRenderers } from "@/domains/core/milestone/extensions/milestoneRenderers";
+import { buildStrategyMap } from "@/domains/core/purchaseRequest/services/server/completion/strategyRegistry";
+import { buildRewardHandlerMap } from "@/domains/core/referralReward/services/server/rewardHandlerRegistry";
 import { ROOT_LAYOUT_CONFIG } from "@/app/_layout/config";
 import { EXAMPLE_BUSINESS } from "@/lib/business";
 import { messageRegistry } from "@/registry/messageRegistry";
-import { layouts } from "@/features/core/messaging/extensions/layouts";
+import { messagingLayouts } from "@/domains/core/messaging/extensions/messagingLayouts";
 import { configEnabled } from "@/featureGate/node";
-import { readForkIdentity } from "@/lib/forkOwnership/node.mjs";
+import { assertUpstreamItems as assertUpstreamItemsIn, readForkIdentity } from "@/lib/forkOwnership/node.mjs";
 import { listOneShotTasks, loadOneShotTask } from "../../runner/task/discover";
 import { itemsOf, planExtensions } from "./extensions.mjs";
 
 const ROOT = resolve(import.meta.dirname, "../../..");
-const tx = {} as never;
 const { isTier1 } = readForkIdentity(ROOT);
 /** 上流の既定の値の検査(fork では飛ばす) */
 const tier1Only = { skip: isTier1 ? false : "上流の既定の値の検査(Tier1 だけ)" };
-/** Tier1 は完全一致、fork は上流の項目を含むこと */
-const assertUpstreamItems = (actual: readonly string[], upstream: readonly string[]) => {
-  if (isTier1) assert.deepEqual([...actual], [...upstream]);
-  else for (const item of upstream) assert.ok(actual.includes(item), `上流の項目 ${item} が無い`);
-};
-
-test("後片付け: 必須 → 任意の順、無効は走らない、任意の失敗は続行", async () => {
-  const log: string[] = [];
-  const item = (name: string, required: boolean, enabled?: () => boolean, fail = false) => ({
-    required,
-    enabled,
-    run: async () => {
-      log.push(name);
-      if (fail) throw new Error(name);
-    },
-  });
-  const originalError = console.error;
-  console.error = () => {};
-  try {
-    await runCleanupItems(
-      [item("optA", false, undefined, true), item("reqOff", true, () => false), item("req", true), item("optB", false), item("optOff", false, () => false)],
-      "u1",
-      tx,
-    );
-  } finally {
-    console.error = originalError;
-  }
-  assert.deepEqual(log, ["req", "optA", "optB"]);
-});
-
-test("後片付け: 必須の失敗はそのまま投げ、後の項目は走らない(トランザクションのロールバック)", async () => {
-  const log: string[] = [];
-  await assert.rejects(
-    runCleanupItems(
-      [
-        { required: true, run: async () => { throw new Error("boom"); } },
-        { required: false, run: async () => { log.push("opt"); } },
-      ],
-      "u1",
-      tx,
-    ),
-    /boom/,
-  );
-  assert.deepEqual(log, []);
-});
+/** Tier1 は完全一致、fork は上流の項目を含むこと(共有の部品 lib/forkOwnership upstreamItems) */
+const assertUpstreamItems = (actual: readonly string[], upstream: readonly string[]) => assertUpstreamItemsIn(actual, upstream, { repoRoot: ROOT });
 
 test("コイン創出: enabled false のソースは外し、省略は常に入る", () => {
   const source = (key: string, enabled?: () => boolean) => ({ key, kind: "issuance", enabled, aggregate: async () => ({}) }) as unknown as CoinIssuanceSource;
@@ -106,62 +59,49 @@ test("上流の項目の組: 宣言と受け口がそろい、機能に閉じる
   const plan = planExtensions(ROOT);
   assert.deepEqual(plan.problems, [], plan.problems.join("\n"));
   const names = (owner: string, point: string) => itemsOf(plan, owner, point).map((i: { name: string }) => i.name);
-  assertUpstreamItems(names("src/features/core/user", "cleanupHandlers"), ["messagingEndpoints", "messagingPreferences", "purchaseRequest", "wallet"]);
-  assertUpstreamItems(names("src/features/core/analytics", "coinIssuanceSources"), ["purchaseBonusGap", "walletBonusGrant"]);
-  assertUpstreamItems(names("src/features/core/analytics", "rollupMetrics"), [
+  assertUpstreamItems(names("src/domains/core/user", "userLifecycle"), ["dailyActivities", "connections", "providerAccount", "sessionInvalidation", "messagingEndpoints", "messagingPreferences", "messagingPromotionConsent", "milestones", "purchaseRequest", "counters", "wallet"]);
+  assertUpstreamItems(names("src/domains/core/analytics", "analyticsCoinIssuanceSources"), ["purchaseBonusGap", "walletBonusGrant"]);
+  assertUpstreamItems(names("src/domains/core/analytics", "analyticsRollupMetrics"), [
     "messagingBounced", "messagingClicked", "messagingComplained", "messagingDelivered", "messagingFailed", "messagingOpened",
     "messagingRead", "messagingSent", "messagingSuppressed", "messagingTargeted", "messagingUnsubscribed",
   ]);
-  assertUpstreamItems(names("src/features/core/analytics", "exclusionProviders"), []);
-  assertUpstreamItems(names("src/features/core/walletHistory", "reasonKeys"), ["adminAdjustment", "compensation", "couponAttributionReward"]);
-  assertUpstreamItems(names("src/features/core/user", "reservedNames"), []);
-  assertUpstreamItems(names("src/features/core/purchaseRequest", "completionStrategies"), ["walletTopup"]);
-  assertUpstreamItems(names("src/features/core/batchJob", "jobHandlers"), ["walletBulkAdjust"]);
-  assertUpstreamItems(names("src/features/core/messaging", "bulkSendTargets"), ["bankTransferReview"]);
-  assertUpstreamItems(names("src/features/core/messaging", "enrichers"), ["displayName"]);
-  // システムテンプレート(管理の送信の白紙、種別ごとにシンプル・リッチ、D119・D122)
-  assertUpstreamItems(names("src/features/core/messaging", "systemTemplates"), [
-    "announcement",
-    "announcementRich",
-    "direct",
-    "directRich",
-    "promotion",
-    "promotionRich",
-  ]);
+  assertUpstreamItems(names("src/domains/core/analytics", "analyticsExclusionProviders"), []);
+  assertUpstreamItems(names("src/domains/core/walletHistory", "walletHistoryReasonKeys"), ["couponAttributionReward", "adminAdjustment", "compensation"]);
+  assertUpstreamItems(names("src/domains/core/user", "userReservedNames"), []);
+  assertUpstreamItems(names("src/domains/core/purchaseRequest", "purchaseRequestCompletionStrategies"), ["walletTopup"]);
+  assertUpstreamItems(names("src/domains/core/batchJob", "batchJobJobHandlers"), ["walletBulkAdjust"]);
+  assertUpstreamItems(names("src/domains/core/messaging", "messagingEnrichers"), ["displayName"]);
 });
 
 test("1 行スイッチの既定: 何も足さない状態で今までと同じ(エンリッチャーなし・プログラムなし・フックは何もしない)", tier1Only, async () => {
   assert.equal(getPaymentSessionEnricher(), null);
   assert.equal(getCouponIssuerProgram(), null);
   assert.equal(isCouponIssuerProgramEnabled(), false);
-  assert.equal(await onDemoUserCreated("u1"), undefined);
   const plan = planExtensions(ROOT);
   // 上流のスイッチは全部 .default を指す(今と同じ振る舞い)。AdminHeader.default は管理のヘッダーの行の既定の部品
-  // (src/app/admin/_layout、指令 17 d2): AdminPage が描く行そのもので、fork の差し替えの口は隣の AdminHeader.replace(1 行スイッチ)。ForkProviders.default は fork の providers の空の素通し(src/app/_providers、指令 31)
+  // (src/app/admin/_layout、指令 17 d2): AdminPage が描く行そのもので、fork の差し替えの口は隣の AdminHeader.replace(1 行スイッチ)。ちょうど 1 つの点の上流の項目(auth の routeFactoryUser・proxyUser・frameSession・pageGuardUser の session.default、rateLimit の ipRate.default)は差す側の plugs/<点>/ の 1 行スイッチ(地区の段 3、D53。ForkProviders は rootProviders に畳んだ)
   // MailFrame.default は全メールの枠(src/lib/mail/frame、指令 54 D122: fork は MailFrame.replace で一度に替える)
-  // NoticeEmail.default・NoticeInApp.default は上流のひな形「汎用のお知らせ」の見た目(messaging/layouts/notice、指令 54 d5)
-  // Link・Welcome・Statement・Alert の Email / InApp.default は上流のひな形「認証のリンク」「ようこそ」「お知らせの明細」「セキュリティの警告」の見た目(指令 55 d4)
-  // SimpleEmail.default・SimpleInApp.default は上流のひな形「シンプルなお知らせ」の見た目(messaging/layouts/simple、D119)
+  // NoticeEmail.default・NoticeInApp.default は上流のレイアウト「汎用」の見た目(messaging/plugs/messagingLayouts/notice、指令 54 d5)
+  // SimpleEmail.default・SimpleInApp.default は上流のレイアウト「シンプル」の見た目(messaging/plugs/messagingLayouts/simple、D119)
+  // ScreenWait.default は画面の本文の読みを待つ間の既定(src/app/_layout/ScreenWait、区切り cc-screen-maker: fork は ScreenWait.replace で丸ごと替える)
+  // backup.default はタスクのバックアップの段の既定(src/lib/task、差替点 taskBackup: pg_dump。切り替えの命令 auth:switch の --backup-to が使う)
   const targets = plan.switches.map((s: { target: string }) => s.target).sort();
   assert.deepEqual(targets, [
     "AdminHeader.default",
-    "AlertEmail.default",
-    "AlertInApp.default",
-    "ForkProviders.default",
-    "LinkEmail.default",
-    "LinkInApp.default",
     "MailFrame.default",
     "NoticeEmail.default",
     "NoticeInApp.default",
     "RateLimitWarningContent.default",
+    "ScreenWait.default",
     "SimpleEmail.default",
     "SimpleInApp.default",
-    "StatementEmail.default",
-    "StatementInApp.default",
-    "WelcomeEmail.default",
-    "WelcomeInApp.default",
-    "onDemoUserCreated.default",
+    "backup.default",
+    "ipRate.default",
     "programConfig.default",
+    "session.default",
+    "session.default",
+    "session.default",
+    "session.default",
     "sessionEnricher.default",
   ]);
 });
@@ -172,24 +112,24 @@ test("config へ移した値の読み手: 既定の表示と未定義のとき�
   assert.deepEqual(Object.keys(getAllCoinIssuanceLabels()).sort(), ["coupon_attribution_reward", "purchase_bonus_gap", "referral_reward", "wallet_bonus_grant"]);
   assert.equal(formatActionLabel("wallet.balance.cleared"), "残高クリア");
   assert.equal(formatActionLabel("unknown.action.done"), "unknown.action.done");
-  assert.deepEqual(buildCouponAdminSectionTabs().map((tab) => tab.value), ["official", "affiliate", "invite"]);
+  assert.deepEqual(buildCouponAdminSectionTabs((items) => [...items]).map((tab) => tab.value), ["official", "affiliate", "invite"]);
 });
 
 const ENTRIES = [
-  ["src/features/core/purchaseRequest/services/server/completion/index.ts", "getPurchaseCompletionStrategy", "wallet_topup"],
-  ["src/features/core/purchaseRequest/services/server/completion/strategies/walletTopup.ts", null, null],
-  ["src/features/core/purchaseRequest/services/server/wrappers/purchaseService.ts", null, null],
-  ["src/features/core/batchJob/services/server/index.ts", "getHandler", "wallet_bulk_adjust"],
-  ["src/features/core/batchJob/jobHandlers/walletBulkAdjust.ts", null, null],
-  ["src/features/core/wallet/services/server/handlers/walletBulkAdjustHandler.ts", null, null],
-  ["src/features/core/wallet/services/server/walletService.ts", null, null],
-  ["src/features/core/milestone/services/server/wrappers/evaluateMilestones.ts", null, null],
-  ["src/features/core/referralReward/services/server/referralRewardService.ts", null, null],
+  ["src/domains/core/purchaseRequest/services/server/completion/index.ts", "getPurchaseCompletionStrategy", "wallet_topup"],
+  ["src/domains/core/wallet/plugs/purchaseRequestCompletionStrategies/walletTopup.ts", null, null],
+  ["src/domains/core/purchaseRequest/services/server/wrappers/purchaseService.ts", null, null],
+  ["src/domains/core/batchJob/services/server/index.ts", "getHandler", "wallet_bulk_adjust"],
+  ["src/domains/core/wallet/plugs/batchJobJobHandlers/walletBulkAdjust.ts", null, null],
+  ["src/domains/core/wallet/services/server/handlers/walletBulkAdjustHandler.ts", null, null],
+  ["src/domains/core/wallet/services/server/walletService.ts", null, null],
+  ["src/domains/core/milestone/services/server/wrappers/evaluateMilestones.ts", null, null],
+  ["src/domains/core/referralReward/services/server/referralRewardService.ts", null, null],
 ] as const;
 
 for (const [entry, rawFn, arg] of ENTRIES) {
-  // ジョブのハンドラは wallet を閉じた fork では enabled で外れる
-  const fn = rawFn === "getHandler" && !configEnabled("wallet") ? null : rawFn;
+  // ジョブのハンドラ・購入完了の戦略(どちらも wallet の plugs の項目)は wallet が閉じている間は門番で外れる(gate.plugs、地区の段 3)
+  const fn = (rawFn === "getHandler" || rawFn === "getPurchaseCompletionStrategy") && !configEnabled("wallet") ? null : rawFn;
   test(`読み込み: ${entry} から読んでも壊れない${fn ? `、${fn}("${arg}") が引ける` : ""}`, () => {
     const code = `const m = await import(${JSON.stringify(`${ROOT}/${entry}`)});${fn ? `const r = m.${fn}(${JSON.stringify(arg)}); if (!r) throw new Error("not found");` : ""}process.exit(0);`;
     const result = spawnSync("npx", ["tsx", "--import", "./scripts/runner/preload/serverOnly.mjs", "--input-type=module", "-e", code], { cwd: ROOT, encoding: "utf8", env: { ...process.env, DATABASE_URL: "" } });
@@ -197,36 +137,28 @@ for (const [entry, rawFn, arg] of ENTRIES) {
   });
 }
 
-test("LINE Webhook: 一致する項目を順に全部呼ぶ、失敗は続行、上流の項目は 0", async () => {
-  const log: string[] = [];
-  const item = (name: string, eventType: string, fail = false) => ({
-    eventType,
-    handle: async () => {
-      log.push(name);
-      if (fail) throw new Error(name);
-    },
-  });
-  const originalError = console.error;
-  console.error = () => {};
-  try {
-    const events = [{ type: "follow" }, { type: "unknown" }, { type: "message" }] as never[];
-    await dispatchWebhookEvents(events, [item("a", "follow", true), item("b", "follow"), item("c", "message")]);
-  } finally {
-    console.error = originalError;
-  }
-  assert.deepEqual(log, ["a", "b", "c"]);
-  if (isTier1) assert.deepEqual(webhookHandlers, []);
+test("提供元の出来事 connectionEvents: 上流の項目は auth の lineFriendStatus(LINE の follow・unfollow)だけ", () => {
+  const upstream = connectionEvents.find((entry) => entry.domain === "auth" && entry.name === "lineFriendStatus");
+  assert.ok(upstream, "上流の項目 auth/lineFriendStatus が一覧に在る");
+  assert.equal(upstream.plug.provider, "line");
+  assert.deepEqual([...upstream.plug.kinds], ["follow", "unfollow"]);
+  if (isTier1) assert.deepEqual(connectionEvents.map((entry) => `${entry.domain}/${entry.name}`), ["auth/lineFriendStatus"]);
 });
 
-test("タスクの走査: 上流のドメインのタスク・移行 13 本、名前の一致と読み込み(置き方の誤りの形は scripts/runner/task/discover.test.ts)", async () => {
-  const tasks = listOneShotTasks(ROOT).filter((t) => t.file.startsWith("src/features/core/"));
+test("タスクの走査: 上流のドメインのタスク・移行 17 本、名前の一致と読み込み(置き方の誤りの形は scripts/runner/task/discover.test.ts)", async () => {
+  const tasks = listOneShotTasks(ROOT).filter((t) => t.file.startsWith("src/domains/core/"));
   assert.deepEqual(tasks.map((t) => t.name), [
     "analytics:rollup-backfill",
+    "auth:identity-backfill",
+    "auth:identity-check",
+    "auth:switch",
+    "messaging:overrides-to-simple",
+    "outbox:reprocess",
     "pairedDevice:pair",
     "purchaseQuota:cleanup",
-    "setting:copy-list-per-page",
-    "setting:merge-maintenance-keys",
+    "setting:maintenance-unlock",
     "user:bulk-change-status",
+    "user:hard-delete",
     "user:name-dedup",
     "user:status-history-backfill",
     "wallet:bulk-grant",
@@ -238,12 +170,15 @@ test("タスクの走査: 上流のドメインのタスク・移行 13 本、�
   for (const file of tasks) assert.equal((await loadOneShotTask(ROOT, file)).name, file.name);
 });
 
-test("システムの連絡: 上流の auth・user の連絡は生成の一覧にあり、ひな形を持つ", async () => {
+test("システムの連絡: 上流の auth・user の連絡は生成の一覧にあり、レイアウトを持つ", async () => {
   const keys = Object.keys(messageRegistry).filter((key) => key.startsWith("auth.") || key.startsWith("user."));
   assertUpstreamItems(keys, [
     "auth.accountLocked",
     "auth.earlyRegistration",
     "auth.emailChange",
+    "auth.emailChanged",
+    "auth.loginAdded",
+    "auth.passwordChanged",
     "auth.passwordReset",
     "auth.verification",
     "user.earlyRegistrationComplete",
@@ -251,7 +186,7 @@ test("システムの連絡: 上流の auth・user の連絡は生成の一覧�
   ]);
   for (const key of keys) {
     const { message } = await messageRegistry[key].definition();
-    assert.ok(layouts[message.layout], key);
+    assert.ok(messagingLayouts.some((entry) => entry.plug.key === message.layout), key);
   }
 });
 
@@ -262,7 +197,7 @@ test("管理者コマンド: 非管理者は読み込まない、管理者は上
   assert.equal(calls, 0);
   assertUpstreamItems(categories.map((c) => c.name), ["navigation", "settings", "userSession"]);
   if (isTier1) assert.deepEqual(plugins, []);
-  assertUpstreamItems(navigationItems.map((i) => i.id), ["nav-admin-home", "nav-admin-users-general", "nav-admin-settings"]);
+  assertUpstreamItems(adminCommandNavigationItems.flatMap((entry) => entry.plug).map((i) => i.id), ["nav-admin-home", "nav-admin-users-general", "nav-admin-settings"]);
 });
 
 test("デモ: カテゴリ分けと項目の集合が移設前と同じ、カテゴリの中はフォルダ名の順、閉じたデモは除く", () => {
@@ -271,7 +206,7 @@ test("デモ: カテゴリ分けと項目の集合が移設前と同じ、カテ
     overlay: ["async-picker-modal", "overlay", "popover"],
     ui: ["block-appearance", "fade-slider", "scroll-slider", "sortable-list", "status-badge", "tables"],
     media: ["seamless-av", "seamless-video"],
-    auth: ["fingerprint", "google-popup", "google-redirect"],
+    auth: ["fingerprint"],
     payment: ["bank-transfer-vision", "dummy-payment"],
   };
   const groups = groupDemoPagesByCategory(demoPages);
@@ -283,9 +218,8 @@ test("デモ: カテゴリ分けと項目の集合が移設前と同じ、カテ
   assert.equal(open.some((p) => p.folder === "tables"), false);
 });
 
-test("マイルストーンのレンダラー: 上流の項目は 0、プロトタイプに当たらない", () => {
-  if (isTier1) assert.deepEqual(Object.keys(renderers), []);
-  assert.equal(renderers["constructor"], undefined);
+test("マイルストーンのレンダラー: 上流の項目は 0", () => {
+  if (isTier1) assert.deepEqual(milestoneRenderers, []);
 });
 
 test("チャット添付: 既定の許可種別、種別が空は通す、サイズ上限は今までどおり", tier1Only, () => {

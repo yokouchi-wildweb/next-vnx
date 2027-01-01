@@ -23,6 +23,18 @@
       "@/lib/audit/*": [
         "../audit/*"
       ],
+      "@/lib/backends": [
+        "../backends"
+      ],
+      "@/lib/backends/*": [
+        "../backends/*"
+      ],
+      "@/lib/cacheTags": [
+        "../cacheTags"
+      ],
+      "@/lib/cacheTags/*": [
+        "../cacheTags/*"
+      ],
       "@/lib/cn": [
         "../cn"
       ],
@@ -124,6 +136,12 @@
       ],
       "@/lib/requestMemo/*": [
         "../requestMemo/*"
+      ],
+      "@/lib/setup": [
+        "../setup"
+      ],
+      "@/lib/setup/*": [
+        "../setup/*"
       ],
       "@/lib/sortableList": [
         "../sortableList"

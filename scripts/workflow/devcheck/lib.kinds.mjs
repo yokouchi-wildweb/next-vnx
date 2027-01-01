@@ -49,16 +49,28 @@ export const POLICY_VALUES = ["auto", "manual", "off"];
 
 /**
  * 危険な 3 つ(D115・D116)。値は off | manual だけ(auto・知らない値は off とみなす)、書いていなければ manual(D265)。
- * 入口の命令(agent.<種類>.entry)は fork が差し替えられる。"-" = 上流の入口なし(fork が自分の命令を書く)
- * - db_push = 開発の DB の反映だけ / env_production = 本番の env を書く / deploy = 本番へ出す(本番の DB の反映も、agent.deploy.db_entry)
+ * 入口の命令(repo.json の agent.entries.<種類>、entryKeyOf)は fork が差し替えられる。"-" = 上流の入口なし(fork が自分の命令を書く)
+ * - db_push = 開発の DB の反映だけ / env_production = 本番の env を書く / deploy = 本番へ出す(本番の DB の反映も、agent.entries.deploy_db)
+ * - env_production の入口は checkout の .env.production に書く(<名前>... はエージェントが埋める、1 つ以上。値は標準入力か --value-file、2 つ以上は NAME=値 の行)。
+ *   Vercel の本番の env は入口に数えず pnpm ops vercel env-* が自分で方針と許可を読む(env-add の本番は .env.production にも書く)
  */
 export const DANGER_KINDS = {
   db_push: { what: "開発の DB にスキーマを反映する", entries: { entry: "pnpm db:push" } },
-  env_production: { what: "本番の env(.env.production)を書く", entries: { entry: "-" } },
+  env_production: { what: "本番の env(.env.production)を書く", entries: { entry: "pnpm ops setup env-production <名前>..." } },
   deploy: { what: "本番へ出す(本番の DB の反映を含む)", entries: { entry: "pnpm live", db_entry: "pnpm db:push -- --env production" } },
 };
 export const DANGER_NAMES = Object.keys(DANGER_KINDS);
 export const DANGER_VALUES = ["off", "manual"];
+
+/**
+ * 別のタブへの打ち込み(/intervene、D411)。値は危険な 3 つと同じ読み: off | manual だけ(auto・知らない値は off)、書いていなければ
+ * manual、agent.enabled false も off。manual = 人の /allow itv(か言葉の許可)の 1 回分の許可で 1 回だけ打つ。許可を使うのは
+ * pnpm workflow agent-terminal type 自身(宛先が決まった時)で、許可のフックの 1 回分の許可の道・devcheck danger には入れない
+ */
+export const INTERVENE_KINDS = {
+  intervene: { what: "別のタブの入力欄に 1 行打つ(/intervene)", command: "pnpm workflow agent-terminal type <宛先> -- <打つ文字>" },
+};
+export const INTERVENE_NAMES = Object.keys(INTERVENE_KINDS);
 
 /**
  * 打つための呼び名(スイッチ名、D126)。/allow <スイッチ名…> と devcheck allow / danger が使う。種類 ↔ repo.json の鍵は policyKeyOf
@@ -74,6 +86,7 @@ export const SWITCHES = {
   dbp: "db_push",
   evp: "env_production",
   dep: "deploy",
+  itv: "intervene",
 };
 /** 種類 → スイッチ名 */
 export const switchOf = (kind) => Object.keys(SWITCHES).find((sw) => SWITCHES[sw] === kind) ?? null;
@@ -88,17 +101,24 @@ export const AGENT_PREFIX = "agent.";
 /** 種類の名前 → repo.json の鍵(db-write → agent.db_write) */
 export const policyKeyOf = (kind) => `${AGENT_PREFIX}${kind.replace(/-/g, "_")}`;
 
+/**
+ * 入口の repo.json の鍵(D312): entry → agent.entries.<種類>、db_entry → agent.entries.<種類>_db(deploy_db)
+ * @param {string} d 危険な種類 @param {string} e DANGER_KINDS[d].entries の名前
+ */
+export const entryKeyOf = (d, e) => `${AGENT_PREFIX}entries.${e === "entry" ? d : `${d}_${e.replace(/_entry$/, "")}`}`;
+
 /** 宣言した鍵の全部(種類・peer・全体のスイッチ・危険な 3 つと入口) */
 export const declaredAgentKeys = () => [
   ...POLICY_KEYS.map(policyKeyOf),
   `${AGENT_PREFIX}${POLICY_SWITCH}`,
-  ...DANGER_NAMES.flatMap((d) => [policyKeyOf(d), ...Object.keys(DANGER_KINDS[d].entries).map((e) => `${policyKeyOf(d)}.${e}`)]),
+  ...DANGER_NAMES.flatMap((d) => [policyKeyOf(d), ...Object.keys(DANGER_KINDS[d].entries).map((e) => entryKeyOf(d, e))]),
+  ...INTERVENE_NAMES.map(policyKeyOf),
 ];
 
 /**
  * repo.json の値 → 効いている方針。通常の種類は auto | manual | off(書いていなければ manual、誤りは DevcheckError)、
- * enabled は真偽値(既定 true、誤りは DevcheckError)、危険な 3 つは off | manual(書いていなければ manual、知らない値は off)、入口は文字列(既定は上流の命令)。
- * 書いていない時に manual なのは、方針を書いていない fork で何も人の確認なしに走らせないため(D265)。自動にするのは repo.json(/repo-policy)
+ * enabled は真偽値(既定 true、誤りは DevcheckError)、危険な 3 つと intervene は off | manual(書いていなければ manual、知らない値は off)、入口は文字列(既定は上流の命令)。
+ * 書いていない時に manual なのは、方針を書いていない fork で何も人の確認なしに走らせないため(D265)。自動にするのは repo.json(/repo-config)
  * 宣言に無い agent.* の鍵は DevcheckError
  * @param {Record<string, string | boolean>} values
  * @returns {{ policy: Record<string, string>, entries: Record<string, Record<string, string>>, enabled: boolean }}
@@ -126,27 +146,44 @@ export const agentPolicyOf = (values) => {
     policy[d] = enabled && (raw === undefined || raw === "manual") ? "manual" : "off";
     entries[d] = {};
     for (const [e, def] of Object.entries(DANGER_KINDS[d].entries)) {
-      const key = `${policyKeyOf(d)}.${e}`;
+      const key = entryKeyOf(d, e);
       const v = values[key] ?? def;
       if (typeof v !== "string" || v.trim() === "") throw new DevcheckError(`${POLICY_FILE}: ${key} は命令の文字列(上流の入口なしは "-")`);
       entries[d][e] = v.trim();
     }
   }
+  for (const k of INTERVENE_NAMES) {
+    const raw = values[policyKeyOf(k)];
+    policy[k] = enabled && (raw === undefined || raw === "manual") ? "manual" : "off";
+  }
   return { policy, entries, enabled };
 };
 
 /**
- * チェックアウトの repo.json から方針を読む(無い = 全部既定)。repo.json が読めない・形の誤りは DevcheckError
+ * チェックアウトの repo.json から方針を同期で読む(無い = 全部既定)。parseRepoJson = src/lib/forkOwnership の読み手(呼び手が渡す:
+ * 同期の呼び手 = 入口の守り scripts/runner/guard は静的に読み込み、フックの道は readAgentPolicy が要る時だけ読み込む)。
+ * repo.json が読めない・形の誤りは DevcheckError
+ * @param {string} root
+ * @param {(text: string) => { values: Record<string, string | boolean>, errors: string[] }} parseRepoJson
+ * @returns {{ policy: Record<string, string>, entries: Record<string, Record<string, string>>, enabled: boolean }}
+ */
+export const agentPolicyFromFile = (root, parseRepoJson) => {
+  const file = path.join(root, POLICY_FILE);
+  if (!existsSync(file)) return agentPolicyOf({});
+  const { values, errors } = parseRepoJson(readFileSync(file, "utf8"));
+  if (errors.length) throw new DevcheckError(`${POLICY_FILE}: ${errors.join(" / ")}`);
+  return agentPolicyOf(values);
+};
+
+/**
+ * チェックアウトの repo.json から方針を読む(agentPolicyFromFile と同じ。repo.json がある時だけ読み手を読み込む)
  * @param {string} root
  * @returns {Promise<{ policy: Record<string, string>, entries: Record<string, Record<string, string>>, enabled: boolean }>}
  */
 export const readAgentPolicy = async (root) => {
-  const file = path.join(root, POLICY_FILE);
-  if (!existsSync(file)) return agentPolicyOf({});
+  if (!existsSync(path.join(root, POLICY_FILE))) return agentPolicyOf({});
   const { parseRepoJson } = await import("../../../src/lib/forkOwnership/node.mjs");
-  const { values, errors } = parseRepoJson(readFileSync(file, "utf8"));
-  if (errors.length) throw new DevcheckError(`${POLICY_FILE}: ${errors.join(" / ")}`);
-  return agentPolicyOf(values);
+  return agentPolicyFromFile(root, parseRepoJson);
 };
 
 /**
@@ -158,8 +195,8 @@ export const loadPolicy = async (root) => (await readAgentPolicy(root)).policy;
 
 // ---- 文脈の上書き(DEVCHECK_CONTEXT v=2 の auto=)-------------------------------------------------
 // ほかの道具(エージェントを束ねる道具)が、人の言葉で manual の通常の種類を、その文脈の中だけ auto にする口。
-// 計画・実行(lib.ts)と許可のフック(hook.mjs)が同じ関数で効いている方針を出す。off・agent.enabled: false・危険な 3 つ・
-// 固定の止めは緩めない(上書きは manual → auto だけ)
+// 計画・実行(lib.ts)と許可のフック(hook.mjs)が同じ関数で効いている方針を出す。off・agent.enabled: false・危険な 3 つは
+// 緩めない(上書きは manual → auto だけ)
 
 /** 上書きできる種類(通常の種類とフックだけの種類) */
 export const OVERRIDABLE = [...KIND_NAMES, ...HOOK_KINDS];
@@ -214,9 +251,9 @@ export const humanCommandOf = (kind, entries) => {
     const e = entries?.[kind]?.entry ?? DANGER_KINDS[kind].entries.entry;
     return e === "-" ? "(上流の入口なし。人が手で行う)" : kind === "deploy" ? `${e}(本番の DB の反映が要るなら先に ${entries?.deploy?.db_entry ?? DANGER_KINDS.deploy.entries.db_entry})` : e;
   }
-  return KINDS[kind]?.command ?? HOOK_COMMANDS[kind] ?? "(エージェントの道具で行う種類)";
+  return KINDS[kind]?.command ?? HOOK_COMMANDS[kind] ?? INTERVENE_KINDS[kind]?.command ?? "(エージェントの道具で行う種類)";
 };
 
 /** off の時の 1 行(D125): 実行せず人に頼む */
 export const offLine = (kind, entries) =>
-  `${kind} は方針で off: 人が打つなら ${humanCommandOf(kind, entries)}、任せるなら /repo-policy で ${policyKeyOf(kind)} を manual に`;
+  `${kind} は方針で off: 人が打つなら ${humanCommandOf(kind, entries)}、任せるなら /repo-config で ${policyKeyOf(kind)} を manual に`;

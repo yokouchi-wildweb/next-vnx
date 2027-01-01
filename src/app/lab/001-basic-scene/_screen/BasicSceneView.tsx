@@ -24,7 +24,7 @@
 
 import { useEffect, useRef, useState, useCallback, useMemo } from "react"
 import { motion, AnimatePresence } from "framer-motion"
-import { Application, extend, useApplication } from "@pixi/react"
+import { extend, useApplication } from "@pixi/react"
 import { Container, Sprite, Texture, Assets } from "pixi.js"
 import { FullScreen } from "@/components/Layout/FullScreen"
 import { useViewportSize } from "@/lib/viewport"
@@ -32,6 +32,7 @@ import GameContainer, { type GameSize } from "../components/GameContainer"
 import MessageBubble from "../components/MessageBubble"
 import CharacterSprite from "../components/CharacterSprite"
 import BackgroundSprite from "../components/BackgroundSprite"
+import { PixiApplication } from "@/engine/components/Screen"
 import { createScenarioResolver, type ScenarioResolver } from "@/engine/utils/assetResolver"
 import { bgmManager, playSe } from "@/engine/audio"
 import { defaultMessageBubbleStyle } from "../components/MessageBubble/defaults"
@@ -382,10 +383,10 @@ export function BasicSceneView() {
           className="relative w-full h-full"
           onClick={handleAdvance}
         >
-          {/* @pixi/react Application */}
+          {/* @pixi/react の Application(PixiApplication で包む) */}
           <div className="absolute inset-0">
             {gameSize.width > 0 && gameSize.height > 0 && (
-              <Application
+              <PixiApplication
                 width={gameSize.width}
                 height={gameSize.height}
                 backgroundColor={0x000000}
@@ -401,7 +402,7 @@ export function BasicSceneView() {
                   gameWidth={gameSize.width}
                   gameHeight={gameSize.height}
                 />
-              </Application>
+              </PixiApplication>
             )}
           </div>
 

@@ -4,8 +4,8 @@
 
 Firebase SDK のクライアント・サーバーの初期化と、各種のユーティリティ。閉じた lib(`package.json` の exports)で、外からは 3 つの入口だけで読む。
 
-- `@/lib/firebase`(入口 `.`、client でも server でも読める): 誤り `FirebaseNotConfiguredError`・`getFirebasePhoneAuthErrorMessage`・`hasFirebaseErrorCode`、鍵の正規化 `normalizeJsonString`(firebase-admin を読まない純粋な関数。`scripts/operations/storage/iam/iamGrant.ts` も読む)、設定の型 `FirebaseOverride` など
-- `@/lib/firebase/client`(入口 `./client`、読み込むとブラウザの SDK の app を初期化する): `app`・`auth`・`fstore`・`isFirebaseClientConfigured`・Analytics・メールのリンクと確認コードの処理
+- `@/lib/firebase`(入口 `.`、client でも server でも読める): client の設定済みの判定 `isFirebaseClientConfigured`(純粋、SDK を読まず初期化しない。サーバーの起動時の知らせの読み手 `@/lib/authBackend` も読む)・誤り `FirebaseNotConfiguredError`・`getFirebasePhoneAuthErrorMessage`・`hasFirebaseErrorCode`、鍵の正規化 `normalizeJsonString`(firebase-admin を読まない純粋な関数。`scripts/operations/storage/iam/iamGrant.ts` も読む)、設定の型 `FirebaseOverride` など
+- `@/lib/firebase/client`(入口 `./client`、読み込むとブラウザの SDK の app を初期化する): `app`・`auth`・`fstore`・`isFirebaseClientConfigured`(`.` と同じ物)・Analytics(根の layout が手で描く常駐の部品 `FirebaseAnalytics` も)・メールのリンクと確認コードの処理
 - `@/lib/firebase/server`(入口 `./server`、Admin SDK): `isFirebaseServerConfigured`・`getServerApp` / `Auth` / `Firestore` / `Storage`・Firebase Auth のユーザー操作
 - 設定: `config.ts`(既定 + 上書き `src/config/lib/firebase.config.ts`)。lib の中は env を読まない(Usage「設定」)
 - ファイル: [src/lib/storage](../storage/README.md)(Firebase Storage のクライアント SDK の経路は無い。リポ直下の `storage.rules` は全拒否)
@@ -80,7 +80,7 @@ localStorage.setItem('debug_mode', 'true');
 
 ##### ページビューの自動トラッキング
 
-`src/app/layout.tsx` に `<FirebaseAnalytics />` コンポーネントが配置されており、送ってよいとき（上の 3.）はルート遷移時に自動で `page_view` イベントが送信されます。同意が後から出たときは、その時点のページの `page_view` を 1 回送ります。`page_view` を送るのはこのコンポーネントだけで、初期化は `send_page_view: false`（gtag が初期化のときに自分で送る page_view を止める。止めないと最初のページが 2 回数えられる）。GA4 のプロパティの拡張計測「ブラウザの履歴イベントに基づくページの変更」が有効だと、遷移ごとに gtag も送る(page_view が 2 回数えられる)
+この lib の `FirebaseAnalytics`(`@/lib/firebase/client`、`client/FirebaseAnalytics.tsx`)を根の layout `src/app/layout.tsx` が手で 1 度だけ描いており(lib の常駐は根の layout が描く)、送ってよいとき（上の 3.）はルート遷移時に自動で `page_view` イベントが送信されます。同意が後から出たときは、その時点のページの `page_view` を 1 回送ります。`page_view` を送るのはこのコンポーネントだけで、初期化は `send_page_view: false`（gtag が初期化のときに自分で送る page_view を止める。止めないと最初のページが 2 回数えられる）。GA4 のプロパティの拡張計測「ブラウザの履歴イベントに基づくページの変更」が有効だと、遷移ごとに gtag も送る(page_view が 2 回数えられる)
 
 ```tsx
 // src/app/layout.tsx（設定済み）
@@ -159,20 +159,17 @@ useEffect(() => {
 
 ファイルの保存・読み取り・削除は `src/lib/storage`（[Storage の使い方](../storage/README.md)）。`getServerStorage()` を使うのはその GCS 実装（`src/lib/storage/server/gcs.ts`）と `scripts/operations/storage/` だけ。Firebase Storage のクライアント SDK の経路はありません（リポ直下の `storage.rules` は全拒否）。
 
-`@/lib/firebase/server`（`server/authAdmin.ts`。Firebase Auth ユーザー操作。`uid` は users の providerUid）
+`@/lib/firebase/server`（`server/authAdmin.ts`。Firebase Auth ユーザー操作。`uid` は Firebase のアカウントの id = その身元の subject）
 
 - `getAuthUser(uid)` — 存在しなければ null
 - `deleteAuthUser(uid)` / `disableAuthUser(uid)` / `enableAuthUser(uid)` / `revokeAuthTokens(uid)` — 対象ユーザーが既に存在しない場合は警告ログのみで正常終了
 
-### クライアント側ヘルパー(`@/lib/firebase/client`。Firebase Auth のメールのリンクと確認コード)
+### クライアント側ヘルパー(`@/lib/firebase/client`。Firebase Auth の確認コード)
 
-- `signInWithEmailLinkClient(email, link?)`(`client/signInWithEmailLinkClient.ts`): メールのリンクでサインインする。`link` を省くと今の URL
-- `checkActionCodeValidity(oobCode)`(`client/checkActionCodeValidity.ts`): リンクの `oobCode` が有効か。期限切れ・無効なら `false`
-- `getEmailChangeInfo(oobCode)` / `applyEmailChange(oobCode)`(`client/applyEmailChange.ts`): メールアドレスの変更のリンクの中身を読む(型 `EmailChangeInfo`、読めなければ null)/ 変更を確定する(成否を boolean)
 
 ### 誤り(`@/lib/firebase`。`errors.ts`)
 
-- `FirebaseNotConfiguredError(side)`: 未設定で触れたときの誤り。`side` = `"client"` | `"server"`
+- `FirebaseNotConfiguredError(side)`: 未設定で触れたときの誤り。`side` = `"client"` | `"server"`。共通の親 `BackendNotConfiguredError`(`@/lib/errors`)を継ぐ(`port` `"firebase"`、`missing` = client は `NEXT_PUBLIC_FIREBASE_API_KEY`・`NEXT_PUBLIC_FIREBASE_PROJECT_ID`、server は `MY_SERVICE_ACCOUNT_KEY`)
 - `getFirebasePhoneAuthErrorMessage(error, fallbackMessage)`: 電話番号の認証の Firebase エラーを日本語の文言にする
 - `hasFirebaseErrorCode(error, expectedCode)`: Firebase エラーのコードが `expectedCode` か(型ガード)
 
@@ -227,6 +224,10 @@ Google Analytics 4 では以下の推奨イベントを使用すると、自動�
 
 詳細: [GA4 推奨イベント](https://support.google.com/analytics/answer/9267735)
 
+## Extension
+
+- 外部サービスのセットアップ定義(lib setup の増設点 `setupServices`): `plugs/setupServices/firebase.ts`・`plugs/setupServices/gcpServiceAccount.ts`。字面だけ、一覧は生成物 `src/wiring/setup.ts`。手順のページ: docs/setup/services/firebase.md・docs/setup/services/gcpServiceAccount.md
+
 ## Internals
 
 ### 未設定モード(Firebase なしで起動する)
@@ -235,7 +236,7 @@ Google Analytics 4 では以下の推奨イベントを使用すると、自動�
 
 | 層 | 判定関数 | 未設定時の挙動 |
 |---|---|---|
-| client (`client/app.ts`) | `isFirebaseClientConfigured()`（設定の apiKey と projectId が非空。空白だけは空） | `app` は従来どおり生成（空設定でも throw しない）。`auth` と `fstore` は初期化せず、触れた瞬間に `FirebaseNotConfiguredError("client")` を投げる Proxy になる（`import { auth, fstore }` の形状は不変。`collection(fstore, …)` などの SDK 関数も同じエラーで即座に止まる） |
+| client (`client/app.ts`) | `isFirebaseClientConfigured()`（`client/configured.ts`。設定の要る 6 つ apiKey・authDomain・projectId・storageBucket・messagingSenderId・appId が非空。空白だけは空。空の鍵は `firebaseClientMissing()`） | `app` は従来どおり生成（空設定でも throw しない）。`auth` と `fstore` は初期化せず、触れた瞬間に `FirebaseNotConfiguredError("client")` を投げる Proxy になる（`import { auth, fstore }` の形状は不変。`collection(fstore, …)` などの SDK 関数も同じエラーで即座に止まる） |
 | server (`server/app.ts`) | `isFirebaseServerConfigured()`（`serviceAccountKey()` が非空。呼ぶたびに読む） | `getServerApp / getServerAuth / getServerFirestore / getServerStorage` が `FirebaseNotConfiguredError("server")` を投げる（遅延初期化なので import だけでは失敗しない） |
 
 - 判定は「未設定」だけ。設定済みで初期化・接続に失敗した場合は理由付きの Error / Firebase SDK のエラーになる（`DatabaseNotConfiguredError` と同じ線引き）

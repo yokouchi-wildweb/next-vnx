@@ -26,8 +26,8 @@ const LABELS = {
   deleted: "削除",
   renamed: "rename・移動",
   "inside-unit-add": "上流の単位(部品の棚・祖先の lib)の中への追加",
-  "core-add": "src/features/core/ の中への追加(受け口の項目以外。自分のドメインは src/features/<x> へ)",
-  "gate-add": "門番 src/featureGate/ の中への追加(受け口の項目以外。足せるのは rules/・alwaysOnExceptions/・required/ の <名前>.ts)",
+  "core-add": "src/domains/core/ の中への追加(受け口の項目以外。自分のドメインは src/domains/<x> へ)",
+  "gate-add": "門番 src/featureGate/ の中への追加(受け口の項目以外。足せるのは rules/・required/ の <名前>.ts)",
   "unit-clash": "基準の単位と同名の追加(x.ts と x.tsx・ファイルとフォルダ。別の名前にするか、丸ごと置き換えは <名前>.replace)",
   "override-own": "対象が基準に無い override(fork の項目は直接書き換える。override は上の Tier の項目にだけ)",
   "default-add": "親のファイルのあるフォルダへの <名前>.default.* の追加(既定はそこを作ったリポの物。fork は既定の上に重ねる側に書く、例 1 行スイッチの <名前>.replace)",
@@ -38,13 +38,15 @@ const LABELS = {
   "region-markers": "fork の区画の印が壊れている",
   "above-marker": "印より上の書き換え",
   "not-append": "基準の中身の書き換え(追記でない)",
+  "json-unparsed": "JSON として読めない(鍵を足すだけの JSON のファイル)",
+  "json-upstream-key": "上流の鍵を消したか上流の値を変えた(JSON は鍵を足すだけ)",
   debt: "upstream の負債の箇所(一時許可が要る)",
   "middle-tier": "中間 Tier 以下の物の書き換え・削除・rename(参考)",
-  picked: "親の緊急修正の pick(台帳の picked:)",
+  "upstream-version": "上流の版と同じ中身(基準・基準 + 先取り・基準から親の先端までの版)",
   "permit-same-as-base": "一時許可の残骸: 基準と同じに戻った",
   "permit-unused": "一時許可の残骸: 違反の無いファイル",
   lineage: ".claude/rules/lineage.md の並び・鍵の誤り",
-  self: "型 5 self の問題(project.md・behavior.md・repo.json)",
+  self: "型 5 self の問題(project.md・behavior.md・repo.json、持つなら vercel.json)",
 };
 
 /** @type {Readonly<Record<string, string | undefined>>} */
@@ -154,7 +156,7 @@ function print(result, { verbose }) {
     lines.push("", "違反(受け口へ移す・元に戻す・一時許可のどれかで片付ける):");
     for (const entry of violations) {
       const path = entry.from ? `${entry.from} → ${entry.path}` : entry.path;
-      lines.push(`  [${entry.reason}] ${path}${entry.clash ? `(基準の ${entry.clash} と同じ単位)` : ""}${entry.permit && entry.permit !== "none" ? ` — ${PERMIT_STATES[entry.permit]}` : ""}`);
+      lines.push(`  [${entry.reason}] ${path}${entry.clash ? `(基準の ${entry.clash} と同じ単位)` : ""}${entry.jsonKey ? `(鍵 ${entry.jsonKey})` : ""}${entry.permit && entry.permit !== "none" ? ` — ${PERMIT_STATES[entry.permit]}` : ""}`);
       lines.push(`    許可の下書き: ${entry.permitDraft}`);
     }
   }

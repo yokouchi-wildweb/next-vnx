@@ -24,12 +24,12 @@ Next.jsベースのビジュアルノベルエンジン + エコシステム（S
 
 ```
 ┌─────────────────────────────────────────────────────────┐
-│  DDD 8層アーキテクチャ（features/）                       │
+│  DDD 8層アーキテクチャ（domains/）                        │
 │  → スタジオ機能、データ永続化、認証、API                   │
 │                                                         │
-│  features/project/    # プロジェクトCRUD                  │
-│  features/scenario/   # シナリオデータ管理                 │
-│  features/asset/      # アセット管理                      │
+│  domains/project/     # プロジェクトCRUD                  │
+│  domains/scenario/    # シナリオデータ管理                 │
+│  domains/asset/       # アセット管理                      │
 └─────────────────────────────────────────────────────────┘
                           │
                           │ データを渡す
@@ -53,7 +53,7 @@ next-vnx/
 │   │   ├── lab/              # 実験場（画面モック）
 │   │   └── play/[projectId]/ # ゲーム実行
 │   ├── engine/               # VNエンジン（DDD外）
-│   └── features/             # DDD層（スタジオ機能）
+│   └── domains/              # DDD層（スタジオ機能）
 ├── game/                     # サンプルゲームデータ
 │   ├── config.json
 │   ├── characters/

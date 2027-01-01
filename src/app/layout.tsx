@@ -7,15 +7,15 @@ import { buildSiteThemeBootstrapScript, siteThemeConfig, SiteThemeSync } from "@
 import { GlobalScreenLoader } from "@/lib/globalLoader";
 import { GlobalToast, RedirectToastProvider } from "@/lib/toast";
 import { ViewportHeightWatcher } from "@/lib/viewport";
-import { Block } from "@/components/Layout/Block";
 import { MicrosoftClarity } from "@/lib/clarity";
-import { GoogleTag } from "@/wiring/GoogleTag";
+import { FirebaseAnalytics } from "@/lib/firebase/client";
+import { GoogleTag } from "@/wiring/googleTag";
 import { business } from "@/business";
 import { AppProviders } from "@/wiring/AppProviders";
 import { clientGateState } from "@/featureGate";
 
 import { ROOT_LAYOUT_CONFIG } from "./_layout/config";
-import { FirebaseAnalytics } from "./_mounts/FirebaseAnalytics";
+import { RootMounts } from "./_layout/RootMounts";
 
 // viewport は root の枠の設定(src/app/_layout/config.ts、上書き src/config/layout/root.config.ts)
 export const viewport: Viewport = ROOT_LAYOUT_CONFIG.viewport;
@@ -79,7 +79,10 @@ export default function RootLayout({
       </head>
 
       <body suppressHydrationWarning className="antialiased font-sans">
-        <SiteThemeSync />
+        {/* 殻の外へ: URL を読む葉(usePathname)は request ごとに流し込む。fallback null = 見た目は変えない */}
+        <Suspense fallback={null}>
+          <SiteThemeSync />
+        </Suspense>
         <Suspense fallback={null}>
           <FirebaseAnalytics />
         </Suspense>
@@ -92,12 +95,19 @@ export default function RootLayout({
         <GlobalToast />
         {/* Provider の入れ子は src/wiring/AppProviders.tsx(Tooltip → reCAPTCHA → 認証セッション → 管理コマンド → 画像ビューア) */}
         {/* 門番の client への受け渡し: 利用者の枠の値をここで計算して渡す(管理の枠は admin の守りの layout が包み直す) */}
-        <AppProviders gate={clientGateState("user")}>
-          {children}
-        </AppProviders>
-        <RedirectToastProvider />
-        {/* Firebase Phone Auth用reCAPTCHAコンテナ（モーダル外に配置が必要） */}
-        <Block id="phone-verification-recaptcha" />
+        {/* Provider の入れ子は殻に入る(本体で request を読まない)。枠と本文(children)は request ごとに流し込む */}
+        {/* 境界は入れ子ごと包む: 認証セッションの読み(getSessionUser の promise、印がある時は connection() を待つ)を
+            境界の内側で始める(Next の文書の形: 要求を読む promise は境界の内側で作る)。入れ子は DOM を出さないので殻は同じ */}
+        <Suspense fallback={null}>
+          <AppProviders gate={clientGateState("user")}>
+            {children}
+            {/* 根の常駐の部品(点 rootMounts: <ドメイン>/plugs/rootMounts/、門番で絞る。lib の常駐は上で手で描く、D362) */}
+            <RootMounts />
+          </AppProviders>
+        </Suspense>
+        <Suspense fallback={null}>
+          <RedirectToastProvider />
+        </Suspense>
       </body>
     </html>
   );

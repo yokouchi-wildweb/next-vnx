@@ -14,9 +14,14 @@
 //   pnpm db:push:check -- --env production     # 本番を読むだけ(確認なし。向き先と印は共通の守り scripts/runner/guard で確かめる)
 //   pnpm db:push:check -- --allow-defaults     # SET/DROP DEFAULT 行だけを無視 (fork 固有の default 事情向け退避口)
 //
+// 改名の問い: drizzle-kit が「作成か改名か」を端末で問うと、TTY のない実行(エージェント・CI・< /dev/null)では終わらない。
+// stdin が TTY でないときは問いの出力を見つけた時点で、対象の名前と改名元の候補(と名指す notice の行)を出して exit 1。
+// 答えは選ばない(読むだけ)。TTY があれば今まで通り問いに答えられる(答えても差分の計算だけで DB には書かない)。
+//
 // 前提: drizzle-kit/api の pushSchema はバインドパラメータを捨てるバグがあるため、
 // patches/drizzle-kit@*.patch で修正済み (pnpm install で自動適用)。詳細: scripts/structure/registry/README.md
 import { guardEntry } from "../../runner/guard";
+import { stopOnPromptWithoutTty } from "./lib.promptStop";
 
 // 共通の守り(読むだけ): 向き先(既定は開発)と段階の印
 const { envFile } = guardEntry({ write: false, what: "pnpm db:push:check" });
@@ -47,6 +52,7 @@ const main = async () => {
   const client = postgres(databaseUrl, { prepare: false, max: 1 });
   const db = drizzle(client);
 
+  stopOnPromptWithoutTty("check");
   try {
     // pushSchema は差分計算のみ。返される apply() は呼ばない (読み取り専用)
     const result = await pushSchema(gate.imports, db, undefined, gate.tablesFilter);

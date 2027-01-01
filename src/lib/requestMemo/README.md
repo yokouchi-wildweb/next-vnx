@@ -11,7 +11,7 @@
 ### CRUD サービスで使う
 
 ```ts
-// features/<domain>/services/server/drizzleBase.ts
+// domains/<domain>/services/server/<registration>Base.ts
 export const base = createCrudService(SomeTable, {
   requestMemo: true, // get のメモ化 + 全書き込みメソッドの自動 invalidate
 });
@@ -20,7 +20,7 @@ export const base = createCrudService(SomeTable, {
 - `get(id)`(オプションなし呼び出しのみ)がリクエストスコープでメモ化される
 - `update` / `delete` / `bulkUpdate` など全書き込みメソッドが完了時に自動でメモを破棄する
 - 生 SQL に落ちる前に: システム管理カラムの更新・SQL 式(アトミック加算等)・WHERE 条件の一括更新は `systemUpdate` / `systemBulkUpdateByQuery` / `bulkUpdateByQuery`(`src/lib/crud/README.md`)で正規経路のまま書ける
-- 採用例: user・setting の drizzleBase
+- 採用例: user・setting の土台(userBase・settingBase)
 
 ### 手で配線する
 
@@ -40,7 +40,7 @@ memo.invalidate("some-id"); // または memo.invalidateAll()
 ### どの読み取りをメモ化するか
 
 - 向く物: キーが同じなら同一リクエスト内で同じ結果が返るべき読み取り(id 指定の get、シングルトン設定)で、独立した複数のサブシステムから繰り返し呼ばれ、書き込みのパスが有限で invalidate を漏れなく配線できる物
-- 向かない物: list / search / count の結果(パラメータ空間が広くヒット率が低い。形状もオプション依存)・リクエストをまたいで共有したいキャッシュ(→ `withAnalyticsCache` 等の別基盤)・リアルタイム性が要る値のポーリング
+- 向かない物: list / search / count の結果(パラメータ空間が広くヒット率が低い。形状もオプション依存)・リクエストをまたいで共有したいキャッシュ(→ サービスの `cached`、`src/lib/crud/README.md`「cached」)・リアルタイム性が要る値のポーリング
 
 ## API
 
@@ -72,4 +72,4 @@ memo.invalidate("some-id"); // または memo.invalidateAll()
 ## Related
 
 - CRUD サービス(システム更新・一括更新): `src/lib/crud/README.md`
-- リクエストをまたぐキャッシュ: `src/features/core/analytics/README.md`
+- リクエストをまたぐキャッシュ: `src/domains/core/analytics/README.md`

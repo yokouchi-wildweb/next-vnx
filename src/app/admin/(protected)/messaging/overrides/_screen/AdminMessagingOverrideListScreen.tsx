@@ -5,24 +5,23 @@
 
 import AdminPage from "@/app/admin/_layout/AdminPage";
 import { Section } from "@/components/Layout/Section";
-import type { ScreenProps } from "@/lib/screens";
-import { AdminMessagingSectionTabs } from "@/features/core/messaging/components/AdminMessagingSectionTabs";
-import { AdminMessageOverrideList } from "@/features/core/messaging/components/AdminMessageOverrideList";
+import { AdminMailSettingsButton } from "@/domains/core/messaging/components/AdminMailSettings";
+import { AdminMessagingSectionTabs } from "@/domains/core/messaging/components/AdminMessagingSectionTabs";
+import { AdminMessageOverrideList } from "@/domains/core/messaging/components/AdminMessageOverrideList";
+import { createScreen } from "@/wiring/screen";
 
 import { loadAdminMessagingOverrideListScreen } from "./loader";
 
-export const metadata = {
-  title: "システム通知",
-};
-
-export async function AdminMessagingOverrideListScreen(props: ScreenProps) {
-  await loadAdminMessagingOverrideListScreen(props);
-
-  return (
-    <AdminPage title="システム通知" center={<AdminMessagingSectionTabs variant="header" />}>
+export const { Screen: AdminMessagingOverrideListScreen, generateMetadata } = createScreen({
+  load: loadAdminMessagingOverrideListScreen,
+  render: () => (
+    <AdminPage title="システム通知" center={<AdminMessagingSectionTabs variant="header" />} actions={<AdminMailSettingsButton />}>
       <Section>
         <AdminMessageOverrideList />
       </Section>
     </AdminPage>
-  );
-}
+  ),
+  metadata: {
+    title: "システム通知",
+  },
+});

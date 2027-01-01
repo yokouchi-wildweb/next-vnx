@@ -19,8 +19,6 @@ type FakeDbUser = {
   role: string;
   status: string;
   isDemo: boolean;
-  providerType: string;
-  providerUid: string;
   name: string | null;
   sessionsInvalidatedAt: Date | null;
 };
@@ -29,10 +27,10 @@ let dbUser: FakeDbUser | null = null;
 // Factory は next/headers の cookies() から利用者を解く。テストではリクエストの Cookie をここに置いて渡す
 let requestCookie: string | null = null;
 
-mock.module("@/features/core/user/services/server/finders/findUserById", {
+mock.module("@/domains/core/user/services/server/finders/findUserById", {
   namedExports: { findUserById: async (id: string) => (dbUser && dbUser.id === id ? dbUser : null) },
 });
-mock.module("@/features/core/auth/services/server/session/getTokenOnlySession", {
+mock.module("@/domains/core/auth/services/server/session/getTokenOnlySession", {
   namedExports: { getTokenOnlySession: async () => null },
 });
 mock.module("next/headers", {
@@ -46,13 +44,13 @@ mock.module("next/headers", {
     }),
   },
 });
-mock.module("@/features/core/rateLimit/services/server/wrappers/rateLimitHelper", {
+mock.module("@/domains/core/rateLimit/services/server/wrappers/rateLimitHelper", {
   namedExports: { checkRateLimit: async () => ({ allowed: true }) },
 });
 
 const { signUserToken, verifyUserToken, SESSION_DEFAULT_MAX_AGE_SECONDS } = await import("@/lib/jwt");
-const { demoConfig } = await import("@/features/core/demo/config");
-const { AUTH_SESSION_COOKIE_NAME } = await import("@/features/core/auth/constants/session");
+const { demoConfig } = await import("@/domains/core/demo/config");
+const { AUTH_SESSION_COOKIE_NAME } = await import("@/domains/core/auth/constants/session");
 const { GET } = await import("./route.ts");
 
 const baseUser = (): FakeDbUser => ({
@@ -60,12 +58,11 @@ const baseUser = (): FakeDbUser => ({
   role: "user",
   status: "active",
   isDemo: false,
-  providerType: "email",
-  providerUid: "uid-1",
   name: "taro",
   sessionsInvalidatedAt: null,
 });
 
+// 運ぶ値(auth_time・amr・idn、D105)は必須: 無いトークンは受け付けない(デモだけ idn を載せない)
 async function tokenFor(claims: Partial<FakeDbUser>, issuedAt?: Date): Promise<string> {
   const user = { ...baseUser(), ...claims };
   const { token } = await signUserToken({
@@ -74,9 +71,10 @@ async function tokenFor(claims: Partial<FakeDbUser>, issuedAt?: Date): Promise<s
       role: user.role,
       status: user.status,
       isDemo: user.isDemo,
-      providerType: user.providerType,
-      providerUid: user.providerUid,
       name: user.name,
+      auth_time: Math.floor((issuedAt ?? new Date()).getTime() / 1000),
+      amr: ["pwd"],
+      ...(user.isDemo ? {} : { idn: { iss: "local", sub: user.id } }),
     },
     options: issuedAt ? { issuedAt } : undefined,
   });

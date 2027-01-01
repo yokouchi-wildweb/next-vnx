@@ -3,13 +3,14 @@
 import { NextResponse } from "next/server";
 
 import { createApiRoute } from "@/wiring/apiRoute";
-import { purchaseRequestService } from "@/features/core/purchaseRequest/services/server/purchaseRequestService";
+import { eventIdOfBody, payloadOfBody, providerEventService } from "@/domains/core/providerEvent/services/server";
+import { purchaseRequestService } from "@/domains/core/purchaseRequest/services/server/purchaseRequestService";
 import { isDomainError } from "@/lib/errors";
 import {
   getPaymentProvider,
   type PaymentProviderName,
-} from "@/features/core/purchaseRequest/services/server/payment";
-import { purchaseRequestConfig } from "@/features/purchaseRequest/config";
+} from "@/domains/core/purchaseRequest/services/server/payment";
+import { purchaseRequestConfig } from "@/domains/purchaseRequest/config";
 
 /**
  * 設定済みプロバイダ名の集合（purchaseRequest/config.ts の payment から動的に導出）
@@ -55,10 +56,15 @@ async function verifySignature(
  * 決済プロバイダからの Webhook。
  * 認可: 呼び手は利用者でなくプロバイダなので access "public"。真正性はハンドラで provider の署名を検証して確かめる
  * （署名が無効なら何もしない）。利用者の決済の確定はここと status route（本人照合 + provider 照会）が守る。
+ * 署名の後に受け取りの記録（providerEvent、provider "payment:<提供元>"）を書いてから処理する。決済の契約は出来事の id を渡さないので
+ * 出来事の id = 生の本文の sha256（同じ本文の再送 = 重複。契約が出来事の id を持てば置き換える）。処理済みの重複は処理せず 200。
+ * 処理を終えた（200 で答えた）記録に処理済みの印を付け、500（提供元に送り直させる）は付けない。厳しい段でも処理する（決済の完了、"always"）
  */
 export const POST = createApiRoute(
   {
     operation: "POST /api/webhook/payment",
+    // 決済の完了の通知は止めない: 厳しい段（切り替えの凍結）でも受ける（止めると進行中の支払いの完了を取りこぼす。D24）
+    maintenance: "always",
     operationType: "write",
     access: "public",
     skipForDemo: false,
@@ -92,17 +98,30 @@ export const POST = createApiRoute(
       );
     }
 
-    // 2. Webhook 処理
+    // 2. 受け取りの記録（処理済みの重複は処理しない）
+    const rawBody = await req.clone().text();
+    const receipt = await providerEventService.recordReceipt({
+      provider: `payment:${providerName}`,
+      eventId: eventIdOfBody(rawBody),
+      payload: payloadOfBody(rawBody),
+    });
+    if (receipt.processed) {
+      return NextResponse.json({ success: true, message: "処理済みの通知です。" }, { status: 200 });
+    }
+
+    // 3. Webhook 処理（200 で答えた物に処理済みの印）
     try {
       const result = await purchaseRequestService.handleWebhook({
         request: req.clone(),
         providerName,
         webhookSignature: signatureResult.signature,
       });
+      await providerEventService.markProcessed(receipt.id);
       return result;
     } catch (error) {
       // Webhook は全ケースで 200 を返す（プロバイダーのリトライストームを防止）
       if (isDomainError(error)) {
+        await providerEventService.markProcessed(receipt.id);
         if (error.status === 404) {
           console.warn("Webhook received for unknown session");
           return NextResponse.json(

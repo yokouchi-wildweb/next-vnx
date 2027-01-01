@@ -1,27 +1,28 @@
 // src/lib/districtMap/read.mjs
-// 地区の地図の読み手(目録 D1・D2・D12)。木を歩いて 4 種の地区を見つけ、各地区の欄を字面で読む。
+// 地区の地図の読み手(目録 D1・D2・D12)。木を歩いて種類の表(kinds.mjs KINDS、7 種類)の地区を見つけ、各地区の欄を字面で読む。
 // ファイルの読み方は注入する(source.listDir・source.readText)。node:fs で今の木を読む入口は ./node.mjs。
-// 宣言は今の置き場が正本(domain.json・domainEntry・extensionPoints・門の規則・frame:・CATALOG.md)。この読み手は写しを持たない。
+// 宣言は今の置き場が正本(domain.json・entities/<登録名>/entity.json・extensionPoints・門の規則・frame:・CATALOG.md)。この読み手は写しを持たない。
 // 載せない物(目録 D8・D12): 値・access・関数・門の pathPatterns と enabled・受け口の項目の一覧・所有(どのリポの物か)。
 
 import { listLibsFrom } from "../libPackage/index.mjs";
 import { readDeclaration } from "./declarations.mjs";
-import { readDomainEntry, readFeatureRequirements, readFrameName, readRuleDomains, readTableNames } from "./fields.mjs";
+import { overrideGlobOf } from "./extensionNames.mjs";
+import { readFeatureRequirements, readFrameName, readRuleDomains, readTableNames } from "./fields.mjs";
 import {
   APP_ROOT,
   CONFIG_FILE,
   CORE_DIR_NAME,
   DISTRICT_KINDS,
-  DOMAIN_ENTRY_FILE,
-  DOMAIN_JSON_FILE,
-  FEATURES_ROOT,
+  DOMAINS_ROOT,
   GATE_RULES_DIR,
   LAYOUT_DIR_NAME,
   LIB_ROOT,
-  PROXIES_DIR,
   RECEPTACLE_FILE,
+  SINGLE_DIR_KINDS,
   SKIP_DIRS,
   UI_CONFIG_FILE,
+  isFrameLayoutSwitch,
+  kindPointsOf,
   overridePathOf,
   uiOverridePathOf,
 } from "./kinds.mjs";
@@ -29,13 +30,14 @@ import {
 /**
  * @typedef {{ listDir: (rel: string) => { name: string, isDir: boolean }[], readText: (rel: string) => string | null }} DistrictSource
  *   listDir = フォルダの直下(無ければ [])、readText = ファイルの本文(無ければ null)。パスはリポジトリ直下からの相対(/ 区切り)
- * @typedef {{ path: string, exists: boolean }} FileSlot
+ * @typedef {{ path: string | null, exists: boolean }} FileSlot path null = その種類は上書きを持たない(種類の表の override)
  * @typedef {{
- *   kind: "features" | "lib" | "frame" | "proxies", name: string, core: boolean | null, dir: string,
+ *   kind: DistrictKind, name: string, core: boolean | null, dir: string,
  *   domainJson: boolean | null, generate: boolean | null, config: FileSlot, override: FileSlot, uiConfig: FileSlot, uiOverride: FileSlot, apiKeys: string[], tables: string[], requires: string[],
- *   gates: string[], receptacles: string[], frame: string | null,
+ *   gates: string[], alwaysOpen: boolean, receptacles: string[], frame: string | null, forkCan: ForkCan[],
  *   featureRequirements: { key: string, feature: string, off: unknown, element?: true }[],
  * }} District
+ * @typedef {{ point: string, change: string, where: string }} ForkCan fork がこの地区にできること 1 つ(種類の点 + 地区の宣言の点、D35)。where = fork が書くファイルの glob
  * @typedef {(typeof DISTRICT_KINDS)[number]} DistrictKind
  * @typedef {{ kind: DistrictKind, name: string, core: boolean | null, dir: string }} FoundDistrict 見つけただけの地区(欄を読む前)
  *   featureRequirements = 持ち主の config.ts の機能を要する値の宣言(設定 D110。判定は門番の検査 src/featureGate/checks/featureRequirements.ts)
@@ -97,13 +99,13 @@ export const configSlotsOf = (district) => ({
 function discover(source, problems) {
   /** @type {FoundDistrict[]} */
   const found = [];
-  for (const entry of dirsOf(source, FEATURES_ROOT)) {
+  for (const entry of dirsOf(source, DOMAINS_ROOT)) {
     if (entry.name.startsWith("_")) continue;
     if (entry.name === CORE_DIR_NAME) {
-      for (const core of dirsOf(source, join(FEATURES_ROOT, CORE_DIR_NAME))) {
-        if (!core.name.startsWith("_")) found.push({ kind: "features", name: core.name, core: true, dir: join(FEATURES_ROOT, CORE_DIR_NAME, core.name) });
+      for (const core of dirsOf(source, join(DOMAINS_ROOT, CORE_DIR_NAME))) {
+        if (!core.name.startsWith("_")) found.push({ kind: "domains", name: core.name, core: true, dir: join(DOMAINS_ROOT, CORE_DIR_NAME, core.name) });
       }
-    } else found.push({ kind: "features", name: entry.name, core: false, dir: join(FEATURES_ROOT, entry.name) });
+    } else found.push({ kind: "domains", name: entry.name, core: false, dir: join(DOMAINS_ROOT, entry.name) });
   }
   // lib の見つけ方は libPackage の決まり 1 つ(二重に解かない、L1.14)
   for (const name of listLibsFrom(source.listDir)) found.push({ kind: "lib", name, core: null, dir: join(LIB_ROOT, name) });
@@ -126,11 +128,12 @@ function discover(source, problems) {
     }
   };
   walkApp(APP_ROOT);
-  // proxies の地区 = src/proxies の直下のテーマのフォルダのうち config.ts を持つ物(1 テーマ 1 地区、設定 D93。上流は demo だけ)
-  for (const entry of dirsOf(source, PROXIES_DIR)) {
-    if (SKIP_DIRS.includes(entry.name)) continue;
-    const dir = `${PROXIES_DIR}/${entry.name}`;
-    if (source.readText(join(dir, CONFIG_FILE)) !== null) found.push({ kind: "proxies", name: entry.name, core: null, dir });
+  // src 直下の 1 地区の種類(featureGate・registry・wiring、D8・D9): フォルダがあれば 1 地区(名前 = フォルダ名)
+  for (const k of SINGLE_DIR_KINDS) {
+    const dir = k.dir ?? "";
+    const name = dir.slice(dir.lastIndexOf("/") + 1);
+    const kind = /** @type {(typeof DISTRICT_KINDS)[number]} */ (k.kind);
+    if (dirsOf(source, dir.slice(0, dir.length - name.length - 1)).some((e) => e.name === name)) found.push({ kind, name, core: null, dir });
   }
   return found;
 }
@@ -149,11 +152,11 @@ function nameProblems(found) {
     for (const d of found.filter((x) => x.kind === kind)) byName.set(d.name, [...(byName.get(d.name) ?? []), d]);
     for (const [name, same] of byName) {
       if (same.length < 2) continue;
-      if (kind === "features") {
+      if (kind === "domains") {
         const core = same.find((d) => d.core);
         const others = same.filter((d) => !d.core).map((d) => d.dir);
         problems.push(
-          `features の地区の名前 ${name} が重なる: core の ${core?.dir ?? "-"} と業務の ${others.join("・")}。core は Tier1 が足した物なので、業務のドメイン(fork か中間の Tier が足した側)を改名する(目録 D3・D17)`,
+          `domains の地区の名前 ${name} が重なる: core の ${core?.dir ?? "-"} と業務の ${others.join("・")}。core は Tier1 が足した物なので、業務のドメイン(fork か中間の Tier が足した側)を改名する(目録 D3・D17)`,
         );
       } else if (kind === "frame") {
         problems.push(`枠の名前 ${name} が重なる: ${same.map((d) => `${d.dir}/${CONFIG_FILE}`).join("・")}。後から足した側の frame: を別の名前にする(目録 D17)`);
@@ -166,7 +169,7 @@ function nameProblems(found) {
 /**
  * 門の規則の features → 地区の dir ごとの規則の名前
  * @param {DistrictSource} source
- * @param {Map<string, string>} featuresByFolder src/features からの相対 → 地区の dir
+ * @param {Map<string, string>} featuresByFolder src/domains からの相対 → 地区の dir
  * @param {string[]} problems
  * @returns {Map<string, string[]>}
  */
@@ -181,7 +184,7 @@ function readGates(source, featuresByFolder, problems) {
     problems.push(...read.problems);
     for (const folder of read.domains) {
       const dir = featuresByFolder.get(folder.replace(/\/+$/, ""));
-      if (!dir) problems.push(`${path}: domains の ${folder} に当たる features の地区が無い`);
+      if (!dir) problems.push(`${path}: domains の ${folder} に当たる domains の地区が無い`);
       else gates.set(dir, [...(gates.get(dir) ?? []), rule]);
     }
   }
@@ -189,12 +192,24 @@ function readGates(source, featuresByFolder, problems) {
 }
 
 /**
+ * ドメインの宣言の読み手(lib/domain の宣言の読み込みの部品。この lib の "." は lib/domain を読まず、渡されて使う:
+ * 入口 "./node" の readDistrictMapAt が lib/domain の "./node" から渡す。型だけをそこから読む)
+ * @typedef {{
+ *   readDomain: typeof import("../domain/node.mjs").readDomain,
+ *   isGeneratedRegistration: typeof import("../domain/node.mjs").isGeneratedRegistration,
+ *   isRegisteredRegistration: typeof import("../domain/node.mjs").isRegisteredRegistration,
+ * }} DomainDeclarationReader
+ */
+
+/**
  * 地区の地図を読む
  * @param {DistrictSource} source
+ * @param {DomainDeclarationReader} declarations ドメインの宣言の読み手(lib/domain の readDomain・isGeneratedRegistration・isRegisteredRegistration)
  * @returns {{ districts: District[], problems: string[], tableFiles: { name: string, file: string, dir: string }[], tableProblems: string[] }}
- *   districts の並び = 種類(DISTRICT_KINDS の順)→ 名前。tableFiles = features の地区の表と定義ファイル(パス順 → 出現順。schemaRegistry が定義ファイルを使う。jsonl には載せない)、tableProblems = 表名を字面で読めない問題だけ(problems にも入る)
+ *   districts の並び = 種類(DISTRICT_KINDS の順)→ 名前。tableFiles = domains の地区の表と定義ファイル(パス順 → 出現順。schemaRegistry が定義ファイルを使う。jsonl には載せない)、tableProblems = 表名を字面で読めない問題だけ(problems にも入る)
  */
-export function readDistrictMap(source) {
+export function readDistrictMap(source, declarations) {
+  const { readDomain, isGeneratedRegistration, isRegisteredRegistration } = declarations;
   /** @type {string[]} */
   const problems = [];
   /** @type {{ name: string, file: string, dir: string }[]} */
@@ -203,8 +218,8 @@ export function readDistrictMap(source) {
   const tableProblems = [];
   const found = discover(source, problems);
   problems.push(...nameProblems(found));
-  // 規則の features は src/features からの相対("core/<d>" か "<d>")
-  const featuresByFolder = new Map(found.filter((d) => d.kind === "features").map((d) => [d.dir.slice(FEATURES_ROOT.length + 1), d.dir]));
+  // 規則の features は src/domains からの相対("core/<d>" か "<d>")
+  const featuresByFolder = new Map(found.filter((d) => d.kind === "domains").map((d) => [d.dir.slice(DOMAINS_ROOT.length + 1), d.dir]));
   const gates = readGates(source, featuresByFolder, problems);
   /** @type {Map<string, string[]>} */
   const apiKeyOwners = new Map();
@@ -221,17 +236,20 @@ export function readDistrictMap(source) {
       domainJson: null,
       generate: null,
       config: { path: configPath, exists: source.readText(configPath) !== null },
-      override: { path: overridePath, exists: source.readText(overridePath) !== null },
+      override: { path: overridePath, exists: overridePath !== null && source.readText(overridePath) !== null },
       // 描画専用の config と上書き(設定 D38、L1.18)。持つ地区だけ exists: true
       uiConfig: { path: uiConfigPath, exists: source.readText(uiConfigPath) !== null },
-      uiOverride: { path: uiOverridePath, exists: source.readText(uiOverridePath) !== null },
+      uiOverride: { path: uiOverridePath, exists: uiOverridePath !== null && source.readText(uiOverridePath) !== null },
       apiKeys: [],
       tables: [],
       requires: [],
       gates: [...new Set(gates.get(d.dir) ?? [])].sort(),
+      // 常設の明示の宣言(地区の extensionPoints.ts の export const alwaysOpen = true、D22・D53)。domains だけ
+      alwaysOpen: false,
       receptacles: [],
       frame: d.kind === "frame" ? d.name : null,
       featureRequirements: [],
+      forkCan: [],
     };
     // 機能を要する値の宣言(持ち主の config.ts の export const featureRequirements、設定 D110)
     const configText = source.readText(configPath);
@@ -240,27 +258,18 @@ export function readDistrictMap(source) {
       problems.push(...read.problems);
       district.featureRequirements = read.requirements;
     }
-    if (d.kind === "features") {
-      // domain.json の有無と generate(省略 = true、domain.json なし = null。生成器 pnpm generate domain が書き直すか、L1.15)
-      const domainJsonPath = join(d.dir, DOMAIN_JSON_FILE);
-      const domainJsonText = source.readText(domainJsonPath);
-      district.domainJson = domainJsonText !== null;
-      if (domainJsonText !== null) {
-        try {
-          district.generate = JSON.parse(domainJsonText).generate !== false;
-        } catch (error) {
-          problems.push(`${domainJsonPath}: JSON として読めない(${error instanceof Error ? error.message : String(error)})`);
-        }
-      }
-      const entryPath = join(d.dir, DOMAIN_ENTRY_FILE);
-      const entryText = source.readText(entryPath);
-      if (entryText !== null) {
-        const read = readDomainEntry(entryPath, entryText);
-        problems.push(...read.problems);
-        district.apiKeys = read.keys;
-        district.requires = read.requires;
-        for (const key of read.keys) apiKeyOwners.set(key, [...(apiKeyOwners.get(key) ?? []), d.dir]);
-      }
+    if (d.kind === "domains") {
+      // 宣言(domain.json)の有無と generate(登録の entity.json の generate。生成する登録が 1 つでもあれば true、宣言なし = null。
+      // 生成器 pnpm generate domain が書き直すか、L1.15・D337)。読むのは宣言の読み込みの部品だけ(D335)
+      const declaration = readDomain(source, d.name);
+      district.domainJson = declaration.domain !== null;
+      if (declaration.domain !== null) district.generate = declaration.registrations.some(isGeneratedRegistration);
+      problems.push(...declaration.problems.filter((problem) => problem.includes("JSON として読めない")));
+      // 汎用 API・表の資源の名前 = 登録表に出す登録(registered が false でない)の登録名、requires = その登録の entity.json の requires(D336)
+      const registered = declaration.registrations.filter(isRegisteredRegistration);
+      district.apiKeys = registered.map((registration) => registration.name);
+      district.requires = [...new Set(registered.flatMap((registration) => (Array.isArray(registration.entity?.requires) ? registration.entity.requires : [])))];
+      for (const key of district.apiKeys) apiKeyOwners.set(key, [...(apiKeyOwners.get(key) ?? []), d.dir]);
       for (const path of files.filter((f) => SOURCE_FILE.test(f) && !TEST_FILE.test(f)).sort()) {
         const read = readTableNames(path, source.readText(path) ?? "");
         problems.push(...read.problems);
@@ -269,22 +278,66 @@ export function readDistrictMap(source) {
         for (const name of read.tables) tableFiles.push({ name, file: path, dir: d.dir });
       }
     }
+    // fork ができること(宣言 2 段、D35): 種類の点(kinds.mjs kindPointsOf)→ 地区の宣言の点
+    for (const k of kindPointsOf(d.kind)) {
+      if ((k.when === "config" && !district.config.exists) || (k.when === "configUi" && !district.uiConfig.exists)) continue;
+      const where = k.where(d);
+      if (k.when === "layoutSwitch" && !isFrameLayoutSwitch(source.readText(where) ?? "")) continue;
+      district.forkCan.push({ point: k.point, change: k.change, where });
+    }
+    // 常設: 地区の直下の extensionPoints.ts の宣言(domains だけ。ほかの種類の宣言は declarations.mjs の pointsFromFiles が止める)
+    if (d.kind === "domains") {
+      const ownPath = join(d.dir, RECEPTACLE_FILE);
+      const ownText = source.readText(ownPath);
+      district.alwaysOpen = ownText !== null && readDeclaration(ownPath, ownText).alwaysOpen === true;
+      // 規則に載る(閉じられる)か常設の宣言か、どちらか 1 つ(D53: 規則の domains に常設を載せたら止める・暗黙の常設は無い)
+      if (district.alwaysOpen && district.gates.length > 0) {
+        problems.push(`${ownPath}: ${d.name} は常設の宣言(alwaysOpen)があるのに規則 ${district.gates.join("・")} が domains に載せている(常設は閉じない。規則から外すか宣言を消す)`);
+      }
+      if (!district.alwaysOpen && district.gates.length === 0) {
+        problems.push(`${d.dir}: ${d.name} はどの規則の domains にも載らず常設の宣言も無い(閉じられるなら機能の規則に載せる、常に開くなら ${ownPath} に export const alwaysOpen = true)`);
+      }
+    }
     // 受け口: 地区の中の extensionPoints.ts の点の名前(宣言の誤りは pnpm check extensions が出すので、ここでは読めた点だけ)
     for (const path of files.filter((f) => f.endsWith(`/${RECEPTACLE_FILE}`)).sort()) {
-      district.receptacles.push(...Object.keys(readDeclaration(path, source.readText(path) ?? "").points));
+      const owner = path.slice(0, path.lastIndexOf("/"));
+      const points = readDeclaration(path, source.readText(path) ?? "").points;
+      district.receptacles.push(...Object.keys(points));
+      for (const [name, spec] of Object.entries(points)) {
+        const where = forkWhereOf(owner, name, spec);
+        if (where !== null) district.forkCan.push({ point: name, change: String(spec.change), where });
+      }
     }
     district.receptacles.sort();
     return district;
   });
 
-  // domainEntry のキーは全 tier で一意(汎用 API・表の資源の名前、目録 D4)
+  // 登録表のキー(登録名)は全 tier で一意(汎用 API・表の資源の名前、目録 D4)
   for (const [key, dirs] of apiKeyOwners) {
-    if (dirs.length > 1) problems.push(`domainEntry のキー ${key} が ${dirs.join("・")} で重なる(汎用 API の名前は一意。後から足した側のキーを変える)`);
+    if (dirs.length > 1) problems.push(`登録名 ${key} が ${dirs.join("・")} で重なる(汎用 API の名前は一意。後から足した側の登録名を変える)`);
   }
   const order = (/** @type {District} */ d) => DISTRICT_KINDS.indexOf(d.kind);
   districts.sort((a, b) => order(a) - order(b) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   tableFiles.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
   return { districts, problems, tableFiles, tableProblems };
+}
+
+/**
+ * 宣言の 1 点に fork が書くファイルの glob(writer の点は null: 一覧は生成器が書き、fork は隣の addable の上書きの点で JSON を足す)
+ * @param {string} owner 宣言のフォルダ
+ * @param {string} name 点の名前
+ * @param {import("./declarations.mjs").PointSpec} spec
+ * @returns {string | null}
+ */
+function forkWhereOf(owner, name, spec) {
+  if (spec.writer !== undefined) return null;
+  if (typeof spec.placement === "string") return spec.placement;
+  if (typeof spec.overrides === "string") return overrideGlobOf(spec.overrides);
+  if (typeof spec.default === "string") return spec.default.replace(/\.default\.(tsx?)$/, ".replace.$1");
+  // plugs の点: fork は自分のドメインか lib の plugs/<点>/ に項目を置く(差す側 = domains と lib の地区、D38・D40、scripts/structure/extensions/plugs.mjs)
+  if (spec.plugs === true) return `<自分のドメインか lib>/plugs/${name}/*`;
+  const base = spec.dir === "." || spec.dir === undefined ? owner : join(owner, String(spec.dir));
+  return typeof spec.files === "string" ? `${base}/${spec.files}` : `${base}/*`;
 }
 
 /**

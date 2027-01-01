@@ -8,16 +8,17 @@ import { configIssues, preflightIssues, preflightWarnings } from "../checks/inde
 import { auditIssues } from "../checks/audit.mjs";
 import { fieldsIssues, fieldsWarnings } from "../checks/fields.mjs";
 import { mediaIssues } from "../checks/media.mjs";
-import { nameIssues, nameWarnings } from "../checks/names.mjs";
+import { nameIssues } from "../checks/names.mjs";
 import { relationIssues } from "../checks/relations.mjs";
 import { requiredIssues } from "../checks/required.mjs";
 import { viewConfigIssues, viewConfigWarnings } from "../checks/viewConfig.mjs";
 
 
-/** 全部の検査を通る domain.json */
+/** 全部の検査を通る宣言(entity.json) */
 const good = (extra = {}) => ({
   singular: "sample_tag",
   plural: "sample_tags",
+  label: "サンプルタグ",
   dbEngine: "Neon",
   idType: "uuid",
   useCreatedAt: true,
@@ -28,13 +29,12 @@ const good = (extra = {}) => ({
     { name: "color", fieldType: "string", formInput: "colorInput" },
     { name: "level", fieldType: "integer", formInput: "radio", options: [{ value: 1, label: "低" }], defaultValue: 1 },
     { name: "kind", fieldType: "enum", formInput: "select", options: [{ value: "a", label: "A" }], defaultValue: "a" },
-    { name: "image", fieldType: "mediaUploader", formInput: "mediaUploader", accept: "image/*", mediaTypePreset: "images", metadataBinding: { width: "image_width" } },
+    { name: "image", fieldType: "mediaUploader", formInput: "mediaUploader", slug: "image", accept: "image/*", mediaTypePreset: "images", metadataBinding: { width: "image_width" } },
     { name: "image_width", fieldType: "integer", formInput: "hidden" },
   ],
   searchFields: ["name", "sample_category_id"],
   defaultOrderBy: [["name", "ASC", "LAST"], ["createdAt", "DESC"]],
   tableFields: ["name", "kind", "sample_category_id", "createdAt"],
-  compositeUniques: [["name"], ["name", "sample_category_id"]],
   ...extra,
 });
 
@@ -46,31 +46,33 @@ test("良い例: どの検査も止めず、警告も出さない", () => {
   assert.deepEqual(preflightWarnings({ camel: "sampleTag", config: good() }), []);
 });
 
-test("必須: singular・plural・dbEngine・useCreatedAt / useUpdatedAt、idType の値（db は廃止）、generate は boolean、generateFiles は廃止で止める", () => {
+test("必須: singular・plural・label・dbEngine・idType・useCreatedAt / useUpdatedAt、idType の値（db は廃止）、generate は boolean、generateFiles は廃止で止める。relations・fields は省略 = []", () => {
   const issues = joined(requiredIssues({}));
-  for (const word of ["singular", "plural", "dbEngine", "useCreatedAt", "useUpdatedAt"]) assert.match(issues, new RegExp(word));
-  assert.doesNotMatch(issues, /generate/);
+  for (const word of ["singular", "plural", "label", "dbEngine", "idType", "useCreatedAt", "useUpdatedAt"]) assert.match(issues, new RegExp(word));
+  assert.doesNotMatch(issues, /generate|relations|fields/);
+  const { relations, fields, ...withoutLists } = good();
+  assert.ok(relations && fields);
+  assert.deepEqual(requiredIssues(withoutLists), []);
   assert.match(joined(requiredIssues(good({ idType: "db" }))), /idType "db" は使えません/);
   assert.match(joined(requiredIssues(good({ generate: "no" }))), /generate は true か false/);
   assert.deepEqual(requiredIssues(good({ generate: false })), []);
   assert.match(joined(requiredIssues(good({ generateFiles: { entities: true } }))), /generateFiles は廃止しました/);
 });
 
-test("名前: 項目名・従属名は snake_case で止め、singular・plural・リレーション先は警告だけ", () => {
+test("名前: 項目名・従属名・singular・plural・リレーション先は snake_case でなければ止める", () => {
   const config = good({
     singular: "sampleTag",
     plural: "sampleTags",
     relations: [{ domain: "sampleCategory", fieldName: "sample_category_id", fieldType: "uuid", relationType: "belongsTo" }],
-    fields: [{ name: "galleryImages", fieldType: "mediaCollection", formInput: "mediaUploaderMulti", collection: { domain: "productImage" } }],
+    fields: [{ name: "galleryImages", fieldType: "mediaCollection", formInput: "mediaUploaderMulti", collection: { registration: "productImage" } }],
   });
   const issues = joined(nameIssues(config));
   assert.match(issues, /fields\[0\] の name "galleryImages"/);
-  assert.match(issues, /collection\.domain "productImage"/);
-  assert.doesNotMatch(issues, /singular|plural|relations/);
-  const warnings = joined(nameWarnings(config));
-  assert.match(warnings, /singular "sampleTag"/);
-  assert.match(warnings, /plural "sampleTags"/);
-  assert.match(warnings, /relations\[0\] の domain "sampleCategory"/);
+  assert.match(issues, /collection\.registration "productImage"/);
+  assert.match(issues, /singular "sampleTag"/);
+  assert.match(issues, /plural "sampleTags"/);
+  assert.match(issues, /relations\[0\] の domain "sampleCategory"/);
+  assert.deepEqual(nameIssues(good()), []);
 });
 
 test("リレーション: Firestore の hasMany / belongsToMany、fieldName の無い外部キー、使えない外部キーの型（number・主の idType number）", () => {
@@ -146,30 +148,33 @@ test("表に無い型は項目の検査の対象外（語彙の警告だけ）",
   assert.deepEqual(fieldsWarnings(config), []);
 });
 
-test("メディア: accept の型が無い（制限なしでも列挙）、preset の綴り、metadataBinding のキーと書き先。Firestore の集まりは止める", () => {
+test("メディア: slug（camelCase）と mediaTypePreset は必須、accept の型が無い（制限なしでも列挙）、preset の綴り、metadataBinding のキーと書き先。Firestore の集まりは止める", () => {
   const issues = joined(
     mediaIssues({
       fields: [
         { name: "a", fieldType: "mediaUploader", accept: "", mediaTypePreset: "imagesOnly", metadataBinding: { size: "a_size", width: "missing" } },
+        { name: "b", fieldType: "mediaUploader", slug: "b_image", accept: "image/*" },
       ],
     }),
   );
+  assert.match(issues, /"a": slug にハンドラの識別子/);
+  assert.match(issues, /"b": slug にハンドラの識別子/);
+  assert.match(issues, /"b": mediaTypePreset を/);
   assert.match(issues, /accept に受け付ける型/);
   assert.match(issues, /mediaTypePreset "imagesOnly"/);
   assert.match(issues, /キー "size"/);
   assert.match(issues, /書き先 "missing"/);
-  const firestore = { camel: "memo", config: { ...good({ dbEngine: "Firestore", relations: [], compositeUniques: [] }), fields: [{ name: "images", fieldType: "mediaCollection", formInput: "mediaUploaderMulti", collection: { domain: "memo_image" } }] } };
+  const firestore = { camel: "memo", config: { ...good({ dbEngine: "Firestore", relations: [] }), fields: [{ name: "images", fieldType: "mediaCollection", formInput: "mediaUploaderMulti", collection: { registration: "memo_image" } }] } };
   assert.match(joined(preflightIssues(firestore)), /mediaCollection/);
 });
 
-test("一覧の設定: 無い項目名・向き・FIRST / LAST、複合ユニーク（空・無い名・Firestore）。文字列でない列の検索は警告だけ", () => {
+test("一覧の設定: 無い項目名・向き・FIRST / LAST。文字列でない列の検索は警告だけ", () => {
   const issues = joined(
     viewConfigIssues(
       good({
         searchFields: ["missing"],
         defaultOrderBy: [["name", "UP"], ["missing", "ASC"], ["name", "ASC", "MIDDLE"], ["name"]],
         tableFields: ["price_plan_id"],
-        compositeUniques: [[], ["missing"]],
       }),
     ),
   );
@@ -179,9 +184,6 @@ test("一覧の設定: 無い項目名・向き・FIRST / LAST、複合ユニー
   assert.match(issues, /3 つ目 "MIDDLE"/);
   assert.match(issues, /defaultOrderBy\[3\] は/);
   assert.match(issues, /tableFields "price_plan_id"/);
-  assert.match(issues, /compositeUniques\[0\] は 1 つ以上/);
-  assert.match(issues, /compositeUniques\[1\] の "missing"/);
-  assert.match(joined(viewConfigIssues(good({ dbEngine: "Firestore", relations: [] }))), /Firestore のドメインでは compositeUniques/);
   // Neon は buildSearchWhere が ::text に cast するので警告しない(指令 20261103-140459)。Firestore は今の警告
   assert.deepEqual(viewConfigWarnings(good({ searchFields: ["level"] })), []);
   assert.match(joined(viewConfigWarnings(good({ dbEngine: "Firestore", searchFields: ["level"] }))), /searchFields "level" は文字列の列ではありません/);

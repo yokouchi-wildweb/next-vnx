@@ -1,10 +1,11 @@
-// ひな形(layout)の型・欄の語彙・ブロック・中身の検査・改版の対応・描き方の 3 段(D122〜D124)
+// レイアウト(layout)の型・欄の語彙・ブロック・中身の検査・改版の対応・描き方の 3 段(D122〜D124)
 // 実行: pnpm test src/lib/messaging/layout/layout.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { messageBlocksSchema } from "./blocks";
 import { resolveRendering, type MessageChannelRendering } from "./rendering";
+import { summaryTitle, SUMMARY_TITLE_MAX } from "./summary";
 import { defineMessageLayout } from "./types";
 import { applyLayoutRevisions, fieldsForChannel, layoutValuesSchema, upgradeLayoutValues } from "./values";
 import { fieldValueSchema, MESSAGE_FIELD_TYPES } from "./vocabulary";
@@ -78,9 +79,9 @@ const layout = defineMessageLayout({
   revisions: { 1: { title: "subject", footer: null }, 2: {} },
 });
 
-test("中身の検査: 必須を守り、送らない経路だけの欄は求めず、知らない鍵は通らない", () => {
+test("中身の検査: 必須を守り、送らない送信チャンネルだけの欄は求めず、知らない鍵は通らない", () => {
   const values = { subject: "件名", body: [{ type: "paragraph", text: "本文" }] };
-  assert.equal(ok(layoutValuesSchema(layout), values), false, "経路を言わなければ push だけの必須も要る");
+  assert.equal(ok(layoutValuesSchema(layout), values), false, "送信チャンネルを言わなければ push だけの必須も要る");
   assert.equal(ok(layoutValuesSchema(layout, { channels: ["email", "inApp"] }), values), true);
   assert.equal(ok(layoutValuesSchema(layout, { channels: ["push"] }), values), false, "push を送るなら push の欄が要る");
   assert.equal(ok(layoutValuesSchema(layout, { channels: ["email"] }), { ...values, subject: "  " }), false, "空の必須");
@@ -88,6 +89,34 @@ test("中身の検査: 必須を守り、送らない経路だけの欄は求め
   assert.equal(ok(layoutValuesSchema(layout, { channels: ["email"] }), { ...values, extra: "x" }), false);
   assert.deepEqual(Object.keys(fieldsForChannel(layout, "inApp")), ["subject", "body"]);
   assert.deepEqual(Object.keys(fieldsForChannel(layout, "email")), ["subject", "preheader", "body"]);
+});
+
+test("requiredFor(D211): 送る送信チャンネルに当たる時だけ必須、欄はどの送信チャンネルにも渡る", () => {
+  const optionalSubject = defineMessageLayout({
+    key: "simple",
+    label: "シンプル",
+    fields: {
+      subject: { type: "line", label: "件名", requiredFor: ["email"] },
+      body: { type: "paragraph", label: "本文", required: true },
+    },
+    summary: (values) => ({ title: summaryTitle(values.subject, values.body), body: values.body ?? "" }),
+  });
+  const noSubject = { body: "本文" };
+  assert.equal(ok(layoutValuesSchema(optionalSubject, { channels: ["inApp"] }), noSubject), true, "メールを送らなければ件名は任意");
+  assert.equal(ok(layoutValuesSchema(optionalSubject, { channels: ["inApp", "email"] }), noSubject), false, "メールを送るなら件名が要る");
+  assert.equal(ok(layoutValuesSchema(optionalSubject, { channels: ["email"] }), { ...noSubject, subject: "  " }), false, "空白だけの件名");
+  assert.equal(ok(layoutValuesSchema(optionalSubject), noSubject), true, "送信チャンネルを言わなければ任意");
+  assert.deepEqual(Object.keys(fieldsForChannel(optionalSubject, "inApp")), ["subject", "body"], "他の送信チャンネルから隠さない");
+});
+
+test("要約の題: 件名、無ければ本文の最初の空でない行を 40 文字で切り「…」", () => {
+  assert.equal(summaryTitle("件名", "本文"), "件名");
+  assert.equal(summaryTitle(undefined, "\n  1 行目  \n2 行目"), "1 行目");
+  assert.equal(summaryTitle("  ", "本文"), "本文", "空白だけの件名は無い");
+  const long = "あ".repeat(SUMMARY_TITLE_MAX + 5);
+  assert.equal(summaryTitle(null, long), `${"あ".repeat(SUMMARY_TITLE_MAX)}…`);
+  assert.equal(summaryTitle(null, "あ".repeat(SUMMARY_TITLE_MAX)), "あ".repeat(SUMMARY_TITLE_MAX), "ちょうどなら切らない");
+  assert.equal(summaryTitle(undefined, undefined), "");
 });
 
 test("改版の対応の 1 段: 前の鍵を新しい鍵へ移し、null は捨て、新しい鍵に値があれば残す", () => {
@@ -107,7 +136,7 @@ test("版の読み替え(D128): 送った版から今の版まで段ごとに当
     const result = upgradeLayoutValues(layout, {}, version);
     assert.ok("cannotRender" in result, String(version));
   }
-  // 版の無いひな形 = 1
+  // 版の無いレイアウト = 1
   assert.deepEqual(upgradeLayoutValues({ ...layout, version: undefined, revisions: undefined }, { a: 1 }, 1), { values: { a: 1 } });
 });
 
@@ -115,12 +144,12 @@ const values = { subject: "件名", body: [{ type: "paragraph" as const, text: "
 const render = (channel: MessageChannelRendering, hasLayoutRenderer = false, channelKey = "inApp") =>
   resolveRendering({ layout, channelKey, hasLayoutRenderer, channel, values });
 
-test("描き方の 3 段: ひな形 > 経路の汎用 > 要約", () => {
+test("描き方の 3 段: レイアウト > 送信チャンネルの汎用 > 要約", () => {
   const full: MessageChannelRendering = { renderGeneric: () => "g", summaryRenderable: true, renderFromSummary: () => "s" };
   assert.deepEqual(render(full, true), { from: "layout" });
   const generic = render(full);
   assert.equal("from" in generic && generic.from, "channel");
-  assert.deepEqual("fields" in generic && Object.keys(generic.fields), ["subject", "body"], "経路の欄だけ");
+  assert.deepEqual("fields" in generic && Object.keys(generic.fields), ["subject", "body"], "送信チャンネルの欄だけ");
   assert.deepEqual(render({ summaryRenderable: true, renderFromSummary: () => "s" }), {
     from: "summary",
     summary: { title: "件名", body: "本文" },

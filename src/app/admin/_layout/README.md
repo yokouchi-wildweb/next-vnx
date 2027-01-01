@@ -4,8 +4,8 @@
 
 - `src/app/admin/layout.tsx`・`admin/(protected)/layout.tsx` が描く管理画面の枠(ヘッダー・サイドバー・フッター)と、Screen が使うページ枠部品(AdminPage)を置く場所。import は別名なしの `@/app/admin/_layout/<X>`・`@/app/admin/(protected)/_layout/<X>`。
 - 部品は、それを描く layout のそばの `_layout/` に置く。admin 全体(login・setup も)で共有する物は共通の祖先 `admin/_layout/` に置く。
-- 範囲の方針は `admin/(protected)/guard.ts`(管理者カテゴリ、管理者 0 人なら `/admin/setup`)。layout は `await guard()` の後、管理の門番の値(`GateProvider`・`AdminCommandGateBridge`)で包んで `./_layout` の枠を素の import で描く(1 行スイッチではない)。`_layout/` の部品は枠を描くだけ。
-- 管理の画面部品(ListTop・SearchBox・SortSelect・SecTitle・SelectFilter・ItemNavigator。features の画面部品から使われる)は `src/components/Admin/`。ダッシュボードだけが使う DeveloperMotivationChart は `src/features/core/admin/dashboard/components/parts/` にある
+- 範囲の方針は `admin/(protected)/guard.ts`(管理者カテゴリ、管理者 0 人なら `/admin/setup`)。layout は待たずに `<Guard>` を描き、その内側(守りを通った後)で管理の門番の値(`GateProvider`・`AdminCommandGateBridge`)で包んで `./_layout` の枠を素の import で描く(1 行スイッチではない)。`_layout/` の部品は枠を描くだけ。
+- 管理の画面部品(ListTop・SearchBox・SortSelect・SecTitle・SelectFilter・ItemNavigator。features の画面部品から使われる)は `src/components/Admin/`。ダッシュボードだけが使う DeveloperMotivationChart は `src/domains/core/admin/dashboard/components/parts/` にある
 
 ## Usage
 
@@ -42,15 +42,15 @@
   - `stores/adminLayout/`: 枠固有の store(Internals「store」)
 - `src/app/admin/(protected)/_layout/`(admin/(protected)/layout.tsx の枠):
   - `AdminProtectedLayout`: サイドバー開閉ボタン + ResizableArea(sidebar / footer の props)
-  - `ResizableArea`: サイドバー幅の調整 + 本文 + Footer
+  - `ResizableArea`: サイドバー幅の調整 + 本文 + Footer。本文のスクロールの箱(管理は window がスクロールしない)に印 `data-scroll-restore="admin-main"`(戻る・進むの後に位置が戻る、`src/lib/scrollRestore`)
   - `Footer`
-  - `Sidebar/`: BaseSidebar(枠の部品 + メニュー。中身は useAdminMenu = src/features/core/admin/menu/)・PcSidebar・SpSidebar(PC の列 / SP のドロワーの殻)・frameValues.ts(枠の値: アイコンの有無・枠のリンク・ログアウトのアイコン)
+  - `Sidebar/`: BaseSidebar(枠の部品 + メニュー。中身は useAdminMenu = src/domains/core/admin/menu/)・PcSidebar・SpSidebar(PC の列 / SP のドロワーの殻。SP は開いた直後のフォーカスを板そのものへ向け、フォーカスで開く子メニューを開けない)・frameValues.ts(枠の値: アイコンの有無・枠のリンク・ログアウトのアイコン)
 
 ### data-slot の一覧
 
 管理の枠の部位に付ける `data-slot`(管理の枠の 8 名 = `src/app/_layout/frame/parts.mjs` の管理の枠)と、この枠の部品が描く見出しの印 `admin-page-title`(一覧の見出しのうち source がこのフォルダのもの)。fork の CSS はこの名前で狙う(`[data-slot="admin-header"]` など)。枠の部品は見た目のための id・`data-admin-main-wrapper` を持たない(狙う先は data-slot だけ)。一覧と要素の照合 = `AdminFrame.test.tsx`(片方にしか無い名前・Primitives の部品の data-slot との衝突は失敗)
 
-- `admin-app-container` — AdminLayout の外枠(枠の根 `data-frame-root`)
+- `admin-app-container` — AdminLayout の外枠(枠の根 `data-frame-root`、`useFrameRootRef()` で frameDims に登録)
 - `admin-header` — AdminHeader(AdminPage の行)の `<header>`
 - `admin-header-title` — AdminHeader のタイトルの位置(ロゴの右隣)
 - `admin-header-center` — AdminHeader の中央の位置
@@ -92,6 +92,11 @@ export function AdminHeader({ title, center, actions, className }: AdminHeaderPr
 }
 // src/app/admin/_layout/AdminHeader.tsx: export { AdminHeader, type AdminHeaderProps } from "./AdminHeader.replace";
 ```
+
+### 名前付きの増設点(部品は持ち主のドメインから差す、D25)
+
+- `adminOverlays`: 枠に重ねる部品(ランチャー・ダイアログ)。持ち主のドメインの `plugs/adminOverlays/<名前>.tsx` に `export const part`(型 `FramePart`、`@/app/_layout/types`)。閉じたドメインの部品は門番が外す。上流の項目は 0
+- ログインの状態は根の枠の点 `frameSession`(上流は auth)を `@/app/_layout/useFrameSession` で読む(枠はドメインを読まない)
 
 ### 枠の宣言(部位の出し入れと fill)
 

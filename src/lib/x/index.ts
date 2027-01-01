@@ -2,6 +2,20 @@
 
 // 設定
 export { getXAppConfig, getXUserConfig, getXOAuthConfig } from "./env";
+export type { XConfig, XOverride } from "./config";
+
+// X の提供元の項目(増設点 connectionProviders の作り手。差す物は plugs/connectionProviders/x.ts)
+export {
+  createXConnectionProvider,
+  X_CONNECTION_ENDPOINTS,
+  X_ISSUER,
+  X_KEY_SLOT,
+  type CreateXConnectionProviderOptions,
+  type XConnectionClient,
+  type XConnectionEndpoints,
+} from "./connectionProvider";
+// 設定の値で作った X の提供元の項目(増設点に差す物そのもの)。ドメインは auth の読み口にこれを渡す(readKey の取り直しも項目の refresh)
+export { provider as xConnectionProvider } from "./plugs/connectionProviders/x";
 export { X_API_BASE, X_UPLOAD_BASE } from "./endpoints";
 
 // クライアントファクトリ
@@ -14,15 +28,6 @@ export {
   getReadWriteClient,
   getReadOnlyClient,
 } from "./client";
-
-// OAuth 2.0 PKCE
-export {
-  buildXAuthorizationUrl,
-  exchangeXCodeForToken,
-  refreshXToken,
-  revokeXToken,
-  getOrRefreshXClient,
-} from "./oauth";
 
 // ツイート操作
 export {
@@ -60,8 +65,6 @@ export {
 
 // 定数
 export {
-  X_OAUTH_STATE_COOKIE,
-  X_OAUTH_CODE_VERIFIER_COOKIE,
   X_FREE_TIER_MONTHLY_POST_LIMIT,
   X_PAY_PER_USE_POST_COST,
   X_PAY_PER_USE_READ_COST,
@@ -77,9 +80,6 @@ export type {
   XFullCredentials,
   XOAuth2Credentials,
   XClientConfig,
-  XOAuthAuthorizationResult,
-  XOAuthTokenResponse,
-  XOAuthCallbackResult,
   XPostOptions,
   XPostResult,
   XMediaUploadOptions,
@@ -89,10 +89,6 @@ export type {
   XDirectMessageEvent,
   XWebhookEvent,
   XCrcChallengeResponse,
-  XTokenSet,
-  XRefreshedTokens,
-  XAutoRefreshOptions,
-  XAutoRefreshResult,
 } from "./types";
 
 export type { XApiErrorCode } from "./errors";

@@ -5,12 +5,12 @@ import { before, beforeEach, mock, test } from "node:test";
 import assert from "node:assert/strict";
 import { pathToFileURL } from "node:url";
 
-// guard の createLoader は偽物: access の評価を飛ばし、key → load({ user }, ...key) を直に呼ぶ
+// guard の createLoader は偽物: access の評価を飛ばし、key → load({ getUser }, ...key) を直に呼ぶ
 let currentUser: Record<string, unknown> | null = null;
 type Def = { key?: (props: unknown) => Promise<unknown[]>; load: (ctx: unknown, ...keys: unknown[]) => unknown };
 const createLoader = (def: Def) => async (props: unknown) => {
   const keys = def.key ? await def.key(props) : [];
-  return def.load({ user: currentUser }, ...keys);
+  return def.load({ getUser: async () => currentUser }, ...keys);
 };
 mock.module("@/app/(user)/(protected)/guard", { namedExports: { createLoader } });
 
@@ -45,13 +45,13 @@ const outcome = async (run: () => Promise<unknown>) => {
 
 // 項目の判定は偽物: 変えられる一覧を test ごとに差し替える(本物の一覧は user の設定 account.editableItems)
 const editable = new Set<string>();
-mock.module("@/features/core/user/utils/accountItems", {
+mock.module("@/domains/core/user/utils/accountItems", {
   namedExports: { isAccountItemEditable: (item: string) => editable.has(item) },
 });
 
 const recordRedirects: string[] = [];
 const userRecord = { id: "u1", role: "user" };
-mock.module("@/features/core/user/services/server/userService", {
+mock.module("@/domains/core/user/services/server/userService", {
   namedExports: {
     requireUserRecord: async (_user: unknown, redirectTo: string) => {
       recordRedirects.push(redirectTo);
@@ -59,7 +59,7 @@ mock.module("@/features/core/user/services/server/userService", {
     },
   },
 });
-mock.module("@/features/core/userProfile/services/server/userProfileService", {
+mock.module("@/domains/core/userProfile/services/server/userProfileService", {
   namedExports: { userProfileService: { getProfile: async () => ({ bio: "x" }) } },
 });
 

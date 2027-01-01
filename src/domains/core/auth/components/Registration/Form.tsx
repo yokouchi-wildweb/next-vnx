@@ -1,0 +1,146 @@
+// src/domains/core/auth/components/Registration/Form.tsx
+// 本登録フォームの部品(登録の券の値で描く、D63 D76 D89 D109 D110)。入力・送信の処理は呼び手が渡す hook の戻り値(useSignupRegistrationForm)。
+// - 退会者の戻り: 頭に再開の案内
+// - メールは表示だけ(書き換えさせない)/ 名前 / パスワード(メールで登録する時だけ、double なら確認も)
+// - 規約の同意(同意を取る文書の版を添える)/ 同意の差し込み(開いた項目ごとに 1 つのチェック、既定は外れ、規約とは別)
+// 文言は設定 authConfig.signup.texts
+
+"use client";
+
+import { Button } from "@/components/Button/Button";
+import { Input } from "@/components/Input/Input";
+import { Stack } from "@/components/Layout/Stack";
+import { Para } from "@/components/TextBlocks/Para";
+import { Span } from "@/components/TextBlocks/Span";
+import { authConfig } from "@/domains/auth/config";
+import { REGISTRATION_ROLES } from "@/domains/core/auth/constants/registration";
+import type { useSignupRegistrationForm } from "@/domains/core/auth/hooks/useSignupRegistrationForm";
+import { RoleProfileFields, RoleSelector } from "@/domains/core/userProfile/components/common";
+import { useGate } from "@/featureGate/client";
+import {
+  AppForm,
+  ControlledField,
+  ControlledPasswordInput,
+  ControlledSingleCardCheckbox,
+  ControlledTextInput,
+} from "@/lib/formSuite";
+import { RecaptchaBadge, RecaptchaV2Challenge } from "@/lib/recaptcha";
+
+import { InviteCodeField } from "./InviteCodeField";
+import { RateLimitWarningModal } from "./RateLimitWarningModal";
+import { SignupConsentFields } from "./SignupConsentFields";
+
+export type SignupRegistrationFormProps = {
+  /** useSignupRegistrationForm の戻り値(券の値を読み終えた後) */
+  registration: ReturnType<typeof useSignupRegistrationForm>;
+};
+
+export function SignupRegistrationForm({ registration }: SignupRegistrationFormProps) {
+  const showInviteCode = useGate().enabled("referral");
+  const {
+    view,
+    form,
+    onSubmit,
+    isSubmitting,
+    rootErrorMessage,
+    passwordConfirmationRequired,
+    consentSlots,
+    selectedRole,
+    profiles,
+    inviteCodeState,
+    recaptchaV2,
+    rateLimitWarning,
+  } = registration;
+  const { texts } = authConfig.signup;
+  if (!view) return null;
+
+  const versions = view.consents.map((consent) => `${consent.title} ${consent.version}`).join("・");
+
+  return (
+    <AppForm methods={form} onSubmit={onSubmit} pending={isSubmitting} className="flex flex-col gap-4" noValidate>
+      {authConfig.signup.showRoleSelection && (
+        <RoleSelector
+          control={form.control}
+          name="role"
+          categories={["user"]}
+          selectableRoles={REGISTRATION_ROLES}
+          showDescription
+          label="アカウントタイプ"
+        />
+      )}
+
+      {view.email && (
+        <Stack gap="xs">
+          <Span size="sm" weight="medium">
+            メールアドレス
+          </Span>
+          <Input value={view.email} readOnly type="email" aria-label="メールアドレス" />
+        </Stack>
+      )}
+      <ControlledField
+        control={form.control}
+        name="name"
+        label="表示名"
+        required
+        renderInput={(field) => <ControlledTextInput field={field} required placeholder="" autoComplete="name" />}
+      />
+
+      {view.needsPassword && (
+        <ControlledField
+          control={form.control}
+          name="password"
+          label="パスワード"
+          required
+          renderInput={(field) => (
+            <ControlledPasswordInput field={field} required placeholder="8文字以上" autoComplete="new-password" />
+          )}
+        />
+      )}
+      {passwordConfirmationRequired && (
+        <ControlledField
+          control={form.control}
+          name="passwordConfirmation"
+          label="パスワード（確認）"
+          required
+          renderInput={(field) => (
+            <ControlledPasswordInput field={field} required placeholder="同じパスワードを入力" autoComplete="new-password" />
+          )}
+        />
+      )}
+
+      <RoleProfileFields methods={form} role={selectedRole} profiles={profiles} tag="registration" wrapperClassName="flex flex-col gap-4" />
+
+      {showInviteCode && <InviteCodeField control={form.control} state={inviteCodeState} />}
+
+      <ControlledField
+        control={form.control}
+        name="agreeToTerms"
+        renderInput={(field) => <ControlledSingleCardCheckbox field={field} label={texts.termsAgreement} />}
+      />
+      {versions && (
+        <Para size="xs" tone="muted" className="my-0">
+          {versions}
+        </Para>
+      )}
+
+      <SignupConsentFields control={form.control} slots={consentSlots} />
+
+      {rootErrorMessage ? (
+        <Para tone="destructive" size="sm">
+          {rootErrorMessage}
+        </Para>
+      ) : null}
+
+      <RecaptchaBadge />
+
+      <Button type="submit" className="w-full justify-center" loading={isSubmitting}>
+        {texts.registerSubmitLabel}
+      </Button>
+
+      {recaptchaV2.siteKey && (
+        <RecaptchaV2Challenge open={recaptchaV2.open} onClose={recaptchaV2.onClose} onVerify={recaptchaV2.onVerify} siteKey={recaptchaV2.siteKey} />
+      )}
+      <RateLimitWarningModal open={rateLimitWarning.open} onOpenChange={rateLimitWarning.onOpenChange} />
+    </AppForm>
+  );
+}

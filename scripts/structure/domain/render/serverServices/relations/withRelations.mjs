@@ -1,10 +1,10 @@
-// drizzleBase.ts の withRelations 用の設定: belongsToRelations / belongsToManyObjectRelations / hasManyRelations。
+// <登録名>Base.ts の withRelations 用の設定: belongsToRelations / belongsToManyObjectRelations / hasManyRelations。
 // 3 種は「先頭の数行」だけが違い、リレーション先のソフトデリート・1 段の nested 展開・import 情報は共通（relationEntry）。
 // belongsTo と belongsToMany は互いに再帰する（リレーション先のリレーションを 1 段だけ nested に展開）
 
 import { toCamelCase, toPascalCase } from "../../../../../../src/lib/stringCase/index.mjs";
 import { toPlural } from "../../../domain/plural.mjs";
-import { belongsToManyRelations, belongsToRelations, hasManyRelations } from "../../../domain/relations.mjs";
+import { belongsToManyRelations, belongsToRelations, hasManyRelations, junctionOf } from "../../../domain/relations.mjs";
 
 const EMPTY_NESTED = { lines: [], imports: { belongsTo: [], belongsToMany: [] } };
 
@@ -59,7 +59,7 @@ function nestedFor(workspace, relation, targetConfig, visitedDomains, depth) {
  * @param {object} extra  import の収集（relations/imports.mjs）が読む追加情報
  */
 function relationEntry(workspace, relation, visitedDomains, depth, { head, tableImport, extra }) {
-  const targetConfig = workspace.readConfig(toCamelCase(relation.domain));
+  const targetConfig = workspace.readRegistration(toCamelCase(relation.domain));
   const nested = nestedFor(workspace, relation, targetConfig, visitedDomains, depth);
   const softDelete = targetConfig?.useSoftDelete ? [`      useSoftDelete: true,`, `      deletedAtColumn: ${tableImport}.deletedAt,`] : [];
   const lines = ["    {", ...head, ...softDelete, ...nested.lines, "    }"];
@@ -93,15 +93,15 @@ export function buildBelongsToManyObjectRelationsSnippets(workspace, config, own
     const relationPascal = toPascalCase(relation.domain);
     const relationCamel = toCamelCase(relation.domain);
     const targetTableImport = `${relationPascal}Table`;
-    const throughTableVar = `${ownerPascal}To${relationPascal}Table`;
+    const { tableVar: throughTableVar, sourceProperty, targetProperty } = junctionOf(workspace, ownerCamel, relation);
     return relationEntry(workspace, relation, visitedDomains, depth, {
       head: [
         `      field: "${toPlural(relation.domain)}",`,
         `      idField: "${relation.fieldName}",`,
         `      targetTable: ${targetTableImport},`,
         `      throughTable: ${throughTableVar},`,
-        `      sourceColumn: ${throughTableVar}.${ownerCamel}Id,`,
-        `      targetColumn: ${throughTableVar}.${relationCamel}Id,`,
+        `      sourceColumn: ${throughTableVar}.${sourceProperty},`,
+        `      targetColumn: ${throughTableVar}.${targetProperty},`,
       ],
       tableImport: targetTableImport,
       extra: { targetTableImport, throughTableVar, ownerDomain: toCamelCase(config.singular) },

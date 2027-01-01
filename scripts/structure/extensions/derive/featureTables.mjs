@@ -1,18 +1,19 @@
 // scripts/structure/extensions/derive/featureTables.mjs
 // 組み込みの変換 "featureTables": 機能を閉じる規則の domains: [ドメインのフォルダ](D33 で features: から改名)から、そのフォルダの全 pgTable の表名を導く(D16・D20 K1)。
-// domains に書けるのはドメインの位置にあるフォルダ(src/features/core/<名前> か src/features/<名前>。CLAUDE.md DOMAINS)。
+// domains に書けるのはドメインの位置にあるフォルダ(src/domains/core/<名前> か src/domains/<名前>。CLAUDE.md DOMAINS)。
 // 表の数は問わない(0 = Firestore のドメインなど、tables: [] になる)。無いフォルダ・ドメインの位置でない書き方(深い場所・core そのもの)は止める。
 // 規則のファイルは字面で読むだけ(import しない = 表定義を proxy の束に載せない)。ドメインの有無・表・汎用 API のキーは地区の地図の読み手
-// src/lib/districtMap の features の地区(dir・tables・apiKeys)から読む(目録 D1・D2)
+// src/lib/districtMap の domains の地区(dir・tables・apiKeys)から読む(目録 D1・D2)
 // 一覧の項目は `{ ...rule, name: "<ファイル名>", tables: [...], domainApiPaths: [...] }` になり(型 GatedFeatureRule)、生成一覧は名前の union FeatureName も出す(name は extensions.mjs が付ける)。
-// 汎用 API の住所: domains の各フォルダの services/server/domainEntry.ts の domainEntries のキー(地区の apiKeys)から /api/<key> を導く。
+// 汎用 API の住所: domains の各フォルダの登録表に出す登録(entities/<登録名>/entity.json、registered が false でない)の登録名(地区の apiKeys)から /api/<key> を導く。
 // 住所はドメインに付く(D34 K4): 生成一覧の domains(フォルダ・表・汎用 API の住所・持つ機能)に載り、開閉はドメインの開閉(持つ機能のどれかが開)で決まる。
-// 規則の項目の domainApiPaths は説明用(features list)で、pathPatterns には足さない。domainEntry の無いフォルダは住所を持たない。
+// 規則の項目の domainApiPaths は説明用(features list)で、pathPatterns には足さない。登録表に出す登録の無いフォルダは住所を持たない。
 // cron の門(目録 D10・D34 K4): どれかの規則の domains のフォルダを値で import する task は生成一覧の cronTasks(住所・読むドメイン)に載り、読むドメインが全部開のとき開く。
 // 規則の項目の cronPaths は説明用。
 // 設定の節の住所: 節の feature(規則名)から /admin/settings/<key> を導く(./gateSettingPaths.mjs、L1.17)。生成一覧の settingSections(住所・名指す機能)に載り、
 // 名指す機能が全部開のときだけ開く(節自身の判定、D34 K4)。規則の項目の settingPaths は説明用で pathPatterns に足さない。
 // 機能どうしの依存: 規則の dependsOn を字面で読み dependsOn として項目に写す(書かない規則は空。./gateDependsOn.mjs。未知の名前・輪は extensions.mjs が全規則で)。
+// ドメインの値の条件: 規則の when を字面で読み when として項目に写し、指された値を確かめる(./gateWhen.mjs)。規則のファイルの値の import と住所のパターンの誤りも止める(D23・D28・D29)。
 
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -22,6 +23,7 @@ import { readDistrictMapAt } from "../../../../src/lib/districtMap/node.mjs";
 import { FEATURES_DIR } from "../../registry/tableScan.mjs";
 import { valueSpecifiers } from "../pureImports.mjs";
 import { readAnyOf, readDependsOn } from "./gateDependsOn.mjs";
+import { checkWhenRef, readPathPatternProblems, readRuleImports, readWhen } from "./gateWhen.mjs";
 import { scanSettingSectionFeatures } from "./gateSettingPaths.mjs";
 
 const DOMAINS_FIELD = /(?:^|[{,\s])domains\s*:\s*\[([\s\S]*?)\]/;
@@ -48,7 +50,7 @@ export function readDomains(text) {
   if (TABLES_FIELD.test(text)) return { problem: "tables を手書きしている(domains: [ドメインのフォルダ] で書く。表名は生成器が導く)" };
   if (HANDWRITTEN_CRON_PATH.test(text)) return { problem: "pathPatterns に cron の住所 /api/cron/… を手書きしている(cron の門は task.ts の import から生成器が導く。消して pnpm generate extensions)" };
   const derivedField = DOMAIN_API_PATHS_FIELD.exec(text)?.[1];
-  if (derivedField) return { problem: `${derivedField} を手書きしている(汎用 API の住所は domains のフォルダの domainEntry.ts、設定の節の住所は節の feature から生成器が導く)` };
+  if (derivedField) return { problem: `${derivedField} を手書きしている(汎用 API の住所は domains のフォルダの登録の entity.json、設定の節の住所は節の feature から生成器が導く)` };
   const match = DOMAINS_FIELD.exec(text);
   if (!match) return /\bdomains\s*:/.test(text) ? { problem: "domains が文字列リテラルの配列でない" } : { domains: [] };
   const domains = [];
@@ -92,11 +94,14 @@ export function scanCronTaskImports(repoRoot) {
  */
 export function createFeatureTables(repoRoot) {
   const map = readDistrictMapAt(repoRoot);
-  // 規則の domains は src/features からの相対("core/<d>" か "<d>")
-  const districtOf = new Map(map.districts.filter((d) => d.kind === "features").map((d) => [d.dir.slice(FEATURES_DIR.length + 1), d]));
+  // 規則の domains は src/domains からの相対("core/<d>" か "<d>")
+  const districtOf = new Map(map.districts.filter((d) => d.kind === "domains").map((d) => [d.dir.slice(FEATURES_DIR.length + 1), d]));
   const sections = scanSettingSectionFeatures(repoRoot);
+  // when の値の持ち主: ドメインの名前(フォルダ名)→ 地区。config.ts の読みは 1 回だけ
+  const domainsByName = new Map(map.districts.filter((d) => d.kind === "domains").map((d) => [d.name, d]));
+  const configReads = new Map();
   const cronTasks = scanCronTaskImports(repoRoot);
-  /** folders(src/features からの相対)のどれかを値で import する task と、読むフォルダ(folders のうち当たる物、folders の順) */
+  /** folders(src/domains からの相対)のどれかを値で import する task と、読むフォルダ(folders のうち当たる物、folders の順) */
   const cronTasksReading = (folders) =>
     cronTasks
       .map((task) => ({
@@ -108,7 +113,7 @@ export function createFeatureTables(repoRoot) {
     problems: [...map.tableProblems, ...sections.problems],
     unknownFeatures: sections.unknownFeatures,
     settingSections: sections.sections,
-    /** features の地区(フォルダ・名前・requires)。requires の被覆の検査(./gateRequires.mjs)が読む */
+    /** domains の地区(フォルダ・名前・requires)。requires の被覆の検査(./gateRequires.mjs)が読む */
     districts: [...districtOf].map(([folder, d]) => ({ folder, name: d.name, requires: [...d.requires] })),
     apply(label, text, name) {
       const read = readDomains(text);
@@ -117,6 +122,18 @@ export function createFeatureTables(repoRoot) {
       if (depends.problem) return { problem: `${label}: ${depends.problem}` };
       const any = readAnyOf(text, name);
       if (any.problem) return { problem: `${label}: ${any.problem}` };
+      const imports = readRuleImports(text);
+      if (imports.length > 0) return { problem: `${label}: 規則は値を import しない(${imports.join("・")}。規則は機能の定義だけを持ち、ドメインの値は when: ["<ドメイン>.<名前>"] で指す、住所は * で書く。enabled() は環境変数と定数だけ、D23・D28)` };
+      const patternProblems = readPathPatternProblems(text);
+      if (patternProblems.length > 0) return { problem: `${label}: pathPatterns ${patternProblems.join(" / ")}` };
+      const when = readWhen(text);
+      if ("problem" in when) return { problem: `${label}: ${when.problem}` };
+      const whenRefs = [];
+      for (const ref of when.when) {
+        const checked = checkWhenRef(repoRoot, domainsByName, ref, configReads);
+        if ("problem" in checked) return { problem: `${label}: ${checked.problem}` };
+        whenRefs.push(checked);
+      }
       const tables = [];
       const domainApiPaths = [];
       const domains = [];
@@ -128,15 +145,13 @@ export function createFeatureTables(repoRoot) {
         }
         // 表は 0 でもよい(表を持たないドメインは tables: [] のまま、住所は下で導く)
         tables.push(...district.tables);
-        const entryProblem = map.problems.find((problem) => problem.startsWith(`${district.dir}/services/server/domainEntry.ts: `));
-        if (entryProblem) return { problem: `${label}: ${entryProblem}` };
         const paths = district.apiKeys.map((key) => `/api/${key}`);
         domainApiPaths.push(...paths.filter((path) => !domainApiPaths.includes(path)));
         domains.push({ folder, tables: [...district.tables], apiPaths: paths });
       }
       // cron の門(説明用): この規則の domains のフォルダを値で import する task の住所。開閉は cronTasks(読むドメインが全部開)で決まる
       const cronPaths = cronTasksReading(read.domains).map((task) => task.path);
-      return { fields: { tables, domainApiPaths, settingPaths: sections.pathsOf(name), cronPaths, dependsOn: depends.dependsOn, anyOf: any.anyOf }, domainFolders: read.domains, domains };
+      return { fields: { tables, domainApiPaths, settingPaths: sections.pathsOf(name), cronPaths, dependsOn: depends.dependsOn, anyOf: any.anyOf, when: when.when }, domainFolders: read.domains, domains, whenRefs };
     },
     cronTasksFor: cronTasksReading,
   };

@@ -4,15 +4,15 @@
 
 ## 設計方針
 
-- DDD層（features/）とは完全に分離
+- DDD層（domains/）とは完全に分離
 - DBアクセスなし、APIなし
 - 受け取ったデータを再生するだけの純粋なビューア
 
-## features/ と engine/ の境界
+## domains/ と engine/ の境界
 
 ```
 ┌────────────────────────────┬─────────────────────────────────────┐
-│      features/             │           engine/                   │
+│      domains/              │           engine/                   │
 │      (データ層)             │           (表示層)                   │
 ├────────────────────────────┼─────────────────────────────────────┤
 │  save/                     │       stores/                       │
@@ -30,7 +30,7 @@
 
 1. **純粋性**: 入力が同じなら出力も同じ（テストしやすい）
 2. **再利用性**: engine 単体で別プロジェクトに持っていける
-3. **責務の明確化**: features/ = 永続化、engine/ = 表示
+3. **責務の明確化**: domains/ = 永続化、engine/ = 表示
 4. **オフライン対応**: ローカルデータでも動く
 5. **SaaS としての柔軟性**: DB を変えても engine は変更不要
 
@@ -38,7 +38,7 @@
 
 ```
 【ロード時】
-features/save/ → API → DB
+domains/save/ → API → DB
     │
     │  saveData を取得
     ↓
@@ -53,7 +53,7 @@ engine/stores/playState.get()
     │
     │  現在の playState を取得
     ↓
-features/save/ → API → DB
+domains/save/ → API → DB
 ```
 
 ## ディレクトリ構造

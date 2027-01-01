@@ -1,10 +1,10 @@
 // src/lib/domain/relations/relationOptions.mjs
-// domain.json の relations から「フォームに出る関連」「選択肢を全件取得する関連」を判定し、
+// entity.json の relations から「フォームに出る関連」「選択肢を全件取得する関連」を判定し、
 // その選択肢の SWR キーを組み立てる純粋関数。
 //
 // 使う側(3 者が同じ判定を共有する。ここ以外に同じ判定を書かない):
 //   - クライアント: src/lib/formSuite/useRelationOptions.ts(選択肢の取得と FieldConfig 生成)
-//   - サーバー:     src/features/core/admin/services/server/screenData/adminRelationOptions.ts(SSR 先読み → SWR fallback。関連先ごとに list の access を先に評価)
+//   - サーバー:     src/domains/core/admin/services/server/screenData/adminRelationOptions.ts(SSR 先読み → SWR fallback。関連先ごとに list の access を先に評価)
 //   - 生成器:       scripts/structure/domain/render/{adminRoutes/relationTokens.mjs, components/fields.mjs}
 // .mjs なのは、tsx を通さない生成器(node)からも TypeScript からも import できるようにするため(src/lib/stringCase/index.mjs と同じ)。
 
@@ -16,10 +16,10 @@ export const RELATION_OPTIONS_KEY_PREFIX = "relationOptions";
 
 /**
  * @typedef {object} RelationOptionsRelation
- * @property {string} domain 関連先ドメイン名(domain.json の表記、通常 snake_case)
+ * @property {string} domain 関連先ドメイン名(entity.json の表記、通常 snake_case)
  * @property {string} relationType "belongsTo" | "belongsToMany" | "hasMany" | "hasOne"
  * @property {string} [formInput] フォーム入力種別(省略時 belongsTo→select, belongsToMany→checkbox)
- * @property {boolean} [includeRelationTable] belongsToMany で中間テーブルを持つ側か(false = 逆側、フォームに出ない)
+ * @property {string} [through] belongsToMany の結びの登録名(持つ側だけ。無い = 反対側の読むだけの参照、フォームに出ない、D354)
  */
 
 /**
@@ -39,14 +39,14 @@ export function isCustomRelationFormInput(formInput) {
 
 /**
  * フォームに入力欄として出る関連: belongsTo と、中間テーブルを持つ側の belongsToMany。
- * hasMany / hasOne と、includeRelationTable: false の belongsToMany(逆側)は出ない。
+ * hasMany / hasOne と、through の無い belongsToMany(反対側の読むだけの参照)は出ない。
  * @param {RelationOptionsConfig} config
  * @returns {RelationOptionsRelation[]}
  */
 export function getFormRelations(config) {
   return (config?.relations ?? []).filter((rel) => {
     if (rel.relationType === "belongsTo") return true;
-    if (rel.relationType === "belongsToMany") return rel.includeRelationTable !== false;
+    if (rel.relationType === "belongsToMany") return rel.through !== undefined;
     return false;
   });
 }

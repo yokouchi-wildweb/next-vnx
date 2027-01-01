@@ -216,17 +216,29 @@ export function findForkOwnedDirFiles(files) {
 const PAGE_CONFIG_EXPORTS = ["metadata", "viewport", "preferredRegion", "maxDuration"];
 
 /**
- * cacheComponents と両立しない segment config の名(書かない)。可否は lint segment-config/cc-incompatible が判じる
- * (上流 error・fork warn)ので、切り替えの形の検査では取り除いて形だけを見る(lint と二重に落とさない)。
- * cacheComponents を有効にする区切りで、ここからも外して形の違反にする
+ * cacheComponents と両立しない segment config の名(書かない)。切り替えの形の検査でも違反にする
+ * (lint segment-config/cc-incompatible と同じ名。全 Tier error)
  */
 const CC_INCOMPATIBLE_SEGMENT_CONFIG = ["dynamic", "dynamicParams", "fetchCache", "revalidate", "runtime"];
 
-/** 切り替えの形の検査が取り除く設定 export の名前(書ける物と、lint が判じる 5 つ) */
-const STRIPPED_CONFIG_EXPORTS = [...PAGE_CONFIG_EXPORTS, ...CC_INCOMPATIBLE_SEGMENT_CONFIG];
+/**
+ * cacheComponents と両立しない segment config の問題文
+ * @param {string} name
+ */
+const ccIncompatibleProblem = (name) =>
+  `segment config \`${name}\` は書かない(cacheComponents と両立しない。lint segment-config/cc-incompatible、消すだけでよい)`;
 
-/** Screen のファイルから default と一緒に re-export してよい名前(Next が実行時に読む値・関数) */
-export const REEXPORTABLE_FROM_SCREEN = ["metadata", "generateMetadata", "viewport", "generateViewport"];
+/**
+ * Screen のファイルから default と一緒に re-export してよい名前(Next が実行時に読む値・関数)。
+ * generateMetadata は必ず(createScreen が返す題名の関数。metadata を省いた画面は空を返す、D110)。静的な metadata は再 export しない
+ */
+export const REEXPORTABLE_FROM_SCREEN = ["generateMetadata", "viewport", "generateViewport"];
+
+/** page.tsx の 1 行スイッチが必ず再 export する名前 */
+export const REQUIRED_FROM_SCREEN = ["generateMetadata"];
+
+/** 題名の止まる文(page.tsx・Screen の静的な metadata) */
+const PAGE_TITLE_HINT = "題名は createScreen の metadata へ(値も関数 (data, props) も load = 範囲とページの確かめの後だけ返る)。page.tsx は `export { XScreen as default, generateMetadata } from \"./_screen/XScreen\"`";
 
 /**
  * `start` 以降で最初に現れる open と対応する close の位置(括弧の釣り合い)を返す。
@@ -262,12 +274,13 @@ export function findBalancedEnd(src, start, open, close) {
 }
 
 /**
- * `export const metadata = {...};` / `export const dynamic = "force-dynamic";` などの設定 export を 1 つ取り除く
+ * `export const metadata = {...};` などの設定 export を 1 つ取り除く(names = 取り除く名前、既定は書ける設定)
  * @param {string} src
+ * @param {string[]} [names]
  * @returns {string | null} 取り除いた後の中身。無ければ null
  */
-function stripConfigExport(src) {
-  const re = new RegExp(`export\\s+(const|let)\\s+(${STRIPPED_CONFIG_EXPORTS.join("|")})\\b[^=]*=\\s*`);
+function stripConfigExport(src, names = PAGE_CONFIG_EXPORTS) {
+  const re = new RegExp(`export\\s+(const|let)\\s+(${names.join("|")})\\b[^=]*=\\s*`);
   const m = re.exec(src);
   if (!m) return null;
   const valueStart = m.index + m[0].length;
@@ -323,8 +336,8 @@ export const ROUTE_LOADER_FILE = "loader";
 
 /**
  * page.tsx が許される import 元か。
- * 設定 export(metadata / generateMetadata)に必要なもの: next(型)、lib、config、ルート内 loader。
- * 画面ロジックに当たるもの(セクションコンテナ・hook・next/navigation 等)は不可
+ * 設定 export(viewport 等、layout は metadata / generateMetadata も)に必要なもの: next(型)、lib、config。
+ * 画面ロジックに当たるもの(セクションコンテナ・hook・next/navigation 等)とルート内 loader は不可(題名は Screen の createScreen の metadata)
  * @param {string} source
  * @returns {boolean}
  */
@@ -332,7 +345,6 @@ function isAllowedImportSource(source) {
   if (source === "next") return true;
   if (/^@\/lib\//.test(source)) return true;
   if (/^@\/config\//.test(source)) return true;
-  if (SCREEN_DIRS.some((dir) => source === `./${dir}/${ROUTE_LOADER_FILE}`)) return true;
   return false;
 }
 
@@ -341,21 +353,23 @@ export const LAYOUT_DIRS = ["_layout"];
 
 /** スイッチの種類ごとの文言(page と layout は同じ検査関数を共有する。報告書 §2「Screen と Layout は同じ概念の対」) */
 const SWITCH_KINDS = {
-  page: { file: "page.tsx", dirs: SCREEN_DIRS, target: "Screen", example: "XScreen" },
-  layout: { file: "layout.tsx", dirs: LAYOUT_DIRS, target: "組み立て", example: "XLayout" },
+  page: { file: "page.tsx", dirs: SCREEN_DIRS, target: "Screen", example: "XScreen", reexportable: REEXPORTABLE_FROM_SCREEN, required: REQUIRED_FROM_SCREEN, ownTitle: false },
+  layout: { file: "layout.tsx", dirs: LAYOUT_DIRS, target: "組み立て", example: "XLayout", reexportable: ["metadata", ...REEXPORTABLE_FROM_SCREEN], required: [], ownTitle: true },
 };
 
 /**
  * page.tsx / layout.tsx を解析し、1 行スイッチ形かどうかと参照先を返す(共通の本体)。
- * 許されるもの: `./<dir>/<X>` からの `export { <Name> as default[, metadata, generateMetadata] }` 1 つ、
- * 設定 export(metadata / dynamic 等)、generateMetadata、それらに必要な import。
+ * 許されるもの: `./<dir>/<X>` からの re-export 1 つ(page = `export { <Name> as default, generateMetadata[, viewport] }`、
+ * generateMetadata は必ず・metadata は不可 | layout = `export { <Name> as default[, metadata, generateMetadata] }`)、
+ * 書ける設定 export(viewport / preferredRegion / maxDuration、layout は metadata・generateMetadata も)、それらに必要な import。
+ * dynamic 等 cacheComponents と両立しない 5 つの名は違反。
  * @param {string} source ファイルの内容
  * @param {"page" | "layout"} kind
  * @returns {{ problems: string[], target: SwitchTarget | null }}
  *   problems が空ならスイッチ形。target は参照先(screenDir = 参照先のディレクトリ名、file = import パスの末尾、name = default に束ねた export 名)
  */
 function parseSwitchModule(source, kind) {
-  const { file: fileLabel, dirs, target: targetLabel, example } = SWITCH_KINDS[kind];
+  const { file: fileLabel, dirs, target: targetLabel, example, reexportable, required, ownTitle } = SWITCH_KINDS[kind];
   const dirLabel = dirs.map((dir) => `./${dir}/`).join(" または ");
   const problems = [];
   /** @type {SwitchTarget | null} */
@@ -382,15 +396,22 @@ function parseSwitchModule(source, kind) {
         problems.push(`指す先 ./${screenDir}/${target.file} は既定の <X> か丸ごと置き換えの <X>.replace だけ(旧い fork の印は共有の棚の印の移行の notice で改名する)`);
       }
     }
+    for (const name of required) {
+      if (!specifiers.includes(name)) problems.push(`re-export に \`${name}\` が無い(${PAGE_TITLE_HINT})`);
+    }
     for (const spec of specifiers) {
       if (spec === defaultSpec) continue;
-      if (REEXPORTABLE_FROM_SCREEN.includes(spec)) continue;
-      if (spec === "default") {
+      if (reexportable.includes(spec)) continue;
+      if (spec === "metadata" && !ownTitle) {
+        problems.push(`静的な metadata は再 export しない(${PAGE_TITLE_HINT})`);
+      } else if (spec === "default") {
         problems.push(`${targetLabel} は default export しない。\`export { ${example} as default } from ...\` の形で束ねる`);
-      } else if (STRIPPED_CONFIG_EXPORTS.includes(spec)) {
+      } else if (CC_INCOMPATIBLE_SEGMENT_CONFIG.includes(spec)) {
+        problems.push(ccIncompatibleProblem(spec));
+      } else if (PAGE_CONFIG_EXPORTS.includes(spec)) {
         problems.push(`\`${spec}\` は ${targetLabel} から re-export できない(Next が静的解析するため ${fileLabel} 自体に書く)`);
       } else {
-        problems.push(`${targetLabel} から re-export できる名前は default と ${REEXPORTABLE_FROM_SCREEN.join(" / ")} だけ(${spec})`);
+        problems.push(`${targetLabel} から re-export できる名前は default と ${reexportable.join(" / ")} だけ(${spec})`);
       }
     }
     src = src.replace(whole, "");
@@ -404,11 +425,23 @@ function parseSwitchModule(source, kind) {
     }
   }
 
-  // 3. 設定 export と generateMetadata は取り除く(中身は検査しない)
+  // 3. cacheComponents と両立しない segment config は違反として取り除く(残りの検査で二重に出さない)
+  const ccNames = new RegExp(`export\\s+(?:const|let)\\s+(${CC_INCOMPATIBLE_SEGMENT_CONFIG.join("|")})\\b`, "g");
+  for (const [, name] of src.matchAll(ccNames)) problems.push(ccIncompatibleProblem(name));
+  for (let next = stripConfigExport(src, CC_INCOMPATIBLE_SEGMENT_CONFIG); next !== null; next = stripConfigExport(src, CC_INCOMPATIBLE_SEGMENT_CONFIG)) src = next;
+
+  // 4. page.tsx は題名を自分で出さない(Screen の generateMetadata を再 export する)。layout は書ける(守りの範囲は guardMetadata、layoutGuardsMetadata)
+  if (!ownTitle) {
+    if (/export\s+(?:const|let)\s+metadata\b/.test(src)) problems.push(`${fileLabel} に静的な metadata を書かない(${PAGE_TITLE_HINT})`);
+    if (/export\s+(?:async\s+)?function\s+generateMetadata\b|export\s+const\s+generateMetadata\b/.test(src)) {
+      problems.push(`${fileLabel} に generateMetadata を書かない(${PAGE_TITLE_HINT})`);
+    }
+  }
+  // 書ける設定 export と generateMetadata は取り除く(中身は検査しない)
   for (let next = stripConfigExport(src); next !== null; next = stripConfigExport(src)) src = next;
   for (let next = stripGenerateMetadata(src); next !== null; next = stripGenerateMetadata(src)) src = next;
 
-  // 4. 残りは空でなければならない
+  // 5. 残りは空でなければならない
   const remainder = src.replace(/;/g, "").trim();
   if (remainder) {
     problems.push(`許可されない記述が残っている: ${remainder.split("\n")[0].trim()}`);
@@ -418,8 +451,10 @@ function parseSwitchModule(source, kind) {
 
 /**
  * page.tsx を解析し、スイッチ形かどうかと参照先を返す。
- * 許されるもの: `./_screen/<X>` または `./_components/<X>` からの `export { <Name> as default[, metadata, generateMetadata] }` 1 つ、
- * 設定 export(metadata / dynamic 等)、generateMetadata、それらに必要な import。
+ * 許されるもの: `./_screen/<X>` または `./_components/<X>` からの `export { <Name> as default, generateMetadata }` 1 つ
+ * (generateMetadata は必ず。静的な metadata・自前の generateMetadata は不可 = 題名は createScreen の metadata、D110)、
+ * 書ける設定 export(viewport / preferredRegion / maxDuration)、それらに必要な import
+ * (dynamic 等 cacheComponents と両立しない 5 つの名は違反)。
  * @param {string} source page.tsx の内容
  * @returns {{ problems: string[], target: SwitchTarget | null }}
  *   problems が空ならスイッチ形。target は参照先(screenDir = "_screen" | "_components"、file = import パスの末尾、name = default に束ねた export 名)
@@ -470,21 +505,57 @@ export function checkSwitchPage(source, screen) {
   return problems;
 }
 
+/** 画面の作り手の設定済み版の import 元(src/wiring/screen.tsx、D110) */
+export const SCREEN_MAKER_IMPORT = "@/wiring/screen";
+
+/** Screen の形の直し方(止まる文に添える 1 行) */
+const SCREEN_FORM_HINT = `\`export const { Screen: XScreen, generateMetadata } = createScreen({ load: loadXScreen, render: (data, props) => …, metadata? })\`(load は最初の項目、createScreen は ${SCREEN_MAKER_IMPORT} から)`;
+
 /**
- * Screen ファイルの検査。問題があれば理由の配列を返す。
- * - `<name>` を named export している(関数 / const / barrel の `export { name }` のいずれか)
+ * Screen のファイルの作り手の呼び出しを読む: `export const { Screen: <name>, generateMetadata } = createScreen({ load: <名前>, … })`。
+ * load は設定の最初の項目に書く(字面で読むのは呼び出しの頭だけ: render の JSX のテキストの引用符・`/*` で読みがずれないため)
+ * @param {string} src コメントを除いた Screen のファイル
+ * @param {string} name Screen の名前(named export)
+ * @returns {{ problems: string[], called: boolean, load: string | null }} load = 最初の項目の `load: <識別子>` の名前
+ */
+function readScreenMaker(src, name) {
+  const problems = [];
+  const imported = /import\s*\{([^}]*)\}\s*from\s*["']([^"']+)["']/g;
+  const makerImported = [...src.matchAll(imported)].some(
+    (m) => m[2] === SCREEN_MAKER_IMPORT && m[1].split(",").some((s) => s.trim() === "createScreen"),
+  );
+  if (!makerImported) problems.push(`createScreen を ${SCREEN_MAKER_IMPORT} から import していない(${SCREEN_FORM_HINT})`);
+  const calls = [...src.matchAll(/export\s+const\s*\{([^}]*)\}\s*=\s*createScreen\s*\(\s*\{/g)];
+  if (calls.length !== 1) {
+    problems.push(`${name} が createScreen の呼び出しの export でない(${SCREEN_FORM_HINT})`);
+    return { problems, called: false, load: null };
+  }
+  const specs = calls[0][1].split(",").map((s) => s.replace(/\s+/g, " ").trim()).filter(Boolean);
+  if (specs.length !== 2 || specs[0] !== `Screen: ${name}` || specs[1] !== "generateMetadata") {
+    problems.push(`createScreen の戻り値の受け方は \`{ Screen: ${name}, generateMetadata }\` だけ(${specs.join(", ")})`);
+  }
+  const head = /^\s*load\s*:\s*([A-Za-z_$][\w$]*)\s*,/.exec(src.slice(calls[0].index + calls[0][0].length));
+  return { problems, called: true, load: head ? head[1] : null };
+}
+
+/**
+ * Screen のファイルの検査(D110)。問題があれば理由の配列を返す。
+ * - `createScreen` を `@/wiring/screen` から import し、`export const { Screen: <name>, generateMetadata } = createScreen({ … })` を 1 つ持つ
+ * - Screen を関数で書かない・静的な `metadata` や自前の `generateMetadata` を出さない(題名は createScreen の metadata、load の後だけ)
  * - default export しない(page.tsx が as default で再 export する)
  * - `"use client"` を持たない(Screen は Server Component。hook を使う部分はセクションコンテナへ下ろす)
+ * load が同じルートの loader かは checkScreenLoaderCall が見る
  * @param {string} source Screen ファイルの内容
  * @param {string} name 期待する named export 名
  */
 export function checkScreenFile(source, name) {
-  const problems = [];
   const src = stripComments(source);
-  const declared = new RegExp(`export\\s+(async\\s+)?(function|const)\\s+${name}\\b`).test(src);
-  const barrel = new RegExp(`export\\s*\\{[^}]*\\b${name}\\b[^}]*\\}`).test(src);
-  if (!declared && !barrel) {
-    problems.push(`\`export function ${name}\` を持たない`);
+  const { problems } = readScreenMaker(src, name);
+  if (new RegExp(`export\\s+(async\\s+)?function\\s+${name}\\b`).test(src)) {
+    problems.push(`${name} を関数で書かない(本文は load の後だけ: ${SCREEN_FORM_HINT})`);
+  }
+  if (/export\s+(const|let)\s+metadata\b/.test(src) || /export\s+(async\s+)?function\s+generateMetadata\b/.test(src)) {
+    problems.push("Screen は静的な metadata・自前の generateMetadata を出さない(題名は createScreen の metadata へ。値も関数 (data, props) も load の後だけ返る)");
   }
   if (/export\s+default/.test(src)) {
     problems.push("default export しない(page.tsx が as default で再 export する)");
@@ -525,13 +596,13 @@ export function checkAdminPageScreen(source) {
 }
 
 /**
- * Screen は `@/features/<domain>/components/` 配下のセクションコンテナを読み、その内側(部品、契約外)を直接読まない(must-read §4)。
+ * Screen は `@/domains/<domain>/components/` 配下のセクションコンテナを読み、その内側(部品、契約外)を直接読まない(must-read §4)。
  * 「部品を持つコンテナ」= `index.tsx` を持つディレクトリ。import 先の途中のディレクトリがコンテナなら違反。
  * コンテナでないディレクトリ(`Admin/` `common/` などのグループ分け、`index.ts` だけの barrel)は名前空間として通す。
  * `<Name>/index` は `<Name>` と同じ扱い。features 以外(components/ lib/ など)と相対 import は対象外
  * @param {string} source
  * @param {{ isContainerDir?: (dirSpec: string) => boolean }} [options]
- *   isContainerDir: `@/features/.../components/<a>`(import 指定子の形、末尾 / 無し)がコンテナか。
+ *   isContainerDir: `@/domains/.../components/<a>`(import 指定子の形、末尾 / 無し)がコンテナか。
  *   ファイルシステムを見るのは呼び出し側(この関数は純粋)。省略時は全てコンテナ扱い(入れ子の import は全て違反)
  * @returns {string[]} 違反した import 元の説明(空なら合格)
  */
@@ -543,7 +614,7 @@ export function checkScreenImports(source, options) {
   let m;
   while ((m = re.exec(src)) !== null) {
     const spec = m[1];
-    const path = /^(@\/features\/(?:core\/)?[^/]+\/components)\/(.+)$/.exec(spec);
+    const path = /^(@\/domains\/(?:core\/)?[^/]+\/components)\/(.+)$/.exec(spec);
     if (!path) continue;
     const segments = path[2].split("/");
     if (segments[segments.length - 1] === "index") segments.pop();
@@ -604,7 +675,7 @@ function resolveRelative(fromFile, source) {
 /**
  * loader が import してはいけない相手: `_components/`(契約外の部品)と Screen ファイル。型だけの import も不可(契約の型を契約外が決める逆転になる)。
  * 相対 import は loader の場所(path)から解決して判定する(`_components/loader.ts` からの `./Part` は `_components/` 内を指す)。
- * Screen 名の判定は相対 import か `_screen/` / `_components/` 配下に限る(`features/<domain>/types/XScreen` のような型ファイルを誤検出しない)
+ * Screen 名の判定は相対 import か `_screen/` / `_components/` 配下に限る(`domains/<domain>/types/XScreen` のような型ファイルを誤検出しない)
  * @param {string} source import 元
  * @param {string} loaderPath loader の repo 相対パス(空なら相対 import を解決しない)
  * @returns {boolean}
@@ -621,7 +692,8 @@ function isInvertedLoaderImport(source, loaderPath) {
  * - `import "server-only"` / React の `cache()` / `load<Xxx>` の export
  * - `cache()` は中身が純粋(URL 解釈だけ・redirect だけ)でも必須。一律にして「後から取得を足したときの付け忘れ」を無くす
  * - DTO 型は loader が所有する: `_components/` や Screen からの import(type 含む)は不可
- * - 主体は guard.ts の createLoader が load の ctx.user で渡す(セッション API の import は lint page-authz/session-api-callsite が止める。
+ * - shell: true の宣言は checkShellDeclaration が見る(DB・保管庫・request を読まない load だけ)
+ * - 主体は guard.ts の createLoader が load の文脈の getUser() で渡す(セッション API の import は lint page-authz/session-api-callsite が止める。
  *   フォルダ名 `(protected)` による判定は持たない)
  * @param {string} source loader の内容
  * @param {{ path?: string }} [options] path = repo 相対パス(相対 import の解決に使う)
@@ -637,6 +709,28 @@ export function checkLoaderFile(source, options) {
   for (const m of src.matchAll(/\b(?:import|export)\b[^"'`;]*?\bfrom\s*["']([^"']+)["']/g)) {
     if (isInvertedLoaderImport(m[1], path)) problems.push(`${m[1]} を import している(DTO 型は loader が定義し、部品・Screen 側が loader から import する)`);
   }
+  problems.push(...checkShellDeclaration(src));
+  return problems;
+}
+
+/** shell: true の loader が読んではいけない物(DB・保管庫・request)の import 元 */
+const SHELL_FORBIDDEN_IMPORTS = [/\/services\/server(\/|$)/, /^@\/lib\/storage(\/|$)/, /^@\/lib\/drizzle(\/|$)/, /\/entities\/drizzle$/, /^next\/headers$/];
+
+/**
+ * `shell: true`(load が DB・保管庫・request を読まない宣言、lib/pageGuard)の可否を字面で見る。宣言した loader が
+ * (a) DB・保管庫・request の部品を import している (b) key を持つ(params・searchParams = request)(c) load で getUser・allows を使う、なら問題。
+ * 範囲が遅らせる鎖か(public で setup 誘導なし)は build:post の殻の検査が route-map の鎖で見る
+ * @param {string} src コメントを除いた loader の文
+ * @returns {string[]}
+ */
+export function checkShellDeclaration(src) {
+  if (!/\bshell\s*:\s*true\b/.test(src)) return [];
+  const problems = [];
+  for (const m of src.matchAll(/\bimport\s+(?!type\b)[^"'`;]*?\bfrom\s*["']([^"']+)["']/g)) {
+    if (SHELL_FORBIDDEN_IMPORTS.some((re) => re.test(m[1]))) problems.push(`shell: true なのに ${m[1]} を import している(DB・保管庫・request を読む load は宣言しない: 既定の request 時に戻す)`);
+  }
+  if (/\bkey\s*:/.test(src)) problems.push("shell: true なのに key がある(params・searchParams は request。宣言を外す)");
+  if (/\b(getUser|allows)\b/.test(src)) problems.push("shell: true なのに load が getUser・allows を使う(利用者は request。宣言を外す)");
   return problems;
 }
 
@@ -807,7 +901,7 @@ export function resolveImportFile(fromFile, source, fileSet) {
 }
 
 /**
- * 管理画面の共通部品の組(src/wiring/adminScreenParts.ts)と、それぞれが serviceRegistry から解く操作
+ * 管理画面の共通部品の組(src/domains/core/admin/services/server/screenParts.ts)と、それぞれが serviceRegistry から解く操作
  * @type {Readonly<Record<string, string>>}
  */
 export const ADMIN_PARTS_OPERATIONS = {
@@ -818,7 +912,8 @@ export const ADMIN_PARTS_OPERATIONS = {
 };
 
 /**
- * D21: Screen が同じルートの loader を import し、Screen 本体の最上位で await しているか。
+ * D21・D110: Screen の createScreen の load が同じルートの loader か。loader の名前は設定の最初の項目 `load: <名前>,` の字面から取る
+ * (Screen は load の後にだけ本文を描く。作り手の形の他の問題は checkScreenFile が見る)
  * @param {string} source Screen ファイル
  * @param {string} name Screen の名前(named export)
  * @returns {{ problems: string[], loaderName: string | null, loaderImport: string | null }}
@@ -831,52 +926,15 @@ export function checkScreenLoaderCall(source, name) {
     ? imp[1].split(",").map((s) => s.trim()).filter((s) => /^load[A-Z]\w*$/.test(s))
     : [];
   if (!imp || loaderNames.length === 0) return { problems: ["同じルートの loader(./loader の load<Name>)を import していない"], loaderName: null, loaderImport: null };
-  const fm = new RegExp(`export\\s+(?:async\\s+)?function\\s+${name}\\s*\\(`).exec(src)
-    ?? new RegExp(`export\\s+const\\s+${name}\\s*=\\s*(?:async\\s*)?\\(`).exec(src);
-  if (!fm) return { problems: [`${name} の関数本体が読めない(export function / export const = (…) => の形にする)`], loaderName: null, loaderImport: null };
-  const paramsEnd = findBalancedEnd(src, fm.index + fm[0].length - 1, "(", ")");
-  const bodyOpen = paramsEnd < 0 ? -1 : src.indexOf("{", paramsEnd);
-  if (bodyOpen < 0) return { problems: [`${name} の関数本体が読めない`], loaderName: null, loaderImport: null };
-  // 本体の最上位(深さ 0)の文を、最上位の最初の return まで集める(if / try / コールバックの中の await は数えない)。
-  // return 以降(JSX)は読まない: JSX のテキストの引用符で括弧の釣り合いが崩れるため。loader の await は return より前に置く
-  let depth = 0;
-  let top = "";
-  /** @type {string | null} */
-  let quote = null;
-  for (let i = bodyOpen + 1; i < src.length; i += 1) {
-    const ch = src[i];
-    if (quote) {
-      if (ch === "\\") i += 1;
-      else if (ch === quote) quote = null;
-      if (depth === 0) top += " ";
-      continue;
-    }
-    if (depth === 0 && /^return\b/.test(src.slice(i, i + 7)) && /[\s;{}]/.test(src[i - 1])) break;
-    if (ch === '"' || ch === "'" || ch === "`") {
-      quote = ch;
-      if (depth === 0) top += " ";
-      continue;
-    }
-    if ("({[".includes(ch)) {
-      if (depth === 0) top += ch;
-      depth += 1;
-      continue;
-    }
-    if (")}]".includes(ch)) {
-      if (depth === 0) break; // 本体の終わり
-      depth -= 1;
-      if (depth === 0) top += ch;
-      continue;
-    }
-    if (depth === 0) top += ch;
+  const { called, load } = readScreenMaker(src, name);
+  if (!called) return { problems: [`${name} の createScreen の呼び出しが読めない(${SCREEN_FORM_HINT})`], loaderName: null, loaderImport: imp[2] };
+  if (!load) {
+    return { problems: [`${name} の createScreen の最初の項目が \`load: ${loaderNames[0]},\` でない(同じルートの loader をそのまま、設定の最初に渡す。包む関数・式は不可)`], loaderName: null, loaderImport: imp[2] };
   }
-  const called = loaderNames.find((loader) =>
-    new RegExp(`(^|[;\\n])\\s*(?:(?:const|let)\\s+[^=;]+=\\s*)?await\\s+${loader}\\s*\\(`).test(top),
-  );
-  if (!called) {
-    return { problems: [`${name} の本体の最上位で await ${loaderNames[0]}(props) を呼んでいない(条件分岐・try・コールバックの中は不可)`], loaderName: null, loaderImport: imp[2] };
+  if (!loaderNames.includes(load)) {
+    return { problems: [`${name} の createScreen の load(${load})が同じルートの loader(${loaderNames.join(" / ")})でない`], loaderName: null, loaderImport: imp[2] };
   }
-  return { problems: [], loaderName: called, loaderImport: imp[2] };
+  return { problems: [], loaderName: load, loaderImport: imp[2] };
 }
 
 const PARTS_CALL_HEAD = /^(admin(?:List|Edit|Create|Sort)Parts)\s*(?:<[^()]*>)?\(\s*["']([\w]+)["']/;
@@ -900,7 +958,7 @@ const escapeRegExp = (/** @type {string} */ s) => s.replace(/[.*+?^${}()|[\]\\]/
  * createLoader({ access: <式> }) の式が管理画面の共通部品の組の access か。組の access = domainAccess(domain, 操作) なので、
  * 引数まるごとの形(createLoader(adminListParts("d")))と同じ registry:<domain>.<operation> に読める。
  * 受け付ける形: `adminXxxParts("d"…).access` / 同じファイルで 1 回だけ `const x = adminXxxParts("d"…)` と束ねた `x.access`
- * (組の関数は `@/wiring/adminScreenParts` から import、domain は文字列の字面)。
+ * (組の関数は `@/domains/core/admin/services/server/screenParts` から import、domain は文字列の字面)。
  * それ以外(分割代入・別ファイルの組・let / var・名前の再宣言や再代入・`.access` の先まで辿る式)は null(字面で読めない扱い)。
  * @param {string} src loader の内容(コメントを除いた物)
  * @param {string} expr access の式の字面
@@ -947,8 +1005,8 @@ export function parseLoaderGuard(source) {
   const partsCall = /^(admin(?:List|Edit|Create|Sort)Parts)\s*(?:<[^()]*>)?\(\s*["']([\w]+)["']/.exec(arg.text);
   if (partsCall) {
     const parts = namedImportSource(src, partsCall[1]);
-    if (!parts || parts.source !== "@/wiring/adminScreenParts") {
-      return { problems: [`${partsCall[1]} を @/wiring/adminScreenParts から import していない`], guardImport: imp.source, access: null, allowStatuses: null };
+    if (!parts || parts.source !== "@/domains/core/admin/services/server/screenParts") {
+      return { problems: [`${partsCall[1]} を @/domains/core/admin/services/server/screenParts から import していない`], guardImport: imp.source, access: null, allowStatuses: null };
     }
     return {
       problems: [],
@@ -968,8 +1026,8 @@ export function parseLoaderGuard(source) {
       : null;
   if (partsAccess) {
     const parts = namedImportSource(src, partsAccess.partsName);
-    if (!parts || parts.source !== "@/wiring/adminScreenParts" || parts.imported !== partsAccess.partsName) {
-      return { problems: [`${partsAccess.partsName} を @/wiring/adminScreenParts から import していない`], guardImport: imp.source, access: null, allowStatuses: null };
+    if (!parts || parts.source !== "@/domains/core/admin/services/server/screenParts" || parts.imported !== partsAccess.partsName) {
+      return { problems: [`${partsAccess.partsName} を @/domains/core/admin/services/server/screenParts から import していない`], guardImport: imp.source, access: null, allowStatuses: null };
     }
     return {
       problems: [],
@@ -994,8 +1052,8 @@ export const GUARD_POLICY_KEYS = ["access", "allowStatuses", "redirectTo", "forb
  */
 export function parseGuardFile(source) {
   const src = stripComments(source);
-  const exportsAll = /export\s+const\s*\{\s*guard\s*,\s*createLoader\s*,\s*extend\s*\}\s*=/.test(src);
-  const problems = exportsAll ? [] : ["guard.ts は `export const { guard, createLoader, extend } = …` の形にする"];
+  const exportsAll = /export\s+const\s*\{\s*Guard\s*,\s*createLoader\s*,\s*guardMetadata\s*,\s*extend\s*\}\s*=/.test(src);
+  const problems = exportsAll ? [] : ["guard.ts は `export const { Guard, createLoader, guardMetadata, extend } = …` の形にする"];
   const root = namedImportSource(src, "defineRootGuard");
   let parentImport = null;
   let callee;
@@ -1022,12 +1080,37 @@ export function parseGuardFile(source) {
 }
 
 /**
- * layout(か 1 行スイッチ先)が `guard()` を呼んでいるか(`./guard` から import して await)
+ * layout(か 1 行スイッチ先)が範囲の守りの境界 `<Guard>` を描いているか(`./guard` から import)。
+ * 守りは layout の頭で待たず境界の内側で確かめる(D76)。待つ間の表示は Guard の既定(root の guard.ts の wait)なので fallback は見ない(D148)
  * @param {string} source
  * @returns {boolean}
  */
-export function layoutCallsGuard(source) {
+export function layoutRendersGuard(source) {
   const src = stripComments(source);
-  const imp = namedImportSource(src, "guard");
-  return Boolean(imp && imp.source === "./guard" && /\bawait\s+guard\s*\(\s*\)/.test(src));
+  const imp = namedImportSource(src, "Guard");
+  return Boolean(imp && imp.source === "./guard" && /<Guard\b/.test(src));
 }
+
+/**
+ * layout(か 1 行スイッチ先)が範囲の守りを layout の頭で待っているか(`await guard()`)。境界の外で要求を待つので止める(D76)
+ * @param {string} source
+ * @returns {boolean}
+ */
+export function layoutAwaitsGuard(source) {
+  return /\bawait\s+guard\s*\(\s*\)/.test(stripComments(source));
+}
+
+/**
+ * layout が metadata を守りの後で出すか: `./guard` の guardMetadata で `export const generateMetadata = guardMetadata(…)` を書き、
+ * 静的な `export const metadata` を持たない(断られた訪問者の応答に配下のページの題名を出さないため。Next は根からページへ順に解く)
+ * @param {string} source
+ * @returns {boolean}
+ */
+export function layoutGuardsMetadata(source) {
+  const src = stripComments(source);
+  const imp = namedImportSource(src, "guardMetadata");
+  const exported = /export\s+const\s+generateMetadata\s*=\s*guardMetadata\s*\(/.test(src);
+  const staticMetadata = /export\s+const\s+metadata\b/.test(src);
+  return Boolean(imp && imp.source === "./guard" && exported && !staticMetadata);
+}
+

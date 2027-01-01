@@ -17,9 +17,9 @@ import { Para } from "@/components/TextBlocks/Para";
 import { Button } from "@/components/Button/Button";
 import Pagination from "@/components/Navigation/Pagination";
 import SearchBox from "@/components/Admin/SearchBox";
-import type { BankTransferReviewStatus } from "@/features/core/bankTransferReview";
-import { useAdminBankTransferReviewList } from "@/features/core/bankTransferReview/hooks/useAdminBankTransferReviewList";
-import { useAdminBankTransferReviewMemo } from "@/features/core/bankTransferReview/hooks/useAdminBankTransferReviewMemo";
+import type { BankTransferReviewStatus } from "@/domains/core/bankTransferReview";
+import { useAdminBankTransferReviewList } from "@/domains/core/bankTransferReview/hooks/useAdminBankTransferReviewList";
+import { useAdminBankTransferReviewMemo } from "@/domains/core/bankTransferReview/hooks/useAdminBankTransferReviewMemo";
 import { err } from "@/lib/errors";
 
 import { BankTransferReviewTable } from "./BankTransferReviewTable";
@@ -61,7 +61,7 @@ export function BankTransferReviewListPanel({ status }: Props) {
   }, [refresh]);
 
   // 一覧の「管理者メモ」列のインライン編集（発送リクエスト一覧と同じ運用）。
-  // メール一斉送信での送付履歴追記もこの列に反映される。
+  // 確認の連絡を送るでの送付履歴追記もこの列に反映される。
   const handleAdminMemoChange = useCallback(
     async (reviewId: string, memo: string) => {
       await saveAdminMemo(reviewId, memo, {

@@ -4,28 +4,26 @@
 // Next の外のプログラム(scripts・eslint-rules)→ "./node"(node.mjs)。権限の型と定型は別の lib @/lib/domainAccess。
 // 名前は 1 つずつ書く(export * にしない: tsx でテストが入口を読むとき名前が見えなくなる。入口の契約をここで読める)
 
-// types: domain.json の形・写し・関連・登録表の型
+// types: 宣言(登録の entity.json)の形・写し・関連・登録表の型
 export type { DomainDisplay, DomainDisplayField, DomainDisplayFieldGroup, DomainDisplayRelation } from "./types/display";
 export type { DomainInfo, DomainInfoWithCount } from "./types/domain";
 export type { DomainConfig, DomainConfigRelation } from "./types/domainConfig";
 export type { DomainConfigOptionals } from "./types/domainConfigOptionals";
 export type { DomainField, DomainFieldCollection, DomainFieldOption, DomainFieldOptionValue } from "./types/domainField";
 export type { DomainFieldInfo } from "./types/field";
-export type { JunctionTableInfo } from "./types/junction";
 export type {
-  DomainEntries,
-  DomainEntryOverrides,
   DomainRegistry,
   DomainRegistryEntry,
   DomainService,
   DomainServiceLookup,
+  EntityOverride,
 } from "./types/registry";
 export type { HasManyRelationInfo, RelationInfo, RelationType } from "./types/relation";
 
-// definition: domain.json の読み方・権限の解決・データ操作のコマンド
+// definition: 宣言(domain.json と entity.json)の読み方・権限の解決・データ操作のコマンド
 export { isDomainDataOperation, isGenericApiClosed, resolveAccessRule } from "./definition/apiAccess";
 export { DATA_COMMAND_OPERATIONS, isDataCommand, resolveDataCommand, type DataCommandResolution } from "./definition/dataCommand";
-export { normalizeDomainJsonConfig } from "./definition/normalizeDomainJsonConfig";
+export { normalizeEntityDeclaration } from "./definition/normalizeEntityDeclaration";
 export { createDomainConfigLookup } from "./definition/createDomainConfigLookup";
 
 // relations: リレーション情報と関連の選択肢の決まり(relationOptions.mjs は "./node" からも出る)
@@ -93,14 +91,19 @@ export {
   type FieldPresenterParams,
 } from "./fields/formatters";
 
-// junction: 中間テーブルの名前の決まり(表そのものを引く getJunctionTable は "./server")
+// junction: 多対多の結びの登録の結びの読み方(D354。名前を組み立てない。"./node" からも出る。表そのものを引く getJunctionTable は "./server")
+export { junctionColumnsOf, junctionLinksOf, registrationTableName } from "./junction/links.mjs";
+
+// profile: ロールごとのプロフィールの登録の読み方(D376。宣言の鍵 profile、ユーザーとの結びは鍵から作る。"./node" からも出る)
 export {
-  getJunctionTableInfo,
-  isJunctionTableName,
-  parseJunctionTableName,
-  resolveJunctionFieldName,
-  resolveJunctionTableName,
-} from "./junction/utils";
+  PROFILE_DOMAIN,
+  PROFILE_KEY,
+  PROFILE_USER_LINK,
+  isProfileDeclaration,
+  profileRegistrationOf,
+  profileRoleOf,
+  profileTableOf,
+} from "./profile/profileDeclaration.mjs";
 
 // routes: ドメインの管理画面のパス
 export { getAdminPaths, type AdminPaths } from "./routes/adminPaths";

@@ -1,13 +1,13 @@
 #!/usr/bin/env node
-// pnpm forge: 設定（domain.json・*.role.json・*.profile.json）を書いた後の生成と検査を 1 回で回す。
+// pnpm forge: 設定（宣言 domain.json・entities/<登録名>/entity.json(ロールごとのプロフィールの登録も)・*.role.json）を書いた後の生成と検査を 1 回で回す。
 // 段の並びは steps.mjs、DB の案内は tables.mjs。詳細: scripts/structure/forge/README.md
 //
 // 使い方:
 //   pnpm forge          # 全部（generate: true のドメインは丸ごと作り直し、false は何もしない）
 //   pnpm forge --lint   # 事後検査の最後に lint（eslint . 全体、30 秒ほど）も回す
 // db:push も pnpm generate cron も呼ばない。表の定義が変われば最後に [user-run] の案内を出す。
-// 生成と検査は門(pnpm check / generate --gate=forge:*、scripts/runner/gates)で回す。最後のデプロイ先の検査(--gate=deploy)は
-// vercel.json が無ければ cron が飛ばして出す
+// 生成と検査は段階(pnpm check / generate --phase=forge:*、scripts/runner/phases)で回す。最後のデプロイ先の検査(--phase=deploy)は
+// vercel.json の cron の検査(vercel.json と repo.json の vercel.plan は全部のリポに必須、無ければ止まる)
 
 import { spawnSync } from "node:child_process";
 import path from "node:path";

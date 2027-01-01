@@ -2,5 +2,8 @@
   "exports": {
     ".": "./index.ts"
   },
-  "libs": ["browserStorage", "unsavedGuard"]
+  "libs": [
+    "browserStorage",
+    "unsavedGuard"
+  ]
 }

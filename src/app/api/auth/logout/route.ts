@@ -3,13 +3,15 @@
 import { NextResponse } from "next/server";
 
 import { createApiRoute } from "@/wiring/apiRoute";
-import { clearSessionCookie } from "@/features/core/auth/services/server/session/clearSessionCookie";
-import { USER_STATUSES } from "@/features/core/user/constants";
-import { recordLogoutEvent } from "@/features/userLoginEvent/services/server";
+import { clearSessionCookie } from "@/domains/core/auth/services/server/session/clearSessionCookie";
+import { USER_STATUSES } from "@/domains/core/user/constants";
+import { recordLogoutEvent } from "@/domains/userLoginEvent/services/server";
 
 export const POST = createApiRoute(
   {
     operation: "POST /api/auth/logout",
+    // ログアウトはメンテナンス中も通す（セッションを終えるだけで業務の書き込みをしない）
+    maintenance: "pass",
     operationType: "write",
     access: "public",
     // どの status の人もログアウトできる（休会中・処分保留の人のログアウトも記録する）

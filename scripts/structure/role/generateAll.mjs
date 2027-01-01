@@ -1,6 +1,6 @@
-// scripts/structure/role/generateAll.mjs — 門の入口(pnpm generate role [-- <引数>]): 引数で動作を選ぶ
+// scripts/structure/role/generateAll.mjs — 段階の入口(pnpm generate role [-- <引数>]): 引数で動作を選ぶ
 //   引数なし / --all             = 全ロール・プロフィールの生成物を作り直す(generate.mjs --all)
-//   <roleId>                     = そのロールを生成(generate.mjs <roleId>)
+//   <roleId>                     = そのロールを生成(generate.mjs <roleId>。一覧の並び = 設定 user の roleOrder → 今の一覧 → 新しいロールは末尾)
 //   --delete <roleId> [<旗>]     = ロールを消す(deleteRole.mjs。--confirm <id>・--keep-generated・--remove-json・-i)
 //   --toggle <roleId> [--on|--off] = ロールの有効・無効(toggleRole.mjs)
 //   --profile <name> | --profile --all = プロフィールを生成(generateProfile.mjs)

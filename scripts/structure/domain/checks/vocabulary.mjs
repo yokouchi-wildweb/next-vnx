@@ -1,4 +1,4 @@
-// 検査: domain.json の語彙（spec/domainJson.mjs との照合）。綴り違い・古いキー・その DB に無い型を見つける（知らない入力種別は checks/formInputNames.mjs が止める）。
+// 検査: 登録の entity.json の語彙（spec/domainJson.mjs との照合）。綴り違い・古いキー・その DB に無い型を見つける（知らない入力種別は checks/formInputNames.mjs が止める）。
 // 生成器は未知の値を黙って通す（未知の fieldType は列名としてそのまま出る、未知の formInput は UI に出ない）ので、
 // ここで警告する。生成は止めない（警告だけ）。
 
@@ -68,16 +68,19 @@ function topLevelWarnings(acc, config) {
   }
 }
 
-/** 主の集まりの項目の collection（下位キーの型だけ。従属ドメインの存在など組をまたぐ検査は生成時） */
+/** 改名した collection の鍵(D334: 従属はドメインでなく主のドメインの中の登録) */
+const LEGACY_COLLECTION_KEYS = { domain: "registration（従属の登録名。別のドメインにある従属は .notices の移す道具で主のドメインの中へ）" };
+
+/** 主の集まりの項目の collection（下位キーの型だけ。従属の登録の存在など組をまたぐ検査は生成時） */
 function collectionWarnings(acc, collection, location, where) {
   if (collection === undefined) return;
   if (!collection || typeof collection !== "object" || Array.isArray(collection)) {
     acc.warnings.push(`${where}: collection はオブジェクトで書いてください`);
     return;
   }
-  checkKeys(acc, collection, COLLECTION_KEYS, {}, `${location}.collection`, `${where}: collection: `);
-  if (collection.domain !== undefined && (typeof collection.domain !== "string" || collection.domain.length === 0)) {
-    acc.warnings.push(`${where}: collection.domain は従属ドメインの singular（空でない文字列）にしてください`);
+  checkKeys(acc, collection, COLLECTION_KEYS, LEGACY_COLLECTION_KEYS, `${location}.collection`, `${where}: collection: `);
+  if (collection.registration !== undefined && (typeof collection.registration !== "string" || collection.registration.length === 0)) {
+    acc.warnings.push(`${where}: collection.registration は従属の登録名（主と同じドメインの中の登録の singular、空でない文字列）にしてください`);
   }
   if (collection.maxItems !== undefined && (!Number.isInteger(collection.maxItems) || collection.maxItems < 1)) {
     acc.warnings.push(`${where}: collection.maxItems は 1 以上の整数にしてください`);
@@ -127,7 +130,7 @@ function relationWarnings(acc, config, registeredInputs) {
 
 /**
  * 語彙の照合の結果を 2 つに分けて返す（preflightWarnings が知らないキーを他の検査の警告より後ろに並べるため）
- * @param {object | null} config domain.json
+ * @param {object | null} config 登録の entity.json
  * @returns {{ warnings: string[], unknownKeys: string[] }} warnings = 値の誤り・古いキー・$comment の形、unknownKeys = 知らないキー（キーごとに 1 行）
  */
 export function vocabularyReport(config, registeredInputs = new Set()) {
@@ -138,13 +141,4 @@ export function vocabularyReport(config, registeredInputs = new Set()) {
   fieldGroupWarnings(acc, config);
   relationWarnings(acc, config, registeredInputs);
   return { warnings: acc.warnings, unknownKeys: unknownKeyLines(acc.unknown) };
-}
-
-/**
- * @param {object | null} config domain.json
- * @returns {string[]} 警告文（空なら問題なし）。値の誤り・古いキーが先、知らないキーはキーごとに 1 行で最後
- */
-export function vocabularyWarnings(config, registeredInputs = new Set()) {
-  const { warnings, unknownKeys } = vocabularyReport(config, registeredInputs);
-  return [...warnings, ...unknownKeys];
 }

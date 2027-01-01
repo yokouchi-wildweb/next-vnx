@@ -3,7 +3,9 @@
 
 export { verifyCronRequest } from "./auth";
 export { createCronRoute, createCronTaskRoute } from "./createCronRoute";
-export type { CreateCronRouteDeps, CreateCronRouteOptions, CronHandler, CronRouteGate } from "./createCronRoute";
+export type { CreateCronRouteDeps, CreateCronRouteOptions, CronHandler, CronRouteGate, CronMaintenancePlug, CronRouteMaintenance, CronServerErrorInput } from "./createCronRoute";
+export { skipsForMaintenance } from "./maintenance";
+export type { CronMaintenanceDeclaration, CronMaintenanceLevel } from "./maintenance";
 export type { CronTaskDefinition, CronTaskOverride, CronTaskResult } from "./types";
 export { isAtMostDailySchedule, isValidCronExpression, matchesCronExpression } from "./cronExpression";
 export {
@@ -14,6 +16,7 @@ export {
   buildVercelCrons,
   checkVercelCrons,
   cronTaskPath,
+  findCronScheduleOverlaps,
   isCronPlan,
   listHobbyDowngradedTasks,
   validateCronSchedules,
@@ -27,3 +30,30 @@ export type {
   RunBudgetedBatchesOptions,
   RunBudgetedBatchesResult,
 } from "./runBudgetedBatches";
+export {
+  EXPIRY_CHECKPOINT_PREFIX,
+  EXPIRY_DEFAULT_BATCH,
+  EXPIRY_FAILED_LIST_MAX,
+  EXPIRY_LOCK_KEY,
+  EXPIRY_REMOVE_DEFAULT_BATCH,
+  EXPIRY_REMOVE_MAX_BATCH,
+  expiryBatchSize,
+  expiryCondition,
+  expiryDeleteQuery,
+  expiryItemName,
+  expiryRuleProblems,
+  expirySelectKeysQuery,
+  runExpiryRules,
+} from "./expiry";
+export type {
+  ExpiryCheckpoint,
+  ExpiryItemResult,
+  ExpiryRemove,
+  ExpiryRemoveContext,
+  ExpiryRemoveResult,
+  ExpiryRule,
+  ExpiryRuleItem,
+  ExpiryRuleKind,
+  ExpiryRunResult,
+  ExpiryStore,
+} from "./expiry";

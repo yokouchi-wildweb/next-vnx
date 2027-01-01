@@ -1,4 +1,4 @@
-// scripts/workflow/notices/safePoint.test.mjs — pnpm workflow notices safePoint(セーフポイントの tag・位置・本番の止め)を小さなリポで通す。
+// scripts/workflow/notices/safePoint.test.mjs — pnpm workflow notices safePoint(セーフポイントの tag・位置・本番のデプロイの知らせ)を小さなリポで通す。
 // 実行: pnpm test scripts/workflow/notices
 // 親は bare の origin / upstream。全部の検査は --check の口で node の一行に差し替える
 import { test, after } from "node:test";
@@ -7,7 +7,8 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { classify, deployVerdict, describe, nextTagName, parentForkId, parseSafeTags, PASS_FILE, proposeScore, readSafeTags, run } from "./safePoint.mjs";
+import { classify, deployPosition, describe, nextTagName, parentForkId, parseSafeTags, PASS_FILE, proposeScore, readSafeTags, run } from "./safePoint.mjs";
+import { run as runLedger } from "./ledger.mjs";
 
 const dirs = [];
 after(() => {
@@ -178,53 +179,90 @@ test("parentForkId: 親のブランチの repo.json の repo_id(古い形は pro
   assert.equal(parentForkId(f.dir, "oldp"), "old-parent");
 });
 
-test("deployVerdict Tier1: HEAD が自分の safe tag ちょうどなら ok、他の fork_id の tag・一つ先は止める", () => {
+test("deployPosition Tier1: HEAD が自分の safe tag ちょうどなら ok、他の fork_id の tag・一つ先は外(知らせるだけ)", () => {
   const r = tier1(1);
   git(r.dir, "tag", "safe/other/20261101-1", r.shas[0]);
-  const other = deployVerdict(r.dir);
+  const other = deployPosition(r.dir);
   assert.equal(other.ok, false);
   git(r.dir, "tag", "-a", "safe/next-starter/20261101-1", "-m", "s", r.shas[0]);
   git(r.dir, "push", "-q", "origin", "--tags");
-  const ok = deployVerdict(r.dir);
+  const ok = deployPosition(r.dir);
   assert.equal(ok.ok, true, ok.message);
   assert.equal(ok.line, "at safe/next-starter/20261101-1");
   commit(r.dir, "more");
-  const ahead = deployVerdict(r.dir);
+  const ahead = deployPosition(r.dir);
   assert.equal(ahead.ok, false);
-  assert.match(ahead.message, /\/ship/);
-  assert.ok(ahead.message.endsWith("(どうしても出すなら --allow-unsafe=<理由>)"), ahead.message);
+  assert.match(ahead.message, /\/sluice/);
+  assert.doesNotMatch(ahead.message, /unsafe|出せません/);
 });
 
-test("deployVerdict fork: 台帳の upstream が親の safe tag ちょうどで ok、自分の tag は数えない、手前は次の tag と /flux to を案内", () => {
+test("deployPosition fork: 台帳の upstream が親の safe tag ちょうどで ok、自分の tag は数えない、手前は次の tag と /flux to を案内", () => {
   const f = forkFixture();
   f.ledger(f.p2);
-  const ok = deployVerdict(f.dir);
+  const ok = deployPosition(f.dir);
   assert.equal(ok.ok, true, ok.message);
   assert.match(ok.message, /safe\/next-starter\/20261101-1/);
 
   f.ledger(f.p3);
   git(f.dir, "tag", "safe/fork-a/20261101-1", f.p3);
-  const own = deployVerdict(f.dir);
+  const own = deployPosition(f.dir);
   assert.equal(own.ok, false);
   assert.match(own.message, /から 1 commits 先/);
 
   f.ledger(f.p1);
-  const behind = deployVerdict(f.dir);
+  const behind = deployPosition(f.dir);
   assert.equal(behind.ok, false);
-  assert.match(behind.message, /次のセーフポイント safe\/next-starter\/20261101-1/);
+  assert.match(behind.message, /次のセーフポイントは safe\/next-starter\/20261101-1/);
   assert.match(behind.message, new RegExp(`/flux to ${f.p2.slice(0, 8)}`));
 
   f.ledger(null);
-  assert.match(deployVerdict(f.dir).message, /upstream:<sha> が無い/);
+  assert.match(deployPosition(f.dir).message, /upstream:<sha> が無い/);
 
   f.ledger(f.p2);
-  const thrown = deployVerdict(f.dir, {
+  const thrown = deployPosition(f.dir, {
     readTags: () => {
       throw new Error("upstream の tag を取れない: boom");
     },
   });
   assert.equal(thrown.ok, false);
   assert.match(thrown.message, /upstream の tag を取れない: boom/);
+});
+
+test("deployPosition fork: 親の safe tag が区切りの外の出発の merge にあるとき、末尾の区間の行(手で足した形・ledger の道具の形)で at", () => {
+  const parent = tier1(1);
+  git(parent.dir, "switch", "-q", "-c", "line");
+  const noticed = commit(parent.dir, "line: notice", { ".notices/20261124-000000-last.md": "# DOWNSTREAM NOTICE id:20261124-000000-last\n" });
+  commit(parent.dir, "line: after the notice");
+  git(parent.dir, "switch", "-q", "main");
+  git(parent.dir, "merge", "-q", "--no-ff", "-m", "merge: line を main へ", "line");
+  const departure = git(parent.dir, "rev-parse", "HEAD");
+  git(parent.dir, "tag", "-a", "safe/next-starter/20261124-1", "-m", "s", departure);
+  git(parent.dir, "push", "-q", "origin", "main", "--tags");
+  const dir = tmp();
+  init(dir);
+  git(dir, "remote", "add", "upstream", parent.origin);
+  git(dir, "fetch", "-q", "upstream");
+  git(dir, "reset", "-q", "--hard", "upstream/main");
+  commit(dir, "fork", { "repo.json": '{"repo_id": "fork-a", "tier": "leaf"}\n' });
+  const ledgerPath = join(dir, ".notices/applied/fork-a.md");
+  const noticedLine = `# ledger\n- id:20261124-000000-last | date:- | commit:- | upstream:${noticed} | notes:-\n`;
+  mkdirSync(dirname(ledgerPath), { recursive: true });
+
+  writeFileSync(ledgerPath, noticedLine);
+  assert.equal(deployPosition(dir).ok, false, "notice の行だけでは手前");
+
+  // pandora に渡した手の 1 行
+  writeFileSync(ledgerPath, `${noticedLine}- id:tail-${departure.slice(0, 9)} | date:2026-11-24T13:00:00Z | commit:1234abcd | upstream:${departure} | relay:none | notes:merge-only tail segment (no notice)\n`);
+  const hand = deployPosition(dir);
+  assert.equal(hand.ok, true, hand.message);
+  assert.match(hand.message, /safe\/next-starter\/20261124-1/);
+
+  // /flux が道具で書く行
+  writeFileSync(ledgerPath, noticedLine);
+  { const out = []; assert.equal(runLedger(dir, ["--upstream=upstream/main", "--tail"], (l) => out.push(l)), 0, out.join(" ")); }
+  assert.match(readFileSync(ledgerPath, "utf8"), new RegExp(`^- id:tail-${departure.slice(0, 9)} \\| .*upstream:${departure} \\| notes:-$`, "m"));
+  const tool = deployPosition(dir);
+  assert.equal(tool.ok, true, tool.message);
 });
 
 test("check: 全部通れば HEAD を記録、一つ落ちれば exit 1 で記録なし、汚れた木は何も回さず exit 2", () => {
@@ -240,6 +278,16 @@ test("check: 全部通れば HEAD を記録、一つ落ちれば exit 1 で記�
   assert.equal(run(r.dir, ["check", `--check=${MARK}`], logs()), 2);
   assert.equal(existsSync(join(r.dir, "ran.txt")), false);
   assert.equal(existsSync(passFile(r.dir)), false);
+});
+
+test("check: 開発サーバーの古い型 .next/dev/types を消してから回す(next build が tsconfig の include ごと型を見る、Comet線)", () => {
+  const r = tier1(1);
+  mkdirSync(join(r.dir, ".next/dev/types"), { recursive: true });
+  writeFileSync(join(r.dir, ".next/dev/types/validator.ts"), 'import "../../../src/app/gone/page";\n');
+  writeFileSync(join(r.dir, ".next/keep.txt"), "x\n");
+  assert.equal(run(r.dir, ["check", "--check=test ! -e .next/dev/types"], logs()), 0);
+  assert.equal(readFileSync(passFile(r.dir), "utf8").trim(), r.shas[0]);
+  assert.ok(existsSync(join(r.dir, ".next/keep.txt")), ".next のほかは触らない");
 });
 
 test("tag: 記録が無い・記録の commit が無い・push していないは exit 1、通れば注釈つきの tag を push、次は -2、同じ HEAD は既にある", () => {
@@ -412,16 +460,3 @@ test("quickFiles --through: 出す範囲(印の無い commit)を通り抜け、p
   });
 });
 
-test("quickChecked: 記録した HEAD で quickFiles が止まり、その後の quick だけを数える", () => {
-  const r = tier1(1);
-  const quick = () => {
-    const l = logs();
-    return { code: run(r.dir, ["quickFiles"], l), lines: l.lines };
-  };
-  commit(r.dir, "q1\n\nShip: quick", { "a.txt": "a" });
-  assert.equal(quick().lines[0], "1 quick commits unchecked");
-  assert.equal(run(r.dir, ["quickChecked"], logs()), 0);
-  assert.deepEqual(quick(), { code: 0, lines: ["0 quick commits unchecked"] });
-  commit(r.dir, "q2\n\nShip: quick", { "b.txt": "b" });
-  assert.deepEqual(quick(), { code: 0, lines: ["1 quick commits unchecked", "b.txt", "log.txt"] });
-});

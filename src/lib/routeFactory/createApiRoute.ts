@@ -7,16 +7,22 @@ import { runWithAuditContext } from "@/lib/audit/server";
 import type { AuditActorType, AuditContext } from "@/lib/audit";
 import type { RecaptchaAction } from "@/lib/recaptcha";
 import { RECAPTCHA_DEBUG, RECAPTCHA_V2_INTERNALS, RECAPTCHA_V3_INTERNALS, verifyRecaptcha, verifyRecaptchaV2 } from "@/lib/recaptcha/server";
-import { isDomainError, toDomainErrorBody } from "@/lib/errors";
+import { BackendNoneSelectedError } from "@/lib/backends";
+import { BACKEND_NOT_CONFIGURED_CODE, BACKEND_NOT_SELECTED_CODE, isBackendNotConfiguredError, isDomainError, toDomainErrorBody } from "@/lib/errors";
 import { readClientIp } from "@/lib/request";
-import { runWithUserDirtyTracking } from "@/lib/userDirty";
+import { runWithUserDirtyTracking } from "@/lib/userDirty/server";
+import { runWithCacheTags } from "@/lib/cacheTags/server";
+import { runWithEntryKicks, WriteFrozenError } from "@/lib/drizzle";
 
-import type { RouteGateDeps, RouteRateLimitDeps, RouteUserBase, RouteUserDeps } from "./deps";
+import type { RouteGateDeps, RouteMaintenanceDeclaration, RouteRateLimitDeps, RouteServerErrorDeps, RouteUserBase, RouteUserDeps } from "./deps";
 import { accessDenialResponse } from "./enforceAccess";
+import { maintenanceOutcome, maintenanceStopResponse, runInMaintenanceScope, type RouteMaintenanceCheck } from "./maintenance";
 import { resolveRouteUser } from "./routeUser";
 
 /** DomainError 以外の例外で返す汎用メッセージ（内部情報をクライアントへ出さない） */
 const INTERNAL_ERROR_MESSAGE = "サーバーでエラーが発生しました";
+/** 使わないと選んだ口(選択表の "none")を呼んだ時に返す文言（口の名前は出さない） */
+const NOT_SELECTED_MESSAGE = "この機能は利用できません";
 
 /**
  * リクエストヘッダ + session から AuditContext を組み立てる。
@@ -94,7 +100,7 @@ export type RecaptchaConfig = {
 /** 認可を除いた共通の設定（Factory どうしで共有する） */
 /**
  * 全 Factory 共通の設定。TCategory = レート制限のカテゴリの名前(lib は名前を知らない。wiring がレート制限の持ち主
- * features/core/rateLimit の RateLimitCategory を渡す、設定の議会 L1.25。既定 string)
+ * domains/core/rateLimit の RateLimitCategory を渡す、設定の議会 L1.25。既定 string)
  */
 export type ApiRouteBaseConfig<TCategory extends string = string> = {
   /** 操作名（ログ・デバッグ用） */
@@ -111,7 +117,7 @@ export type ApiRouteBaseConfig<TCategory extends string = string> = {
   /**
    * レート制限カテゴリ
    * 指定するとIPベースのレート制限が適用される
-   * カテゴリはレート制限の持ち主 src/features/core/rateLimit/config.ts が定義する(型は wiring が TCategory で渡す)
+   * カテゴリはレート制限の持ち主 src/domains/core/rateLimit/config.ts が定義する(型は wiring が TCategory で渡す)
    */
   rateLimit?: TCategory;
   /**
@@ -125,7 +131,28 @@ export type ApiRouteBaseConfig<TCategory extends string = string> = {
    * 指定するとリクエストボディのrecaptchaTokenを検証する
    */
   recaptcha?: RecaptchaConfig;
+  /**
+   * メンテナンスの宣言(D61。HTTP の方法ではなくこの宣言で決まる。方法との組み合わせは lint route-http-export が確かめる)。
+   * - 省略: POST・PUT・PATCH・DELETE = 書く経路(期間中 503 + code "maintenance")、GET・HEAD・OPTIONS = 読む経路(止めない)
+   * - "pass"(POST 等だけ): 通常の段では通す(バイパスできる利用者も通常の段だけ通る)。厳しい段では止まる。止めると困る経路(ログイン・ログアウト等)
+   * - "always": 厳しい段でも通す(DB の凍結の許しの中)。止めると取りこぼす決済の完了・支払いの webhook だけ
+   * - { write: "pass" | "stop", display: "page" | "json" }(GET だけ): DB を書く・提供元へ送り出す GET。write = 通常の段で通すか、
+   *   display = 止める時にメンテナンスの画面へ 303 か 503 か。厳しい段ではいつも止まる
+   * 厳しい段では通した要求も DB の凍結の中で走り、書けば 503(display "page" なら画面へ)。詳細: src/lib/routeFactory/README.md
+   */
+  maintenance?: RouteMaintenanceDeclaration;
+  /**
+   * Factory 自身が断った時(回数制限の 429・reCAPTCHA の 403 / 428)に呼ぶ口(省略可)。答えが決まった後・返す前に、
+   * 監査の文脈(IP・UA・requestId)の中で待って呼ぶ。口の誤りは記録して飲み込み、答えは変えない(bestEffort)。
+   * 例: 登録の API が失敗の理由を audit_logs に残す(auth の signupRejectionRecorder)。lib はドメインを知らない
+   */
+  onRejected?: (rejection: RouteRejection<TCategory>, req: NextRequest) => Promise<void> | void;
 };
+
+/** Factory 自身が断った理由(onRejected に渡す)。identifier = 数えた鍵(IP か /24 のサブネット) */
+export type RouteRejection<TCategory extends string = string> =
+  | { kind: "rateLimit"; scope: "ip" | "subnet"; category: TCategory; identifier: string }
+  | { kind: "recaptcha"; version: "v2" | "v3"; outcome: "failed" | "challenge"; error?: string; score?: number };
 
 /**
  * APIルートの設定
@@ -205,22 +232,34 @@ export function toRouteResponse(result: unknown): Response {
   return NextResponse.json(result ?? null);
 }
 
+/** 土台の呼び出しごとの付け足し（Factory が config から外した物） */
+export type RouteCoreOptions = {
+  /** access "public" の user: "skip"（メンテナンスのバイパスにも利用者を解かない） */
+  userResolution?: "skip";
+};
+
 /**
  * 全 Factory 共通の土台を作る（利用者の束を結ぶ）。
- * 認可（authorize）は各 Factory が渡す。土台が持つのは監査文脈・デモスキップ・レート制限・reCAPTCHA・
+ * 認可（authorize）は各 Factory が渡す。土台が持つのは監査文脈・メンテナンスの停止・デモスキップ・レート制限・reCAPTCHA・
  * ハンドラ実行（監査文脈と userDirty の中）・応答の生成・エラー整形。
  * 最初の文で connection() を待つ（どの早期 return より前）。門番の口（gate、省略可）があれば次に要求の住所を聞き、
  * 閉なら not_found の 404（主体の解決・認可・ハンドラの前）。
+ * メンテナンスの口（maintenance、省略可）があれば、認可の後・デモスキップの前に書く経路を宣言で止め、厳しい段では残りを DB の凍結の中で走らせる（./maintenance.ts）。
+ * 想定外の失敗（DomainError 以外と status 500 以上の DomainError）は記録の口（serverError、省略可）へ渡して待つ。
+ * 口があればその 1 行が記録（1 失敗 1 行）、無ければ console.error の行。400 番台の DomainError は口へ渡さない。
  */
 export function makeRouteCore<TCategory extends string = string>(
   deps: { resolveTokenSession: () => Promise<RouteUserBase | null> },
   rateLimit: RouteRateLimitDeps<TCategory>,
   gate?: RouteGateDeps,
+  serverError?: RouteServerErrorDeps,
+  maintenance?: RouteMaintenanceCheck,
 ) {
   return function runRoute<TParams, TGrant>(
     config: ApiRouteBaseConfig<TCategory>,
     authorize: RouteAuthorizer<TParams, TGrant>,
     handler: (req: NextRequest, base: { params: TParams }, grant: TGrant) => Promise<unknown>,
+    options: RouteCoreOptions = {},
   ): NextRouteHandler<TParams> {
     return async (req: NextRequest, context: { params: Promise<TParams> }) => {
       // 本物のリクエストが来てから動く印。cacheComponents の build は request を読まずに返す早期 return
@@ -236,7 +275,20 @@ export function makeRouteCore<TCategory extends string = string>(
       // ハンドラには渡さない（ハンドラは ctx.user を使う）
       const session = await deps.resolveTokenSession();
       const auditContext = buildAuditContext(req, session);
+      /** Factory 自身の断り: onRejected を監査の文脈の中で待って呼び(誤りは飲み込む)、決めた答えを返す */
+      const reject = async (rejection: RouteRejection<TCategory>, response: NextResponse): Promise<NextResponse> => {
+        if (config.onRejected) {
+          try {
+            await runWithAuditContext(auditContext, async () => config.onRejected?.(rejection, req));
+          } catch (error) {
+            console.error(`${config.operation} onRejected failed:`, error);
+          }
+        }
+        return response;
+      };
 
+      /** 通した要求の凍結の範囲（失敗の記録も同じ範囲の中で呼ぶ: 送り先の DB の書き込みは runLossyWrite で飛ぶ） */
+      let scope = { strict: false, always: false };
       try {
         // ===== 共通処理（前処理） =====
 
@@ -244,163 +296,203 @@ export function makeRouteCore<TCategory extends string = string>(
         const grant = await authorize(req, params);
         if (isDenial(grant)) return grant;
 
-        // デモユーザーの書き込み操作をスキップ
-        // skipForDemo が明示的に指定されていればその値を使用
-        // 未指定の場合は operationType === "write" で自動スキップ
-        const shouldSkipForDemo =
-          config.skipForDemo ?? (config.operationType === "write");
+        // メンテナンス: 期間中、書く経路を宣言と段で止める（"pass" の宣言・バイパスできる利用者は通常の段だけ通る）。
+        // 認可の後（権限の無い要求は今まで通り 401 / 403）、デモスキップの前（デモの成功を返さない）。
+        // 通す要求は、厳しい段なら回数制限の記録からハンドラまでを DB の凍結の中で走らせる（"always" は凍結の許しの中）
+        const outcome = await maintenanceOutcome(maintenance, req, config.maintenance, options.userResolution);
+        if (outcome.stopped) return outcome.stopped;
+        scope = outcome;
 
-        if (shouldSkipForDemo && session?.isDemo) {
-          return NextResponse.json({ success: true, demo: true });
-        }
+        return await runInMaintenanceScope(outcome, async () => {
+          // デモユーザーの書き込み操作をスキップ
+          // skipForDemo が明示的に指定されていればその値を使用
+          // 未指定の場合は operationType === "write" で自動スキップ
+          const shouldSkipForDemo =
+            config.skipForDemo ?? (config.operationType === "write");
 
-        // レート制限チェック
-        if (config.rateLimit) {
-          // IP の読み方は監査・端末の記録と同じ readClientIp に揃える（ヘッダーごとに別の値を鍵にしない）
-          const ip = readClientIp(req.headers) ?? "unknown";
-          const limit = await rateLimit.checkRateLimit(config.rateLimit, ip);
-          if (!limit.allowed) {
-            const retryAfterSeconds = Math.max(1, Math.ceil((limit.resetAt.getTime() - Date.now()) / 1000));
-            return NextResponse.json(
-              {
-                message: "リクエスト回数の上限に達しました。しばらく経ってから再度お試しください。",
-                resetAt: limit.resetAt,
-              },
-              {
-                status: 429,
-                headers: { "Retry-After": String(retryAfterSeconds) },
-              }
-            );
-          }
-        }
-
-        // サブネット単位（/24）レート制限チェック
-        if (config.rateLimitSubnet) {
-          // IP の読み方は監査・端末の記録と同じ readClientIp に揃える（ヘッダーごとに別の値を鍵にしない）
-          const ip = readClientIp(req.headers) ?? "unknown";
-          const subnet = ip.split(".").slice(0, 3).join(".");
-          const limit = await rateLimit.checkRateLimit(config.rateLimitSubnet, subnet);
-          if (!limit.allowed) {
-            const retryAfterSeconds = Math.max(1, Math.ceil((limit.resetAt.getTime() - Date.now()) / 1000));
-            return NextResponse.json(
-              {
-                message: "リクエスト回数の上限に達しました。しばらく経ってから再度お試しください。",
-                resetAt: limit.resetAt,
-                silent: true,
-              },
-              {
-                status: 429,
-                headers: { "Retry-After": String(retryAfterSeconds) },
-              }
-            );
-          }
-        }
-
-        // reCAPTCHA 検証
-        // v3トークン: X-Recaptcha-Token ヘッダー
-        // v2トークン: X-Recaptcha-V2-Token ヘッダー
-        if (config.recaptcha) {
-          const threshold = config.recaptcha.threshold ?? routeFactoryConfig.recaptcha.threshold;
-          const v2ThresholdConfig = config.recaptcha.v2Threshold ?? routeFactoryConfig.recaptcha.v2Threshold;
-
-          if (RECAPTCHA_DEBUG.enabled) {
-            console.log("[reCAPTCHA] Config:", {
-              v3Enabled: RECAPTCHA_V3_INTERNALS.enabled,
-              v2Enabled: RECAPTCHA_V2_INTERNALS.enabled,
-              threshold,
-              v2Threshold: v2ThresholdConfig,
-              forceScore: RECAPTCHA_DEBUG.forceScore,
-            });
+          if (shouldSkipForDemo && session?.isDemo) {
+            return NextResponse.json({ success: true, demo: true });
           }
 
-          const v2Token = req.headers.get("X-Recaptcha-V2-Token");
-
-          // v2トークンがある場合はv2検証を実行（v2チャレンジ完了後のリトライ）
-          if (v2Token) {
-            const v2Result = await verifyRecaptchaV2(v2Token);
-            if (RECAPTCHA_DEBUG.enabled) {
-              console.log("[reCAPTCHA] v2 Result:", { valid: v2Result.valid, error: v2Result.error });
+          // レート制限チェック
+          if (config.rateLimit) {
+            // IP の読み方は監査・端末の記録と同じ readClientIp に揃える（ヘッダーごとに別の値を鍵にしない）
+            const ip = readClientIp(req.headers) ?? "unknown";
+            const limit = await rateLimit.checkRateLimit(config.rateLimit, ip);
+            if (!limit.allowed) {
+              const retryAfterSeconds = Math.max(1, Math.ceil((limit.resetAt.getTime() - Date.now()) / 1000));
+              return reject({ kind: "rateLimit", scope: "ip", category: config.rateLimit, identifier: ip }, NextResponse.json(
+                {
+                  message: "リクエスト回数の上限に達しました。しばらく経ってから再度お試しください。",
+                  resetAt: limit.resetAt,
+                },
+                {
+                  status: 429,
+                  headers: { "Retry-After": String(retryAfterSeconds) },
+                }
+              ));
             }
-            if (!v2Result.valid) {
-              console.warn(`[reCAPTCHA] v2 verification failed: ${v2Result.error}`);
-              return NextResponse.json(
-                { message: "現在は登録ができません。" },
-                { status: 403 }
-              );
-            }
-            // v2検証成功 → 続行
-          } else {
-            // v3検証を実行
-            const token = req.headers.get("X-Recaptcha-Token") ?? "";
-            // v2が有効な場合のみv2Thresholdを渡す
-            const v2Threshold = RECAPTCHA_V2_INTERNALS.enabled ? v2ThresholdConfig : undefined;
+          }
 
-            const result = await verifyRecaptcha(
-              token,
-              config.recaptcha.action,
-              threshold,
-              v2Threshold,
-            );
+          // サブネット単位（/24）レート制限チェック
+          if (config.rateLimitSubnet) {
+            // IP の読み方は監査・端末の記録と同じ readClientIp に揃える（ヘッダーごとに別の値を鍵にしない）
+            const ip = readClientIp(req.headers) ?? "unknown";
+            const subnet = ip.split(".").slice(0, 3).join(".");
+            const limit = await rateLimit.checkRateLimit(config.rateLimitSubnet, subnet);
+            if (!limit.allowed) {
+              const retryAfterSeconds = Math.max(1, Math.ceil((limit.resetAt.getTime() - Date.now()) / 1000));
+              return reject({ kind: "rateLimit", scope: "subnet", category: config.rateLimitSubnet, identifier: subnet }, NextResponse.json(
+                {
+                  message: "リクエスト回数の上限に達しました。しばらく経ってから再度お試しください。",
+                  resetAt: limit.resetAt,
+                  silent: true,
+                },
+                {
+                  status: 429,
+                  headers: { "Retry-After": String(retryAfterSeconds) },
+                }
+              ));
+            }
+          }
+
+          // reCAPTCHA 検証
+          // v3トークン: X-Recaptcha-Token ヘッダー
+          // v2トークン: X-Recaptcha-V2-Token ヘッダー
+          if (config.recaptcha) {
+            const threshold = config.recaptcha.threshold ?? routeFactoryConfig.recaptcha.threshold;
+            const v2ThresholdConfig = config.recaptcha.v2Threshold ?? routeFactoryConfig.recaptcha.v2Threshold;
 
             if (RECAPTCHA_DEBUG.enabled) {
-              console.log("[reCAPTCHA] v3 Result:", {
-                valid: result.valid,
-                score: result.score,
-                requireV2Challenge: result.requireV2Challenge,
-                error: result.error,
+              console.log("[reCAPTCHA] Config:", {
+                v3Enabled: RECAPTCHA_V3_INTERNALS.enabled,
+                v2Enabled: RECAPTCHA_V2_INTERNALS.enabled,
+                threshold,
+                v2Threshold: v2ThresholdConfig,
+                forceScore: RECAPTCHA_DEBUG.forceScore,
               });
             }
 
-            if (!result.valid) {
-              console.warn(`[reCAPTCHA] v3 verification failed: ${result.error}, score: ${result.score}`);
+            const v2Token = req.headers.get("X-Recaptcha-V2-Token");
 
-              // v2チャレンジが必要な場合（中間スコア）
-              if (result.requireV2Challenge && RECAPTCHA_V2_INTERNALS.enabled) {
-                return NextResponse.json(
-                  {
-                    message: "追加の認証が必要です",
-                    requireV2Challenge: true,
-                    recaptchaV2SiteKey: RECAPTCHA_V2_INTERNALS.siteKey,
-                  },
-                  { status: 428 } // Precondition Required
+            // v2トークンがある場合はv2検証を実行（v2チャレンジ完了後のリトライ）
+            if (v2Token) {
+              const v2Result = await verifyRecaptchaV2(v2Token);
+              if (RECAPTCHA_DEBUG.enabled) {
+                console.log("[reCAPTCHA] v2 Result:", { valid: v2Result.valid, error: v2Result.error });
+              }
+              if (!v2Result.valid) {
+                console.warn(`[reCAPTCHA] v2 verification failed: ${v2Result.error}`);
+                return reject(
+                  { kind: "recaptcha", version: "v2", outcome: "failed", error: v2Result.error },
+                  NextResponse.json({ message: "現在は登録ができません。" }, { status: 403 }),
                 );
               }
+              // v2検証成功 → 続行
+            } else {
+              // v3検証を実行
+              const token = req.headers.get("X-Recaptcha-Token") ?? "";
+              // v2が有効な場合のみv2Thresholdを渡す
+              const v2Threshold = RECAPTCHA_V2_INTERNALS.enabled ? v2ThresholdConfig : undefined;
 
-              // 完全なブロック
-              return NextResponse.json(
-                { message: "現在は登録ができません。" },
-                { status: 403 }
+              const result = await verifyRecaptcha(
+                token,
+                config.recaptcha.action,
+                threshold,
+                v2Threshold,
               );
+
+              if (RECAPTCHA_DEBUG.enabled) {
+                console.log("[reCAPTCHA] v3 Result:", {
+                  valid: result.valid,
+                  score: result.score,
+                  requireV2Challenge: result.requireV2Challenge,
+                  error: result.error,
+                });
+              }
+
+              if (!result.valid) {
+                console.warn(`[reCAPTCHA] v3 verification failed: ${result.error}, score: ${result.score}`);
+
+                // v2チャレンジが必要な場合（中間スコア）
+                if (result.requireV2Challenge && RECAPTCHA_V2_INTERNALS.enabled) {
+                  return reject(
+                    { kind: "recaptcha", version: "v3", outcome: "challenge", error: result.error, score: result.score },
+                    NextResponse.json(
+                      {
+                        message: "追加の認証が必要です",
+                        requireV2Challenge: true,
+                        recaptchaV2SiteKey: RECAPTCHA_V2_INTERNALS.siteKey,
+                      },
+                      { status: 428 }, // Precondition Required
+                    ),
+                  );
+                }
+
+                // 完全なブロック
+                return reject(
+                  { kind: "recaptcha", version: "v3", outcome: "failed", error: result.error, score: result.score },
+                  NextResponse.json({ message: "現在は登録ができません。" }, { status: 403 }),
+                );
+              }
             }
           }
-        }
 
-        // 将来の拡張ポイント:
-        // - メンテナンスモードチェック
-        // - 監査ログ（前処理）
+          // 将来の拡張ポイント:
+          // - 監査ログ（前処理）
 
-        // ===== ハンドラー実行 =====
-        // ALS で AuditContext をスコープに敷き、handler 内部の任意の深さから
-        // getAuditContext() で actor / IP / UA / requestId を取得できるようにする。
-        //
-        // さらに userDirty トラッキングスコープを内側に敷く。handler 内の任意の深さで
-        // markUserDirty(userId) された対象を、業務TXのコミット後（handler 完了後）に
-        // flush する。flush の中身（再計算等）は下流が registerUserDirtyFlushHandler で差し込む。
+          // ===== ハンドラー実行 =====
+          // ALS で AuditContext をスコープに敷き、handler 内部の任意の深さから
+          // getAuditContext() で actor / IP / UA / requestId を取得できるようにする。
+          //
+          // さらに userDirty トラッキングスコープを内側に敷く。handler 内の任意の深さで
+          // markUserDirty(userId) された対象を、業務TXのコミット後（handler 完了後）に
+          // flush する。flush の中身（再計算等）は下流が registerUserDirtyFlushHandler で差し込む。
 
-        const result = await runWithAuditContext(auditContext, () =>
-          runWithUserDirtyTracking(() => handler(req, { params }, grant)),
-        );
+          //
+          // 共有の読みのキャッシュタグの範囲(cacheTags)も同じ所に敷く。handler の中の書き込みが積んだキャッシュタグを、
+          // handler の後(成功でも throw でも)にまとめて revalidateTag(expire 0)する(src/lib/cacheTags)。
+          //
+          // 入口の合図(@/lib/drizzle runWithEntryKicks、D252): handler の中で積んだ合図(tx の道の送信・送り箱の行)を handler の後に出す。
+          const result = await runWithAuditContext(auditContext, () =>
+            runWithEntryKicks(() => runWithCacheTags(() => runWithUserDirtyTracking(() => handler(req, { params }, grant)))),
+          );
 
-        // 将来の拡張ポイント:
-        // - 監査ログ（後処理）
+          // 将来の拡張ポイント:
+          // - 監査ログ（後処理）
 
-        // ===== レスポンス生成 =====
-        return toRouteResponse(result);
+          // ===== レスポンス生成 =====
+          return toRouteResponse(result);
+        });
       } catch (error) {
-        console.error(`${config.operation} failed:`, error);
+        // 厳しい段で DB の層が断った書き込み: 失敗の記録にせず、止めた時と同じ見せ方（画面へ 303 | 503）
+        if (error instanceof WriteFrozenError) return maintenanceStopResponse(req, config.maintenance, maintenance?.pagePath);
+        const unexpected = !isDomainError(error) || error.status >= 500;
+        if (unexpected && serverError) {
+          await runInMaintenanceScope(scope, () =>
+            serverError.onServerError(error, {
+              path: req.nextUrl.pathname,
+              method: req.method,
+              headers: Object.fromEntries(req.headers),
+              requestId: auditContext.requestId,
+              operation: config.operation,
+            }),
+          );
+        } else {
+          console.error(`${config.operation} failed:`, error);
+        }
 
         if (isDomainError(error)) {
           return NextResponse.json(toDomainErrorBody(error), { status: error.status });
+        }
+
+        // 外部の口(D32): 使わないと選んだ口 → 501、選んだ実装に設定が無い → 500。本文は { message, code } だけで、
+        // 口の名前・実装・足りない env の名前(誤りの port / implementation / missing)は載せない（サーバーの記録には上で残る）
+        if (error instanceof BackendNoneSelectedError) {
+          return NextResponse.json({ message: NOT_SELECTED_MESSAGE, code: BACKEND_NOT_SELECTED_CODE }, { status: 501 });
+        }
+        if (isBackendNotConfiguredError(error)) {
+          return NextResponse.json({ message: INTERNAL_ERROR_MESSAGE, code: BACKEND_NOT_CONFIGURED_CODE }, { status: 500 });
         }
 
         // 想定外の例外（ライブラリ・DB・コードの不具合）の message は SQL やライブラリの内部情報を
@@ -497,8 +589,11 @@ export function makeCreateApiRoute<TUser extends RouteUserBase<TStatus>, TStatus
       );
     }
     const authorize = authorizeRouteUser(deps, access, allowStatuses, userResolution);
-    return runRoute<TParams, { user: TUser | null }>(baseConfig, () => authorize(), (req, base, grant) =>
-      handler(req, { ...base, user: grant.user as ApiRouteUser<A, TUser> }),
+    return runRoute<TParams, { user: TUser | null }>(
+      baseConfig,
+      () => authorize(),
+      (req, base, grant) => handler(req, { ...base, user: grant.user as ApiRouteUser<A, TUser> }),
+      { userResolution: userResolution === "skip" ? "skip" : undefined },
     );
   };
 }

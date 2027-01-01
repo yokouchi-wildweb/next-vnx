@@ -14,21 +14,25 @@ import { rules as generatedRules } from "@/featureGate/extensions/rules";
 import { derivedPaths, rules } from "@/featureGate/node";
 import { coveredPatternsOf, overrideSwitches } from "@/featureGate/ruleList";
 import type { DerivedPath } from "@/featureGate/ruleList";
-import { menuItems } from "@/features/core/admin/extensions/menuItems";
-import { buildAdminMenu } from "@/features/core/admin/menu/buildAdminMenu";
+import { adminMenuItems } from "@/domains/core/admin/extensions/adminMenuItems";
+import { buildAdminMenu } from "@/domains/core/admin/menu/buildAdminMenu";
 import { readForkIdentity } from "@/lib/forkOwnership/node.mjs";
 import { matchesPath } from "@/lib/pathPattern/index.mjs";
 
-import { adminSidebar, adminSidebarHrefs } from "./adminSidebar";
+import { adminSidebar, adminSidebarHrefs } from "./__tests__/adminSidebar";
 
 function withRules<T>(states: Partial<Record<FeatureName, boolean>>, fn: () => T): T {
   // 生成一覧の規則の値(自分の値)を差し替える: 判定は依存先(dependsOn)まで解くので、親を閉じれば子も閉じる
   const saved = new Map<GeneratedFeatureRule, GeneratedFeatureRule["enabled"]>();
   const savedDefaults = new Map<GeneratedFeatureRule, boolean>();
+  // when(ドメインの値の条件)も外す: 作り物の開閉は enabled の差し替えだけで決める
+  const savedWhen = new Map<GeneratedFeatureRule, string[]>();
   // fork の switches.config.ts の値も外す(規則の値を作り物だけで決める)
   const restoreSwitches = overrideSwitches();
   for (const rule of generatedRules) {
     saved.set(rule, rule.enabled);
+    savedWhen.set(rule, rule.when);
+    rule.when = [];
     // 入切の既定(defaultEnabled)は開にそろえ、開閉は enabled の差し替えだけで決める
     savedDefaults.set(rule, rule.defaultEnabled);
     rule.defaultEnabled = true;
@@ -39,6 +43,7 @@ function withRules<T>(states: Partial<Record<FeatureName, boolean>>, fn: () => T
     return fn();
   } finally {
     for (const [rule, enabled] of saved) rule.enabled = enabled;
+    for (const [rule, when] of savedWhen) rule.when = when;
     for (const [rule, value] of savedDefaults) rule.defaultEnabled = value;
     restoreSwitches();
   }
@@ -110,7 +115,7 @@ test("サイドバー: 銀行振込レビューを閉じると「リクエスト
     t.skip(UPSTREAM_MENU_ONLY);
     return;
   }
-  assert.ok(Object.values(menuItems).some((item) => item.category === "requests"), "上流の項目に requests がある前提");
+  assert.ok(adminMenuItems.some((entry) => entry.plug.category === "requests"), "上流の項目に requests がある前提");
   withRules({ bankTransferReview: false }, () => {
     assert.equal(adminSidebar().some((c) => c.key === "requests"), false);
   });
@@ -138,8 +143,8 @@ test("/demo: sampleDomain を閉じると sample のデモが一覧と数から�
 });
 
 test("設定の節(L1.17・D34 K4): 節の feature が名指す機能が閉じると節の住所(/admin/settings/<key>)が閉じ、サイドバーの行が消え、既定の節は次の開いた節", async () => {
-  const { sections } = await import("@/features/core/setting/extensions/sections");
-  const { firstOpenSection, settingSectionHref } = await import("@/features/core/setting/utils/sectionForm");
+  const { openSections } = await import("@/domains/core/setting/definitions");
+  const { firstOpenSection, settingSectionHref } = await import("@/domains/core/setting/utils/sectionForm");
   const sample = rules.find((r) => r.name === "sampleDomain");
   assert.ok(sample);
   // fixture: general 節が feature: "sampleDomain" を持つときの導出の住所(生成一覧の settingSections から ruleList が作る項目)を一時的に足す
@@ -154,7 +159,7 @@ test("設定の節(L1.17・D34 K4): 節の feature が名指す機能が閉じ�
       assert.ok(!hrefs.includes(href));
       assert.ok(hrefs.includes(settingSectionHref("maintenance")));
       assert.equal(gate.path(href).open, false);
-      assert.notEqual(firstOpenSection(sections, (h) => gate.path(h).open)?.key, "general");
+      assert.notEqual(firstOpenSection(openSections(gate.plugs), (h) => gate.path(h).open)?.key, "general");
     });
     withRules({}, () => {
       assert.ok(adminSidebarHrefs().includes(href));

@@ -38,8 +38,8 @@ export function AcmeUserLayout({ children }: { children: ReactNode }) {
 export { AcmeUserLayout as default } from "./_layout/UserLayout.replace";
 ```
 
-3. 枠の構造そのもの(部品の並びや外枠)を変えるときだけ、UserLayout.tsx を `UserLayout.replace.tsx` へコピーして編集する(外枠の `data-frame-root` と `useFrameAttributes(frameTable)` の属性、部位の `data-slot` は残す。無いと枠の宣言が効かない)
-- 組み立てでガードを書かない(範囲の守りは layout の隣の guard.ts の guard() だけ)。組み立て(スイッチ先)が旧ガード(authGuard 等)を呼ぶとルート地図の生成が失敗する(`pnpm generate routes`、src/lib/screens/README.md「ルート地図（`src/app/route-map.jsonl`）」)
+3. 枠の構造そのもの(部品の並びや外枠)を変えるときだけ、UserLayout.tsx を `UserLayout.replace.tsx` へコピーして編集する(外枠の `data-frame-root` と `ref={useFrameRootRef()}`(`@/lib/frameDims`。付けないと body 直下の部品が枠の寸法を測れない)、隠しうる部位と本文の包みの `FramePart`、部位の `data-slot` は残す。無いと枠の宣言が効かない。枠の根でセッションや URL を読まない = 殻に入る)
+- 組み立てでガードを書かない(範囲の守りは layout の隣の guard.ts の Guard だけ)。組み立て(スイッチ先)が旧ガード(authGuard 等)を呼ぶとルート地図の生成が失敗する(`pnpm generate routes`、src/lib/screens/README.md「ルート地図（`src/app/route-map.jsonl`）」)
 
 ### fill のページ(本文が画面の高さを埋める)
 
@@ -93,9 +93,9 @@ export { AcmeUserLayout as default } from "./_layout/UserLayout.replace";
 | `footer` | `UserFooter`(`./Footer`、upstream では既定 Footer) | 本文の包みの後 |
 | `bottomNav` | `BottomNavSpacer` + `UserBottomNav`(スペーサーごと差し替える) | フッターの後 |
 
-- 未読のお知らせのモーダル: 既定の `UserLayout` が外枠の末尾（ボトムナビの後）に messaging の公開の部品 `InboxUnreadModal`（`@/features/core/messaging/components/InboxUnreadModal`）を置く（slot ではない）。
+- 未読のお知らせのモーダル: 既定の `UserLayout` が外枠の末尾（ボトムナビの後）に点 `userOverlays` の部品を描く（slot ではない）。上流の項目は messaging の `plugs/userOverlays/inboxUnread.tsx`（部品 `InboxUnreadModal`。messaging が閉じれば門番が外す）。
   - お知らせの機能（門 `messagingInbox`）が閉、または `messagingConfig.inbox.showUnreadModal`（既定 入）が切なら何も描かず取りに行かない。
-  - 出す住所は `inbox.unreadModalPaths`（既定 `["/"]`、上書き `src/config/features/messaging.config.ts`）。
+  - 出す住所は `inbox.unreadModalPaths`（既定 `["/"]`、上書き `src/config/domains/messaging.config.ts`）。
   - `UserLayout.replace` は既定の `UserLayout` を描けばそのまま付く（自分の枠にもう 1 つ置くと 2 重に出る）。
   - 流れは hook `useInboxUnreadModal`（自前のモーダルを組む時もこれを呼ぶ。門と config もここで見る）
 - slot の約束: 省略(undefined) = 既定の部品 / `null` = 描かない / 要素 = それを描く。props なしの描画(DOM・id・順序)は test で固定(寸法の変数のために既定の DOM が持つ 2 か所は下の「寸法の CSS 変数」)
@@ -108,14 +108,14 @@ export { AcmeUserLayout as default } from "./_layout/UserLayout.replace";
 | prop | 既定 | 描く位置 |
 |------|------|---------|
 | `leading` | なし | `header-left` の先頭(ブランドの前)。例: 戻るボタン |
-| `actions` | PC だけに出る「お問い合わせ」 | `header-right`(SP メニューの開閉ボタンの前)。要素はそのまま描くので SP のヘッダーにも出る。PC だけにするなら要素側で `hidden sm:flex` 等 |
+| `actions` | 点 `userHeaderActions` の部品(上流は messaging の通知のベル)+ PC だけに出る「お問い合わせ」 | `header-right`(SP メニューの開閉ボタンの前)。要素はそのまま描くので SP のヘッダーにも出る。PC だけにするなら要素側で `hidden sm:flex` 等 |
 | `menuActions` | 幅いっぱいの「お問い合わせ」 | SP メニューのパネル下部。`null` で下部の領域ごと描かない |
 
-fork は `UserLayout.replace.tsx` で header slot に渡す(戻るボタン・通知ベル・設定リンク等を Header のファイルを編集せずに足せる):
+fork は `UserLayout.replace.tsx` で header slot に渡す(戻るボタン・設定リンク等を Header のファイルを編集せずに足せる。`actions` を渡すと点 `userHeaderActions` の項目 = 上流の通知のベルは描かれないので、ベルも要るなら自分の `actions` に `FrameParts` で点の部品を置く):
 
 ```tsx
 // src/app/(user)/_layout/UserLayout.replace.tsx
-<UserLayout header={<UserNavigation leading={<BackButton />} actions={<NotificationBell />} menuActions={null} />}>
+<UserLayout header={<UserNavigation leading={<BackButton />} actions={<><FrameParts items={userHeaderActions} /><SettingsLink /></>} menuActions={null} />}>
   {children}
 </UserLayout>
 ```
@@ -128,7 +128,11 @@ slot で足りない構造の違いは `.replace` のコピーで持つ。
 
 #### useHeaderData
 
-ヘッダーに必要なデータ・状態を全て提供します。
+ヘッダーに必要なデータ・状態を全て提供します(下の 3 つを合わせた形)。header slot に渡した要素は枠の部位の包み(`FramePart`)の Suspense の内側に入るので、セッションや URL を読んでもよい。
+
+- `useHeaderMenu()`: 開閉・`headerRef`・`headerOffset`・`logoLink`・`showIcons`(request を読まない)
+- `useHeaderNavItems()`: メニュー項目(セッションで変わる。既定のヘッダーは Suspense の内側で読み、器は殻に入る)
+- `useCloseMenuOnNavigate(closeMenu)`: 住所が変わったらメニューを閉じる(URL を読む。effect で閉じる)
 
 ```tsx
 import { useHeaderData } from "@/app/(user)/_layout/hooks";
@@ -216,6 +220,22 @@ BottomNavは固定表示のため、フッターなど下部コンテンツが�
 
 ## Extension
 
+### 名前付きの増設点(部品は持ち主のドメインから差す、D25)
+
+枠はドメインを値も型も読まない。部品は持ち主のドメインの `plugs/<点>/<名前>.tsx` に `export const part`(型 `FramePart`、`@/app/_layout/types`)で置き、`pnpm generate extensions`。閉じたドメインの部品は門番(`useGate().plugs`)が名前ごと一覧から外す。fork が枠を差し替えても同じ一覧(`./extensions/<点>.ts`)を `@/app/_layout/FrameParts` で描ける。
+
+- 枠の中の差し込み(点の部品・header / footer / bottomNav / banner / background の slot)は全部 Suspense(fallback null)の内側で描かれる: セッション・URL を読んでよく、読んでも殻の枠を止めない(点の部品は `FrameParts` が項目ごとに、slot は部位の包み `FramePart` か UserLayout が包む)。`FrameParts` は各項目の Suspense の外側を `LeaveRemount`(`src/app/_layout/LeaveRemount.tsx`、離れたら外す包み、createScreen と FrameParts の 2 か所の専用で fork のコードからは使わない)で包む: 枠が <Activity> で隠れたら項目を外し、表に出たら作り直す(D137・D142)。包みの無い読み手が枠の境界にあると、枠は殻の DOM に入っても流れの終わりまで隠れる(build の殻の検査が名指す)
+
+- `userHeaderActions`: ヘッダーの右側(fork が `actions` を渡さないとき、既定の CTA の前)。並びは項目の `export const order` → `<差す側>/<名前>`。上流の項目は messaging の通知のベル(`inboxBell`、order 0)
+  - ベルの持ち主は messaging、置き場はこの点(枠は鈴を持たない)。門 `messagingInbox` が閉・未ログイン・`messagingConfig.inbox.showBell` が切なら描かず取りに行かない(部品と流れ → `src/domains/core/messaging/components/README.md`)
+  - `actions` を渡した header(自前のベルを持つ fork)は点の項目ごと描かないので、ベルは 2 重にならない。自前の `actions` に上流のベルも並べるなら `<FrameParts items={userHeaderActions} />`(`@/app/_layout/FrameParts` と `./extensions/userHeaderActions`)を置く。見た目を替えたベルは枠の外(`_components` か自分のドメインの項目)で messaging の `InboxBell` + `useInboxBell` から組む
+- `userOverlays`: 外枠の末尾に重ねる部品。上流は messaging の未読のお知らせのモーダル
+- `userMenuItems`: ヘッダー(PC のナビ・SP のメニュー)とボトムナビのメニュー項目。差す側は `<ドメイン>/plugs/userMenuItems/<名前>.ts` に `export const item`(型 `UserMenuPlugItem`、`@/app/(user)/_layout/points`)= `{ menu: "header" | "bottomNav", audience: "authenticated" | "guest" | "all", after?: <設定の項目の鍵>, entry: <そのメニューの項目> }`。自分のコード(一覧・カタログ)から `entry` を組み立ててよい(設定の上書きは字面の値だけのまま)
+  - 並び: 設定の項目の後、`after` の鍵の項目の直後(無い・設定に無い鍵 = 末尾。ヘッダーはログアウトの前)。同じ位置は項目の `export const order` → `<差す側>/<名前>`。上流は項目を差さない(差さない fork は今のまま)
+  - `export const order = <数の字面>` は全部の項目に要る(点の宣言 order "declared"。無いと `pnpm generate extensions` が止まる)
+  - 重ね方は `./hooks/mergeMenuItems.ts`、差した項目を門番で絞るのは `./hooks/usePluggedMenuItems.ts`(`useHeaderData` と `BottomNav/useBottomNavItems` が使う)
+- ログインの状態とログアウト(ヘッダーのメニュー・ボトムナビの出し分け)は根の枠の点 `frameSession`(ちょうど 1 つ、上流は auth)を `@/app/_layout/useFrameSession` で読む
+
 ### 設定ファイル
 
 枠の設定は持ち主(この `_layout/`)と上書き(`src/config/layout/`)の 2 つ組。キーは部位ごとにまとまり(`header` / `footer` / `bottomMenu` / `layout`)、上書きには変えたキーだけを書く。部位の出し入れは枠の宣言(`src/app/(user)/frame.ts`)。
@@ -240,7 +260,7 @@ fork だけのキーは上書きファイルの `export type Extra` に型を足
 | `header.authenticatedMenuItems` | config.ui.ts | ログイン中ユーザー用メニュー(`HeaderMenuItem[]`) |
 | `header.guestMenuItems` | config.ui.ts | 未ログインユーザー用メニュー |
 
-メニューの配列は上書きで丸ごと置き換わる。バッジは項目の `badge`(固定の ReactNode)で渡す。
+メニューの配列は上書きで丸ごと置き換わる。バッジは項目の `badge`(固定の ReactNode)で渡す。自分のコードから作る項目は点 `userMenuItems`(上の「名前付きの増設点」)で差す。
 
 - 今の認証の状態の項目が空(`[]`)なら、ナビの部品(PC のナビ・SP の開閉ボタンとメニューのパネル)を描かない。ヘッダー・ブランド・右の CTA は残る(例: ログイン中のメニューをボトムナビだけに出す)
 
@@ -261,7 +281,7 @@ fork だけのキーは上書きファイルの `export type Extra` に型を足
 
 高さとカレントの色は枠の設定 `bottomMenu`(`./config.ts`)、メニュー項目は描画用の `bottomMenu`(`./config.ui.ts`)。出し入れは枠の宣言の `bottomNav`(既定 = スマホだけ: `src/app/(user)/frame.ts`)。
 
-- 今の認証の状態の項目が空(`[]`)なら、既定のボトムナビ(slot 省略)はスペーサーごと描かず、`--app-bottom-nav-height` も書かない(0px。GlobalToast・`useFrameDimsStyle` も 0 を読む)。枠の宣言はルートごとで認証の状態に依れないので、認証で出し分けるときは項目を空にする
+- 今の認証の状態の項目が空(`[]`)なら、既定のボトムナビ(slot 省略、`BottomNav/DefaultBottomNav`)はスペーサーごと描かず、`--app-bottom-nav-height` も 0px のまま(GlobalToast・`useFrameDimsStyle` も 0 を読む)。枠の宣言はルートごとで認証の状態に依れないので、認証で出し分けるときは項目を空にする
 
 ```tsx
 // src/config/layout/user.ui.config.ts(type 省略 = リンク項目。配列は丸ごと置き換わる)
@@ -288,20 +308,22 @@ export default {
 | `bottomMenu.authenticatedMenuItems` | config.ui.ts | ログイン中ユーザー用メニュー |
 | `bottomMenu.guestMenuItems` | config.ui.ts | 未ログインユーザー用メニュー |
 
+- 自分のコードから作る項目は点 `userMenuItems`(上の「名前付きの増設点」、`menu: "bottomNav"`)で差す
+
 ### 寸法の CSS 変数
 
 | 変数 | 値 | 書く所 |
 |------|----|--------|
 | `--app-header-height` | ヘッダー(`[data-slot="header"]` / `[data-slot="admin-header"]`。差し替えたヘッダーもこの印で測られる)の高さ。初期値 = 今の行の高さ(外枠ごと・端末ごと、測る前の最初の表示とページを移る間に使う)、測った値が上書きする。枠の宣言で隠している端末は 0px | 初期値と隠す間の 0 は `src/styles/core/frame.css`、測った値は UserLayout・AdminLayout の外枠の inline(`useHeaderHeight()` が値を返した時だけ) |
 | `--app-banner-height` | banner の実測の高さ。banner が無い時は書かない(0px) | UserLayout の外枠の inline(banner がある時だけ) |
-| `--app-bottom-nav-height` | `calc(bottomMenu.height px + var(--app-safe-area-bottom))` = ボトムナビが実際に覆う高さ(`bottomMenu.height` は枠の設定 `./config.ts`。iOS では下の safe-area ぶん高い)。`bottomNav={null}` の時と、既定のボトムナビの項目が空の時は書かない(0px)。ルートの枠の宣言(既定は PC で隠す)で隠している間は 0px(`!important` で上書き) | UserLayout の外枠の inline / 0 は `src/styles/core/frame.css` |
+| `--app-bottom-nav-height` | `calc(bottomMenu.height px + var(--app-safe-area-bottom))` = ボトムナビが実際に覆う高さ(`bottomMenu.height` は枠の設定 `./config.ts`。iOS では下の safe-area ぶん高い)。`bottomNav={null}` の時と、既定のボトムナビの項目が空の時は 0px。ルートの枠の宣言(既定は PC で隠す)で隠している間は 0px(`!important` で上書き) | 要素を渡した時は UserLayout の外枠の inline。既定のボトムナビは外枠の inline の値 `--app-bottom-nav-height-value` を、描かれた時(`[data-slot="bottom-nav"]` がある時)に `src/styles/core/frame.css` が外枠の `:has()` で移す。0 も同じファイル |
 | `--app-safe-area-top/right/bottom/left` | 端末の切り欠き(CSS の env() の safe-area-inset-*、無ければ 0px)。env() を直接書くのはこの定義だけ | `src/styles/core/config.css` の `:root` |
 
 - 既定値(0px と safe-area)は `src/styles/core/config.css` の `:root`。Admin は header だけを書き、ほかは :root の既定を継ぐ
 - 外枠の配下(ページ・その中の fixed 要素)は px を直書きせずこれらを使う(例 `bottom-[calc(var(--app-bottom-nav-height)+8px)]`。規則: .claude/rules/core/style.md frame_dims)。ボトムナビを隠したページや PC では自動で 0 になる。`--app-*-height` は inline が勝つので fork の CSS(`src/styles/` 直下)からは上書きできない
 - `--app-header-height` は枠の宣言でヘッダーを隠すと測る前から 0(frame.css)、測った後も display: none で 0 に追随する。`--app-banner-height` は隠す対象外
 - BottomNavSpacer は `--app-bottom-nav-height` を読む 1 要素。BottomNav 本体の高さ(`style` の height)も同じ計算(`calc(<px> + var(--app-safe-area-bottom))`、safe-area は padding-bottom で避ける)。変数が safe-area を含むので、使う側で safe-area を足さない
-- body 直下へ portal する部品(GlobalToast・fork の BodyPortal の部品)は外枠の変数を継げない(:root の 0px になる) → `useFrameDimsStyle()`(`@/lib/frameDims`。変数の名前と外枠の印は `src/config/lib/frameDims.config.ts` で上書き)の style を portal した一番外の要素に付け、中は外枠の中と同じく `var(--app-bottom-nav-height)` などで書く。値は外枠 `[data-frame-root]` の計算値(header / banner / bottom-nav。隠している間・出さないデバイスでは 0)で、表示中の切り替えと画面幅の変化にも追随する。外枠を自分で読まない。GlobalToast もこれを使う
+- body 直下へ portal する部品(GlobalToast・fork の BodyPortal の部品)は外枠の変数を継げない(:root の 0px になる) → `useFrameDimsStyle()`(`@/lib/frameDims`。変数の名前は `src/config/lib/frameDims.config.ts` で上書き)の style を portal した一番外の要素に付け、中は外枠の中と同じく `var(--app-bottom-nav-height)` などで書く。値は枠が `useFrameRootRef()` で登録した外枠の計算値(文書の最初の `[data-frame-root]` を探さない。header / banner / bottom-nav。隠している間・出さないデバイスでは 0)で、表示中の切り替えと画面幅の変化にも追随する。外枠を自分で読まない。GlobalToast もこれを使う
 - 既定の DOM の差分(test で固定): Header の class `top-0` → `top-[var(--app-banner-height,0px)]`、外枠の style に `--app-bottom-nav-height:calc(64px + var(--app-safe-area-bottom))`(safe-area の無い端末では 64px と同じ)。banner が無い時の Header の計算値・見た目は同じ
 - 端の避け方(viewport-fit=cover が既定、root の枠の設定 `src/app/_layout/config.ts`(上書き `src/config/layout/root.config.ts`)): 枠の部品が `--app-safe-area-*` で端末の切り欠きを避ける。ヘッダー = 上(banner がある時は banner が上を避け、ヘッダーは `max(0, 上 − banner の高さ)`)と左右、banner = 上と左右、本文の包み・フッター = 左右、ボトムナビ = 下と左右。切り欠きの無い画面では全部 0 で見た目は同じ。ページ側で同じ辺を足さない(UserPage の `safeArea` は枠の部位を隠したページ用)
 - header / footer の決め方は「slot → 既定(`./Header` の UserNavigation・`./Footer` の UserFooter)」。config は値だけを持ち、部品を export しない
@@ -321,10 +343,11 @@ export const frame = {
 
 - 隠せる部位: `header` / `headerNav`(ヘッダーは残る)/ `footer` / `bottomNav`(スペーサーごと)。端末 `sp` = 40rem 未満 / `pc` = 40rem 以上
 - 枠の全体の既定 = `src/app/(user)/frame.ts` の `layout:`(上流: ボトムナビを PC で隠す = スマホだけ。同じファイルの `page:` はトップページ / の fill)。fork が変えるときは隣に `frame.override.ts`
-- 仕組み: `pnpm generate extensions` が宣言を解決して `extensions/frameTable.ts` を作り、UserLayout が共通の読み手 `useFrameAttributes(frameTable)`(`src/app/_layout/frame/useFrameAttributes.ts`、`matchFrame(useSelectedLayoutSegments(), frameTable)`)で今のルートの行を外枠 `#user-app-container` の属性 `data-frame-hide="<部位>-<sp|pc> …"` / `data-frame-fill` にする。
-  - `src/styles/core/frame.css`(手書きの静的な規則、`:has()` なし)がその属性で部位を `display: none` にし、fill では外枠を確定高さ + `overflow: clip` にする。
+- 仕組み: `pnpm generate extensions` が宣言を解決して `extensions/frameTable.ts` を作り、UserLayout がヘッダー・本文の包み・フッター・ボトムナビをそれぞれ部位の包み `FramePart`(`src/app/_layout/frame/FramePart.tsx`、中で `useFrameAttributes(frameTable)` = `matchFrame(useSelectedLayoutSegments(), frameTable)`)で包み、今のルートの行を包みの属性 `data-frame-hide="<部位>-<sp|pc> …"` / `data-frame-fill` にする。
+  - 枠の根(外枠)は URL もセッションも読まない(殻 = build で焼く最初の HTML に入る)。判定は部位ごとに包みの中で読むので、ルートの段が request で決まる時([id] 等)も部位と判定が同じ塊で届く(Suspense の内側、ちらつかない)
+  - `src/styles/core/frame.css`(手書きの静的な規則)が包みの印の下の部位を `display: none` にし、外枠の変数(ヘッダー・ボトムナビの高さの 0)と fill の確定高さ + `overflow: clip` は外枠の `:has()` が包みの印を読む(D56)
   - 部品はアンマウントしない
-- 効く時点: 属性は外枠そのものに付くので初回の HTML に入る(JavaScript なしでも効く)。client 遷移では loading.tsx の間から次のルートの宣言に切り替わる。戻る・進むも同じ
+- 効く時点: 印は部位の包みに付き、URL が固定のルートでは殻(初回の HTML)に入る(JavaScript なしでも効く)。client 遷移では次のルートの枠の宣言(待つ間は既定の ScreenWait)に切り替わる。戻る・進むも同じ
 - 狙う先: 部位の印 `[data-slot="<部位>"]`(下の「data-slot の一覧」)だけで全部隠せる。差し替えた部品は外側の要素に `data-slot="<部位>"` を付ければ従う
 - 寸法変数: ボトムナビを隠している間、外枠の `--app-bottom-nav-height` は 0px
 - 部位の一覧と CSS の規則の一致・読み手の行の選び方は `src/app/_layout/frame` のテスト(`pnpm test src/app/_layout/frame/`)、一覧と要素の data-slot の照合と表の結線は `UserFrame.test.tsx`(`pnpm test 'src/app/(user)/_layout/'`)
@@ -338,7 +361,7 @@ fork の CSS はこの名前で狙う(`[data-slot="header-shell"]` など)。
 ほかの見出しの印(`page-title`・`sec-title` など)は TextBlocks の部品が付ける(`src/components/TextBlocks/README.md`)。
 一覧と要素の照合 = `UserFrame.test.tsx`(片方にしか無い名前・Primitives の部品の data-slot との衝突は失敗)
 
-- `app-container` — UserLayout の外枠(枠の根 `data-frame-root`)
+- `app-container` — UserLayout の外枠(枠の根 `data-frame-root`、`useFrameRootRef()` で frameDims に登録)
 - `app-banner` — Banner の `#app-banner`
 - `header` — Header の `<header>`
 - `header-shell` — HeaderShell の行の箱

@@ -71,6 +71,7 @@ export function useInView(options: UseInViewOptions = {}): UseInViewResult {
         setIsInView(latest.isIntersecting);
 
         if (once && latest.isIntersecting) {
+          // once は 1 度見えたら固定する約束
           frozenRef.current = true;
           observer.disconnect();
         }

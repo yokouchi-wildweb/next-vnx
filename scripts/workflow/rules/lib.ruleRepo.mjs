@@ -3,11 +3,28 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { readBaseFiles, CATALOG_FILE, catalogSectionNames, readForkIdentity } from "../../../src/lib/forkOwnership/node.mjs";
+import { changedFiles, globToRegExp } from "../../runner/phases/changed.mjs";
 
 export const CORE_DIR = ".claude/rules/core";
 export const ITEMS_DIR = ".claude/rules/items";
 export const SERVICE_DIR = ".claude/rules/service";
-export const CARD_CATEGORIES = ["lib", "features", "components"];
+export const CARD_CATEGORIES = ["lib", "domains", "components"];
+
+/** 決まりそのもの: 範囲にこれがあれば検査の答えが木の全部で変わりうるので、絞らずに全部を見る */
+export const RULE_SELF = ["CLAUDE.md", ".claude/rules/**", "scripts/workflow/rules/**", "src/lib/forkOwnership/intake.txt"];
+
+/**
+ * 段階 ship の watch で選ばれた時の範囲の変更したファイル(run.mjs が env PHASE_RANGE で渡す、D505)。全部を見る時は null:
+ * 名前で呼んだ・--all・範囲が決まらない・範囲に決まりそのもの(RULE_SELF)がある
+ */
+export function rangeFiles(root, env = process.env) {
+  const range = env.PHASE_RANGE;
+  if (range === undefined) return null;
+  const changes = changedFiles(root, range === "-" ? {} : { range });
+  if (!changes.files) return null;
+  const self = RULE_SELF.map(globToRegExp);
+  return changes.files.some((f) => self.some((re) => re.test(f))) ? null : changes.files;
+}
 
 /** dir の下の .md(リポ直下からのパス、並べ替え済み) */
 export function mdUnder(root, dir) {
@@ -41,8 +58,8 @@ const dirsIn = (root, dir) =>
     : [];
 
 /**
- * 品目の一覧(札の対象の候補): lib = src/lib/CATALOG.md の行、features = src/features/core/* と業務の src/features/*、components = src/components/<Category>/
- * tier1 = Tier1 の品目(lib は CATALOG.md の先頭の節、features は core のドメイン、components は全部)
+ * 品目の一覧(札の対象の候補): lib = src/lib/CATALOG.md の行、domains = src/domains/core/* と業務の src/domains/*、components = src/components/<Category>/
+ * tier1 = Tier1 の品目(lib は CATALOG.md の先頭の節、domains は core のドメイン、components は全部)
  * @returns {{ category: string, name: string, folder: string, tier1: boolean, hasReadme: boolean }[]}
  */
 export function listItems(root) {
@@ -59,8 +76,8 @@ export function listItems(root) {
       if (m && section) items.push({ category: "lib", name: m[1], folder: `src/lib/${m[1]}`, tier1: section === first });
     }
   }
-  for (const n of dirsIn(root, "src/features/core")) items.push({ category: "features", name: n, folder: `src/features/core/${n}`, tier1: true });
-  for (const n of dirsIn(root, "src/features").filter((n) => n !== "core")) items.push({ category: "features", name: n, folder: `src/features/${n}`, tier1: false });
+  for (const n of dirsIn(root, "src/domains/core")) items.push({ category: "domains", name: n, folder: `src/domains/core/${n}`, tier1: true });
+  for (const n of dirsIn(root, "src/domains").filter((n) => n !== "core")) items.push({ category: "domains", name: n, folder: `src/domains/${n}`, tier1: false });
   for (const n of dirsIn(root, "src/components")) items.push({ category: "components", name: n, folder: `src/components/${n}`, tier1: true });
   return items.map((it) => ({ ...it, hasReadme: existsSync(join(root, it.folder, "README.md")) }));
 }

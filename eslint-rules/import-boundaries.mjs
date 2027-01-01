@@ -19,31 +19,39 @@
 // src/lib/** から src/registry/** を import しない(値も型も)。lib の関数は登録表を引数・注入で受け、結ぶのは src/wiring/**。
 // 一覧の行(file + target)に当たる import は通す。一覧の行のファイルにその import が無くなったら、行を消すよう error。
 //
-// ── lib-no-features(親 D8) ──
-// src/lib/** から src/features/** を import しない(値も型も、例外の一覧なし)。型は lib が持つか型引数で受け、
-// 値は注入で受ける。渡し方の既定 = 組み立て側 1 モジュールが import 時に作る設定済みの版(src/wiring/**)。
+// ── district-no-domains(地区の議会 D22、注文 38。lib だけを見た前の規則を、ゲートの無い地区の全部に広げた 1 本) ──
+// ゲートの無い地区(lib・枠・門番・登録表・結線・proxies = 地区の種類の表 src/lib/districtMap の hasGate: false)と src/proxy.ts・
+// src/instrumentation.ts は src/domains/** を import しない(値も型も・動的 import も、例外の一覧なし)。要る物は地区が点(extensionPoints.ts)を
+// 宣言してドメインが項目で差す。型は地区が持つか型引数で受ける。数えない物: 生成物(先頭の生成の印。plugs の一覧は門番の gate.plugs で閉じる)・
+// テスト(*.test.*)・テストの補助(**/__tests__/** の下、注文 34 Q2 a / 38 Q1 a: 門番を通らず本物のドメインを確かめるのが役)
+//
+// ── points-entry(D33、注文 38) ──
+// 差す側の項目(src の下の plugs/ の中、テストも)は、ゲートの無い持ち主の点の約束の型を、その持ち主の型だけの入口 @/<持ち主>/points
+// (lib は入口 "./points")からだけ読む: 持ち主の中のほかの場所から、その入口が出す名前を読めば止める。枠(_layout)と proxies からは値を読まない。
+// 型だけの入口のファイル <持ち主>/points.ts は型だけ(export type … / import type …)。持ち主と名前は宣言(type.from が <持ち主>/points)から読む
 //
 // ── page-guard-via-wiring(L1.18、D5 K1 と同じ形) ──
 // @/lib/pageGuard(閉じた lib。入口は @/lib/pageGuard だけで、中のファイルは entry/only-entries が止める)を値 import できるのは
 // src/wiring/** と src/lib/pageGuard 自身だけ。
-// 型だけの import は誰でも可(auth の束 pageGuardUserDeps は型だけ)。guard.ts は root を @/wiring/pageGuard から、子を親の extend で作る。
+// 型だけの import は誰でも可(点 pageGuardUser の項目 auth/plugs/pageGuardUser は型だけ)。guard.ts は root を生成物 @/wiring/pageGuard から、子を親の extend で作る。
 //
-// ── features-index-no-server-reexport(D73 K5) ──
-// src/features/**/index.ts(services/server の外の barrel)は services/server を値で再 export しない(export … from / export * from)。
+// ── domains-index-no-server-reexport(D73 K5) ──
+// src/domains/**/index.ts(services/server の外の barrel)は services/server を値で再 export しない(export … from / export * from)。
 // 型だけの再 export は可。理由: UI が barrel 経由でサーバーのサービスを値 import すると、UI の場所の検査(page-authz M4)を
 // 迂回できる(barrel のパスに services/server が出ない)。サーバーの値は services/server のパスから直接 import する。
 //
 // ── client-no-domain-json(D39) ──
-// client のコードは domain.json を import しない(値も型も。import() と export … from も)。読むのは写し entities/display.ts。
+// client のコードはドメインの宣言(domain.json と entities/<登録名>/entity.json)を import しない(値も型も。import() と export … from も)。
+// 読むのは写し entities/display.ts。
 // client のコード = "use client" のファイル、または src の components/・hooks/・_components/ の下のファイル。
 // _components/ の下で "use client" の無い *Screen.tsx と loader.ts は server の差し替えなので対象外。テストも対象外。
-// 判定は isClientCodeFile に 1 つ(置き換えスクリプト .notices/20261101-121000-domain-display-client.domain-json-client-display.mjs も同じものを使う)。
+// 判定は isClientCodeFile に 1 つ(区切り domain-display-client の置き換えの道具 domain-json-client-display(notice 20261101-121000-domain-display-client、区切りの commit にある) も同じものを使う)。
 //
 // ── feature-gate-entries(D7、L1.3) ──
 // 門番 src/featureGate/ の外からは入口 3 つ(index.ts = @/featureGate・client.ts・node.ts)だけを読む(値も型も)。
 // - lib(src/lib/**)は門番を読まない(入口も。値も型も)。lib の関数は規則や判定を引数で受ける(例 routeMap の gateRules)
 // - node.ts(規則の一覧・gatedSchema・closedTables)は scripts/** とテストだけ。アプリ・proxy は index.ts / client.ts
-// - テスト(*.test.*)はこの規則の対象外(中の部品を確かめるのが役。lib-no-features がテストを外すのと同じ)
+// - テスト(*.test.*)はこの規則の対象外(中の部品を確かめるのが役。district-no-domains がテストを外すのと同じ)
 // - 配線用の 2 名(L1.7: index.ts の clientGateState・client.ts の GateProvider)は root layout・AppProviders・admin の守りの layout 2 つだけ
 //   (名前で読む import / re-export を見る。namespace import・dynamic import は名前が分からないので見ない)
 // 門番の中どうし(生成一覧 → 規則、道具 → evaluate、規則 → @/featureGate の型)は自由。到達の検査は src/featureGate/checks/reachability.test.mjs
@@ -54,22 +62,30 @@
 //
 // ── src-no-district-map(目録 D12) ──
 // src/**(テストを含む)から地区の地図の集約ファイル src/registry/district-map.jsonl を import しない(どの形も)。
-// あれは人・agent・/ship と /flux の差分のための写し。道具・lint・生成は毎回読み手 src/lib/districtMap を呼ぶ(他の生成の入力にもしない)。
+// あれは人・agent・/sluice と /flux の差分のための写し。道具・lint・生成は毎回読み手 src/lib/districtMap を呼ぶ(他の生成の入力にもしない)。
 //
 // ── scripts-no-static-wiring(D79) ──
-// 道具(scripts/**・src/features/**/scripts/**・.notices/<id>.<名前>.mjs の codemod)は src/wiring/** を静的に import しない
+// 道具(scripts/**・src/domains/**/scripts/**・.notices/<id>.<名前>.mjs の codemod)は src/wiring/** を静的に import しない
 // (import / export … from、値も型も)。run の中の動的 import()・require は可(読み込みのたびに結線の束を立ち上げないため。
 // 道具の一覧・検査は結線を読まずに動く)。
 //
 // ── tools-no-db-write(D75・D90) ──
 // DB を直接書く部品(@/lib/drizzle の db、表の定義 **/entities/drizzle、drizzle-orm の生 SQL sql・接続のドライバ、postgres 等)を
-// import しない(どの形も): src/features/**/scripts/tasks/**・scripts/operations/**(scripts/operations/db/** を除く)・
-// src/features/**/seed.ts・scripts/workflow/dev-admin/**(DB に書く開発の道具)。書くのはドメインのサービスを通す。移行 src/features/**/scripts/migrations/**(.local.ts を含む)は例外(直接の SQL・db を許す)。
+// import しない(どの形も): src/domains/**/scripts/tasks/**・scripts/operations/**(scripts/operations/db/** を除く)・
+// src/domains/**/seed.ts・scripts/workflow/dev-admin/**(DB に書く開発の道具)。書くのはドメインのサービスを通す。移行 src/domains/**/scripts/migrations/**(.local.ts を含む)は例外(直接の SQL・db を許す)。
 
 // 限界: 直接の import だけを見る(値を変数に入れて別ファイルへ渡す形は追わない)。
 //
+// ── users-single-writer(計画書 06 user.singleWriter、評議会 D32) ──
+// users の行を書くのは user の services/server だけ(状態の履歴・節目 userLifecycle を必ず通すため)。src/domains/core/user/** の外では、
+// user の entities(src/domains/core/user/entities/** に解ける import)の UserTable を drizzle の insert / update / delete に渡さない
+// (`db.insert(UserTable)`・`tx.update(UserTable)`・別名・namespace の `ns.UserTable` も)。読み・join・FK の参照は自由。
+// 外のドメインは userService の名前のある入口(changeStatus・withdrawUser・pauseUser・invalidateSessionBoundary 等)を呼ぶ。
+// 数えない物: テストとテストの補助(*.test.*・__tests__/、DB の検査は下準備の利用者を直に入れる)・移行 src/domains/**/scripts/migrations/**(DB の段の作業)。
+// 限界: 静的な import だけを見る。生 SQL(sql`update users …`)・表を変数に入れて渡す形・動的 import / require は追わない
+//
 // ── seed-reader(D52) ──
-// ドメインのシード src/features/**/seed.ts(データだけ)を読むのはシードのランナー scripts/runner/seed/** だけ(静的・動的とも)。
+// ドメインのシード src/domains/**/seed.ts(データだけ)を読むのはシードのランナー scripts/runner/seed/** だけ(静的・動的とも)。
 // アプリ・ほかの道具はシードを読まない(デモのデータが本番の経路に混ざらないため)。
 
 // ── link-via-shelf(D14、L1.9) ──
@@ -97,7 +113,8 @@
 // 強さは Tier で切り替える: 上流(目録の先頭の節)= error、fork = warn(eslint.config.mjs)。
 //
 // ── mail-send-via-messaging(当議会 D133) ──
-// @/lib/mail の send(値)を読めるのは src/lib/mail 自身と messaging の送り口 src/features/core/messaging/channels/email/** だけ。
+// @/lib/mail の send(値)を読めるのは src/lib/mail 自身と messaging の送り口 src/domains/core/messaging/plugs/messagingChannels/email/** と、
+// 接続と見た目の確認の道具 scripts/operations/mail/test-send.ts(書く入口の守りつき、利用者への連絡でない)だけ。
 // 利用者への連絡は messagingService.sendMessage / sendMessageToMany(記録と配信停止を通す)。
 // テンプレートの部品(Mail*)・型・MAIL_THEME_COLORS・MailSendError・webhook の関数は誰でも可。名前を問わない形(namespace・
 // 動的 import・export *)は send を含みうるので止める(動的 import を `const { 名前 } = await import(…)` で受ける形は名前で見る)。強さ: 全 Tier error(必須の規則の一覧)。
@@ -107,9 +124,11 @@
 // ── lib-self-relative(D100、L1.21) ──
 // 宣言済みの lib の中で、自分を @/lib/<自分>(や "src/lib/<自分>/…")で読まない。自分の中は相対パスで読む。
 
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { KINDS } from "../src/lib/districtMap/index.mjs";
+import { collectPoints, readDistrictMapAt } from "../src/lib/districtMap/node.mjs";
 import { libOfPath } from "../src/lib/libPackage/index.mjs";
 import { readLibPackage } from "../src/lib/libPackage/node.mjs";
 import { matchesPath } from "../src/lib/pathPattern/index.mjs";
@@ -123,9 +142,9 @@ const SERVER_SERVICE_DIR = /(^|\/)services\/server(\/|$)/;
 const WIRING = "src/wiring";
 const LIB = "src/lib";
 const REGISTRY = "src/registry";
-const FEATURES = "src/features";
+const FEATURES = "src/domains";
 const FEATURE_GATE = "src/featureGate";
-const FEATURE_GATE_ENTRIES = ["src/featureGate", "src/featureGate/index", "src/featureGate/client", "src/featureGate/node"];
+const FEATURE_GATE_ENTRIES = ["src/featureGate", "src/featureGate/index", "src/featureGate/client", "src/featureGate/node", "src/featureGate/points"];
 /** 配線用の名前(L1.7)と、それを読んでよいファイル */
 const FEATURE_GATE_WIRING_NAMES = ["clientGateState", "GateProvider"];
 const FEATURE_GATE_WIRING_FILES = [
@@ -162,8 +181,10 @@ export function classifyCronFactoryImport(importerRel, resolved, typeOnly, speci
 }
 
 const MAIL_LIB = "src/lib/mail";
-const MAIL_SEND_POINT = "src/features/core/messaging/channels/email";
+const MAIL_SEND_POINT = "src/domains/core/messaging/plugs/messagingChannels/email";
 const MAIL_SEND_NAMES = ["send"];
+/** 送り口の外で send を読める確認の道具(接続と見た目の確認。利用者への連絡は messagingService) */
+const MAIL_TEST_TOOL = "scripts/operations/mail/test-send.ts";
 const CLIENT_SERVICE_DIR = /(^|\/)services\/client(\/|$)/;
 
 /** axios の値 import を HTTP の層の外で行うか(source = 書かれた指定子) */
@@ -179,16 +200,16 @@ export function classifyAxiosImport(importerRel, source, typeOnly) {
  */
 export function classifyMailSendImport(importerRel, resolved, typeOnly, specifiers) {
   if (typeOnly || !isUnder(resolved, MAIL_LIB)) return null;
-  if (isUnder(importerRel, MAIL_LIB) || isUnder(importerRel, MAIL_SEND_POINT)) return null;
+  if (isUnder(importerRel, MAIL_LIB) || isUnder(importerRel, MAIL_SEND_POINT) || importerRel === MAIL_TEST_TOOL) return null;
   if (!Array.isArray(specifiers)) return "*";
   const hit = specifiers.find((sp) => !sp.typeOnly && MAIL_SEND_NAMES.includes(sp.name));
   return hit ? hit.name : null;
 }
 
 /** features の barrel(services/server の外の index.ts)が services/server を値で再 export するか */
-export function classifyFeaturesIndexReexport(importerRel, resolved, typeOnly, isReexport) {
+export function classifyDomainsIndexReexport(importerRel, resolved, typeOnly, isReexport) {
   if (!isReexport || typeOnly || !resolved) return null;
-  if (!/^src\/features\/.+\/index\.(ts|tsx)$/.test(importerRel) || SERVER_SERVICE_DIR.test(importerRel)) return null;
+  if (!/^src\/domains\/.+\/index\.(ts|tsx)$/.test(importerRel) || SERVER_SERVICE_DIR.test(importerRel)) return null;
   return SERVER_SERVICE_DIR.test(resolved) ? "serverReexport" : null;
 }
 
@@ -273,7 +294,8 @@ export function isClientCodeFile(importerRel, text) {
   return !/(^|\/)(?:[^/]*Screen\.tsx|loader\.ts)$/.test(importerRel);
 }
 
-export const isDomainJsonPath = (resolved) => Boolean(resolved) && /(^|\/)domain\.json$/.test(resolved);
+/** ドメインの宣言のファイル(domain.json と登録の entities/<登録名>/entity.json、D335)か */
+export const isDomainJsonPath = (resolved) => Boolean(resolved) && /(^|\/)(domain\.json|entities\/[^/]+\/entity\.json)$/.test(resolved);
 
 const repoRootOf = (context) => context.cwd ?? context.getCwd?.() ?? process.cwd();
 
@@ -342,7 +364,7 @@ const cronRouteViaWiring = {
   },
 };
 
-const featuresIndexNoServerReexport = {
+const domainsIndexNoServerReexport = {
   meta: {
     type: "problem",
     docs: { description: "features の index.ts(services/server の外)は services/server を値で再 export しない" },
@@ -361,7 +383,7 @@ const featuresIndexNoServerReexport = {
       const specs = node.specifiers ?? [];
       const typeOnly = declarationTypeOnly || (specs.length > 0 && specs.every((sp) => sp.exportKind === "type"));
       const resolved = resolveImport(node.source.value, context.filename, repoRoot);
-      if (classifyFeaturesIndexReexport(importerRel, resolved, typeOnly, true)) {
+      if (classifyDomainsIndexReexport(importerRel, resolved, typeOnly, true)) {
         context.report({ node: node.source, messageId: "serverReexport", data: { source: node.source.value } });
       }
     };
@@ -393,16 +415,16 @@ const libNoRegistry = {
 export const isSrcScriptsImport = (importerRel, resolved) => isUnder(importerRel, "src") && isUnder(resolved, "scripts");
 
 /** 道具のファイルか(D79: scripts・ドメインの scripts・.notices の codemod) */
-export const isToolFile = (rel) => isUnder(rel, "scripts") || /^src\/features\/.+\/scripts\//.test(rel) || /^\.notices\/[^/]+\.mjs$/.test(rel);
+export const isToolFile = (rel) => isUnder(rel, "scripts") || /^src\/domains\/.+\/scripts\//.test(rel) || /^\.notices\/[^/]+\.mjs$/.test(rel);
 
 /** 道具から wiring への静的 import か(D79。import()・require は通す) */
 export const isToolStaticWiringImport = (importerRel, resolved, dynamic) => !dynamic && isToolFile(importerRel) && isUnder(resolved, WIRING);
 
 /** DB を直接書く部品を禁じる場所か(D75・D90。移行は例外) */
 export function isDbWriteGuardedFile(rel) {
-  if (/^src\/features\/.+\/scripts\/migrations\//.test(rel)) return false;
-  if (/^src\/features\/.+\/scripts\/tasks\//.test(rel)) return true;
-  if (/^src\/features\/.+\/seed\.ts$/.test(rel)) return true;
+  if (/^src\/domains\/.+\/scripts\/migrations\//.test(rel)) return false;
+  if (/^src\/domains\/.+\/scripts\/tasks\//.test(rel)) return true;
+  if (/^src\/domains\/.+\/seed\.ts$/.test(rel)) return true;
   // DB に書く開発の道具(利用者を userService で作る。L1.30)
   if (isUnder(rel, "scripts/workflow/dev-admin")) return true;
   return isUnder(rel, "scripts/operations") && !isUnder(rel, "scripts/operations/db");
@@ -419,9 +441,9 @@ export function classifyDbWriteImport(source, resolved, specifiers) {
   return null;
 }
 
-/** ドメインのシード(src/features/<ドメイン>/seed.ts)を、シードのランナーの外から読む import か */
+/** ドメインのシード(src/domains/<ドメイン>/seed.ts)を、シードのランナーの外から読む import か */
 export const isSeedReaderViolation = (importerRel, resolved) =>
-  Boolean(resolved) && /^src\/features\/(?:.+\/)?seed(?:\.ts)?$/.test(resolved) && !isUnder(importerRel, "scripts/runner/seed");
+  Boolean(resolved) && /^src\/domains\/(?:.+\/)?seed(?:\.ts)?$/.test(resolved) && !isUnder(importerRel, "scripts/runner/seed");
 
 const seedReader = {
   meta: {
@@ -505,7 +527,7 @@ const toolsNoDbWrite = {
     type: "problem",
     docs: { description: "タスク・操作・シードは DB を直接書く部品を import しない(D75・D90。移行は例外)" },
     messages: {
-      dbWrite: '"{{source}}" は DB を直接書く部品({{what}})です。ドメインのタスク・操作(scripts/operations、db を除く)・seed.ts からは読みません。書くのはドメインのサービスを通します。直接の SQL が要るなら移行(src/features/<domain>/scripts/migrations/)にします',
+      dbWrite: '"{{source}}" は DB を直接書く部品({{what}})です。ドメインのタスク・操作(scripts/operations、db を除く)・seed.ts からは読みません。書くのはドメインのサービスを通します。直接の SQL が要るなら移行(src/domains/<domain>/scripts/migrations/)にします',
     },
     schema: [],
   },
@@ -520,38 +542,201 @@ const toolsNoDbWrite = {
   },
 };
 
-/** lib のファイルが features を指す import か */
-export const isLibFeaturesImport = (importerRel, resolved) => isUnder(importerRel, LIB) && isUnder(resolved, FEATURES);
+const USER_DOMAIN = "src/domains/core/user";
+const USER_ENTITIES = "src/domains/core/user/entities";
+const USER_TABLE_NAME = "UserTable";
+const DB_WRITE_METHODS = new Set(["insert", "update", "delete"]);
+const MIGRATION_FILE = /^src\/domains\/.+\/scripts\/migrations\//;
 
-const libNoFeatures = {
+/** users-single-writer を掛けるファイルか(user の中・テストと補助・移行は外す) */
+export const isUsersWriteGuardedFile = (rel) =>
+  !isUnder(rel, USER_DOMAIN) && !/\.test\.[cm]?[jt]sx?$/.test(rel) && !/(^|\/)__tests__\//.test(rel) && !MIGRATION_FILE.test(rel);
+
+const usersSingleWriter = {
   meta: {
     type: "problem",
-    docs: { description: "src/lib から src/features を import しない(値も型も)" },
+    docs: { description: "users を書くのは user の services/server だけ: user の外で UserTable を insert / update / delete に渡さない(user.singleWriter)" },
     messages: {
-      libFeatures: '"{{source}}": lib は features を import しません(値も型も)。型は lib が持つか型引数で受け、値は注入で受けて src/wiring で結びます(CLAUDE.md CODE_PLACEMENT deps)',
+      write:
+        "UserTable を {{method}} に渡しています。users の行を書くのは user の services/server だけです(状態の履歴・節目 userLifecycle を通すため)。userService の入口(changeStatus・withdrawUser・pauseUser・reactivateUser・invalidateSessionBoundary・update 等)を呼びます。読み・join・FK の参照は可",
+    },
+    schema: [],
+  },
+  create(context) {
+    const repoRoot = repoRootOf(context);
+    if (!isUsersWriteGuardedFile(repoRelative(context.filename, repoRoot))) return {};
+    const tableNames = new Set();
+    const namespaces = new Set();
+    const isUserTable = (arg) => {
+      if (!arg) return false;
+      if (arg.type === "Identifier") return tableNames.has(arg.name);
+      return (
+        arg.type === "MemberExpression" &&
+        !arg.computed &&
+        arg.object.type === "Identifier" &&
+        namespaces.has(arg.object.name) &&
+        arg.property.type === "Identifier" &&
+        arg.property.name === USER_TABLE_NAME
+      );
+    };
+    return {
+      ImportDeclaration(node) {
+        if (node.importKind === "type" || typeof node.source.value !== "string") return;
+        const resolved = resolveImport(node.source.value, context.filename, repoRoot);
+        if (!resolved || !isUnder(resolved, USER_ENTITIES)) return;
+        for (const spec of node.specifiers) {
+          if (spec.type === "ImportNamespaceSpecifier") namespaces.add(spec.local.name);
+          else if (spec.type === "ImportSpecifier" && spec.importKind !== "type") {
+            const imported = spec.imported.type === "Identifier" ? spec.imported.name : String(spec.imported.value);
+            if (imported === USER_TABLE_NAME) tableNames.add(spec.local.name);
+          }
+        }
+      },
+      CallExpression(node) {
+        const { callee } = node;
+        if (callee.type !== "MemberExpression" || callee.computed || callee.property.type !== "Identifier") return;
+        if (!DB_WRITE_METHODS.has(callee.property.name)) return;
+        if (isUserTable(node.arguments[0])) context.report({ node, messageId: "write", data: { method: callee.property.name } });
+      },
+    };
+  },
+};
+
+const GENERATED_MARK = "// 生成物・編集不可: ";
+/** src 直下のゲートの無いファイル(地区の外の仕組みの入口) */
+const GATELESS_ROOT_FILES = ["src/proxy.ts", "src/instrumentation.ts"];
+/** テストとテストの補助(数えない) */
+export const isTestOrHelper = (rel) => /\.test\.[cm]?[jt]sx?$/.test(rel) || /(^|\/)__tests__\//.test(rel);
+
+/** @type {Map<string, string[]>} リポ → ゲートの無い地区のフォルダ(1 回の lint で 1 回だけ読む) */
+const gatelessDirsCache = new Map();
+/**
+ * ゲートの無い地区のフォルダ: 種類の表の hasGate: false の種類のうち、置き場が決まった物(src 直下の 1 地区)と lib(src/lib の下全部)、
+ * 枠は地区の地図の読み手が見つけた _layout(宣言 frame: のある物)
+ * @param {string} repoRoot
+ */
+export function gatelessDirsAt(repoRoot) {
+  const cached = gatelessDirsCache.get(repoRoot);
+  if (cached) return cached;
+  const dirs = [LIB];
+  for (const k of KINDS) if (!k.hasGate && k.dir) dirs.push(k.dir);
+  for (const d of readDistrictMapAt(repoRoot).districts) if (d.kind === "frame") dirs.push(d.dir);
+  gatelessDirsCache.set(repoRoot, dirs);
+  return dirs;
+}
+
+/** ゲートの無い地区のファイルか(テスト・補助を除く) */
+export const isGatelessFile = (importerRel, dirs) => !isTestOrHelper(importerRel) && (GATELESS_ROOT_FILES.includes(importerRel) || dirs.some((dir) => isUnder(importerRel, dir)));
+
+const districtNoDomains = {
+  meta: {
+    type: "problem",
+    docs: { description: "ゲートの無い地区(lib・枠・門番・登録表・結線・proxies)と proxy.ts・instrumentation.ts は src/domains を import しない(値も型も、D22)" },
+    messages: {
+      districtDomains:
+        '"{{source}}": ゲートの無い地区はドメインを読みません(値も型も、D22)。要る物は地区が点を宣言してドメインが項目で差す(読めるのは生成された一覧だけ)。型は地区が持つか型引数で受ける(テストと __tests__/ の補助は対象外)',
     },
     schema: [],
   },
   create(context) {
     const repoRoot = context.cwd ?? process.cwd();
     const importerRel = repoRelative(context.filename, repoRoot);
+    if (!isGatelessFile(importerRel, gatelessDirsAt(repoRoot))) return {};
+    if ((context.sourceCode ?? context.getSourceCode()).text.startsWith(GENERATED_MARK)) return {};
     return moduleVisitors(({ node, source }) => {
-      if (!isLibFeaturesImport(importerRel, resolveImport(source, context.filename, repoRoot))) return;
-      context.report({ node, messageId: "libFeatures", data: { source } });
+      if (!isUnder(resolveImport(source, context.filename, repoRoot) ?? "", FEATURES)) return;
+      context.report({ node, messageId: "districtDomains", data: { source } });
+    });
+  },
+};
+
+// ── points-entry ──
+const POINTS_FILE = "points";
+/** @type {Map<string, { dir: string, entry: string, names: Set<string>, kind: string }[]>} */
+const pointsOwnersCache = new Map();
+/** 型だけの入口の出す名前(export type { A } from …・export type A = …) */
+export function pointsNamesOf(text) {
+  const names = new Set();
+  for (const m of text.matchAll(/export\s+type\s*\{([^}]*)\}/g)) for (const part of m[1].split(",")) if (part.trim()) names.add(part.trim().split(/\s+as\s+/).pop().trim());
+  for (const m of text.matchAll(/export\s+(?:type|interface)\s+([A-Za-z_$][\w$]*)/g)) names.add(m[1]);
+  return names;
+}
+/**
+ * 型だけの入口を持つ持ち主: 宣言の type.from が @/<持ち主>/points の点の持ち主(ドメインでない)
+ * @param {string} repoRoot
+ */
+export function pointsOwnersAt(repoRoot) {
+  const cached = pointsOwnersCache.get(repoRoot);
+  if (cached) return cached;
+  const owners = new Map();
+  for (const p of collectPoints(repoRoot).points) {
+    if (isUnder(p.owner, FEATURES) || !p.spec.type) continue;
+    const entry = `@/${p.owner.slice("src/".length)}/${POINTS_FILE}`;
+    if (p.spec.type.from !== entry || owners.has(p.owner)) continue;
+    const file = ["ts", "tsx"].map((ext) => join(repoRoot, `${p.owner}/${POINTS_FILE}.${ext}`)).find((f) => existsSync(f));
+    if (!file) continue;
+    owners.set(p.owner, { dir: p.owner, entry, names: pointsNamesOf(readFileSync(file, "utf8")), kind: isUnder(p.owner, LIB) || isUnder(p.owner, FEATURE_GATE) ? "lib" : "frame" });
+  }
+  const list = [...owners.values()].sort((a, b) => b.dir.length - a.dir.length);
+  pointsOwnersCache.set(repoRoot, list);
+  return list;
+}
+
+/** 型だけの入口のファイルの文が型だけか(違う文の範囲を返す) */
+const isTypeOnlyStatement = (st) =>
+  (st.type === "ImportDeclaration" && st.importKind === "type") ||
+  (st.type === "ExportNamedDeclaration" && (st.exportKind === "type" || (st.declaration && /^TS(TypeAlias|Interface)Declaration$/.test(st.declaration.type)))) ||
+  (st.type === "ExportAllDeclaration" && st.exportKind === "type");
+
+const pointsEntry = {
+  meta: {
+    type: "problem",
+    docs: { description: "差す側の項目は点の約束の型を持ち主の型だけの入口 points からだけ読む。points.ts は型だけ(D33)" },
+    messages: {
+      viaPoints: '"{{source}}" の {{names}}: 点の約束の型は持ち主の型だけの入口 "{{entry}}" から import type で読む(D33。区切り district-stage3 の道具 points-entries(notice 20261123-040814-district-stage3、区切りの commit にある) が書き換える)',
+      frameValue: '"{{source}}": 項目は枠・proxies から値を読まない(型は "{{entry}}" から import type で、D33)',
+      pointsTypeOnly: "型だけの入口 points.ts は export type / import type だけを書く(値・ほかの文は置かない、D33)",
+    },
+    schema: [],
+  },
+  create(context) {
+    const repoRoot = context.cwd ?? process.cwd();
+    const importerRel = repoRelative(context.filename, repoRoot);
+    const owners = pointsOwnersAt(repoRoot);
+    // 型だけの入口のファイル
+    if (owners.some((o) => importerRel === `${o.dir}/${POINTS_FILE}.ts` || importerRel === `${o.dir}/${POINTS_FILE}.tsx`)) {
+      return {
+        Program(program) {
+          for (const st of program.body) if (!isTypeOnlyStatement(st)) context.report({ node: st, messageId: "pointsTypeOnly" });
+        },
+      };
+    }
+    if (!/(^|\/)plugs\//.test(importerRel) || !isUnder(importerRel, "src")) return {};
+    return moduleVisitors(({ node, source, specifiers, typeOnly }) => {
+      const resolved = resolveImport(source, context.filename, repoRoot);
+      if (!resolved) return;
+      const owner = owners.find((o) => isUnder(resolved, o.dir));
+      if (!owner || resolved === `${owner.dir}/${POINTS_FILE}`) return;
+      if (owner.kind === "frame" && !typeOnly) {
+        context.report({ node, messageId: "frameValue", data: { source, entry: owner.entry } });
+        return;
+      }
+      const hit = (specifiers ?? []).filter((s) => owner.names.has(s.name)).map((s) => s.name);
+      if (hit.length > 0) context.report({ node, messageId: "viaPoints", data: { source, names: hit.join("・"), entry: owner.entry } });
     });
   },
 };
 
 /** src/hooks・src/utils のファイルが features を指す import か(D87) */
-export const isHooksUtilsFeaturesImport = (importerRel, resolved) =>
+export const isHooksUtilsDomainsImport = (importerRel, resolved) =>
   (isUnder(importerRel, "src/hooks") || isUnder(importerRel, "src/utils")) && isUnder(resolved, FEATURES);
 
-const hooksUtilsNoFeatures = {
+const hooksUtilsNoDomains = {
   meta: {
     type: "problem",
-    docs: { description: "src/hooks・src/utils から src/features を import しない(値も型も)" },
+    docs: { description: "src/hooks・src/utils から src/domains を import しない(値も型も)" },
     messages: {
-      hooksUtilsFeatures:
+      hooksUtilsDomains:
         '"{{source}}": src/hooks・src/utils はドメインを読みません(値も型も)。ドメインの物はそのドメインの hooks / utils に置くか、値と型は引数・型引数で受けます(D87)',
     },
     schema: [],
@@ -560,8 +745,8 @@ const hooksUtilsNoFeatures = {
     const repoRoot = context.cwd ?? process.cwd();
     const importerRel = repoRelative(context.filename, repoRoot);
     return moduleVisitors(({ node, source }) => {
-      if (!isHooksUtilsFeaturesImport(importerRel, resolveImport(source, context.filename, repoRoot))) return;
-      context.report({ node, messageId: "hooksUtilsFeatures", data: { source } });
+      if (!isHooksUtilsDomainsImport(importerRel, resolveImport(source, context.filename, repoRoot))) return;
+      context.report({ node, messageId: "hooksUtilsDomains", data: { source } });
     });
   },
 };
@@ -652,14 +837,14 @@ const linkViaShelf = {
 // ── router-via-guard(D11、指令 18) ──
 // next/navigation の useRouter を直接 import しない。移動は未保存の編集の守り付きの router(import { useRouter } from "@/lib/unsavedGuard"、
 // 同じ名前・同じ形)を使う(棚の部品は useShelfRouter from "@/components/Navigation/NavigationPort")。例外は守りの lib の中だけ。
-// 上流 = error・fork = warn(link-via-shelf の対)。置き換え: .notices/20261106-094557-shared-shelf-admin-header-band.guarded-router.mjs
+// 上流 = error・fork = warn(link-via-shelf の対)。置き換え: 区切り shared-shelf-admin-header-band の道具 guarded-router(notice 20261106-094557-shared-shelf-admin-header-band、区切りの commit にある)
 const routerViaGuard = {
   meta: {
     type: "problem",
     docs: { description: "next/navigation の useRouter を直接 import しない(守り付きの router を使う)" },
     messages: {
       rawUseRouter:
-        '"next/navigation" の useRouter を直接 import しません。編集中の離脱を確かめる守り付きの router(import { useRouter } from "@/lib/unsavedGuard"、同じ形)を使います(棚の部品は useShelfRouter from "@/components/Navigation/NavigationPort"。置き換え: .notices/20261106-094557-shared-shelf-admin-header-band.guarded-router.mjs。src/lib/unsavedGuard/README.md)',
+        '"next/navigation" の useRouter を直接 import しません。編集中の離脱を確かめる守り付きの router(import { useRouter } from "@/lib/unsavedGuard"、同じ形)を使います(棚の部品は useShelfRouter from "@/components/Navigation/NavigationPort"。置き換え: 区切り shared-shelf-admin-header-band の道具 guarded-router(notice 20261106-094557-shared-shelf-admin-header-band、区切りの commit にある)。src/lib/unsavedGuard/README.md)',
     },
     schema: [],
   },
@@ -769,10 +954,10 @@ const axiosInClientLayer = {
 const mailSendViaMessaging = {
   meta: {
     type: "problem",
-    docs: { description: "lib/mail の send を読めるのは messaging の送り口(channels/email)と lib/mail 自身だけ" },
+    docs: { description: "lib/mail の send を読めるのは messaging の送り口(channels/email)・確認の道具 pnpm ops mail test-send・lib/mail 自身だけ" },
     messages: {
       mailSend:
-        '"{{source}}" の {{name}} は送信の本体です。利用者への連絡は messagingService.sendMessage / sendMessageToMany(@/features/messaging/services/server、messages/<名前>.ts の定義)を使います。send を読めるのは messaging の送り口 src/features/core/messaging/channels/email/** だけ(テンプレートの部品・型・MAIL_THEME_COLORS は可。詳細: src/features/core/messaging/README.md)',
+        '"{{source}}" の {{name}} は送信の本体です。利用者への連絡は messagingService.sendMessage / sendMessageToMany(@/domains/messaging/services/server、plugs/messages/<名前>.ts の定義)を使います。send を読めるのは messaging の送り口 src/domains/core/messaging/plugs/messagingChannels/email/** と確認の道具 scripts/operations/mail/test-send.ts だけ(テンプレートの部品・型・MAIL_THEME_COLORS は可。詳細: src/domains/core/messaging/README.md)',
     },
     schema: [],
   },
@@ -791,10 +976,10 @@ const mailSendViaMessaging = {
 const clientNoDomainJson = {
   meta: {
     type: "problem",
-    docs: { description: "client のコードは domain.json を import しない(写し entities/display.ts を読む)" },
+    docs: { description: "client のコードはドメインの宣言(domain.json・entity.json)を import しない(写し entities/display.ts を読む)" },
     messages: {
       clientDomainJson:
-        '"{{source}}": client のコードは domain.json を import しません。写し entities/display.ts の domainDisplay を読みます。写しに無いキーが要るときは理由を書いて eslint-disable(詳細: src/lib/domain/README.md。置き換え: .notices/20261101-121000-domain-display-client.domain-json-client-display.mjs)',
+        '"{{source}}": client のコードはドメインの宣言(domain.json・entities/<登録名>/entity.json)を import しません。写し entities/display.ts の domainDisplay を読みます。写しに無いキーが要るときは理由を書いて eslint-disable(詳細: src/lib/domain/README.md。置き換え: 区切り domain-display-client の道具 domain-json-client-display(notice 20261101-121000-domain-display-client、区切りの commit にある))',
     },
     schema: [],
   },
@@ -848,13 +1033,13 @@ const libSelfRelative = {
 
 // ── shelf-purity(D50) ──
 // 棚(src/components、テストを除く)は見た目と振る舞いの部品だけを持つ。値で読まないもの:
-//   (a) src/features・src/app・src/wiring・src/registry・src/stores・services/ の道(別名でも相対でも)
+//   (a) src/domains・src/app・src/wiring・src/registry・src/stores・services/ の道(別名でも相対でも)
 //   (b) react-hook-form・@/lib/domain・@/lib/crud(フォームとデータの lib)
 //   (c) firebase(/*)・axios・@/lib/firebase・@/lib/firestore・@/lib/drizzle(SDK と SDK を包む lib)と、素の fetch の呼び出し
 //   (d) 棚を値で読む lib(自分のファイルが直接、またはほかの lib を通して src/components を値で読む。src/lib の実際のファイルから毎回求める)
 // 型だけの import は数えない。上流も fork も error(eslint.config.mjs)。
 const SHELF = "src/components";
-const SHELF_PATH_BANS = ["src/features", "src/app", "src/wiring", "src/registry", "src/stores"];
+const SHELF_PATH_BANS = ["src/domains", "src/app", "src/wiring", "src/registry", "src/stores"];
 const SHELF_LIB_BANS = ["src/lib/domain", "src/lib/crud", "src/lib/firebase", "src/lib/firestore", "src/lib/drizzle"];
 const SHELF_PACKAGE_BAN = /^(react-hook-form|axios|firebase)(\/.*)?$/;
 const SHELF_CODE_FILE = /\.(ts|tsx|mts|mjs|js|jsx)$/;
@@ -965,7 +1150,7 @@ const shelfPurity = {
     docs: { description: "棚(src/components)は features・app・wiring・registry・stores・services・フォームとデータの lib・SDK と SDK を包む lib・棚を読む lib を値で読まず、fetch を呼ばない(D50)" },
     messages: {
       place: '"{{source}}": 棚(src/components)は features・app・wiring・registry・stores・services を値で読みません。判断と値は外から props か口(provider / port)で受けます',
-      lib: '"{{source}}": 棚は lib/domain・lib/crud(フォームとデータ)と SDK を包む lib(lib/firebase・lib/firestore・lib/drizzle)を値で読みません。読む部品は使う側(ドメイン・src/app/_mounts)に置きます',
+      lib: '"{{source}}": 棚は lib/domain・lib/crud(フォームとデータ)と SDK を包む lib(lib/firebase・lib/firestore・lib/drizzle)を値で読みません。読む部品は使う側(ドメイン。根に 1 度描く物は持ち主の lib の入口か <ドメイン>/plugs/rootMounts)に置きます',
       package: '"{{source}}": 棚は react-hook-form・axios・firebase を値で読みません(フォームは @/lib/formSuite、通信はドメインの client・フック)',
       cycle: '"{{source}}": この lib は棚を値で読む(直接か、ほかの lib を通して)ので、棚から値で読むと輪になります。部品を lib の側に置くか、使う側で組みます',
       fetch: "棚は fetch を呼びません。通信はドメインの client・フックが持ち、部品は結果を props で受けます",
@@ -997,10 +1182,11 @@ const plugin = {
     "route-factory-via-wiring": routeFactoryViaWiring,
     "page-guard-via-wiring": pageGuardViaWiring,
     "cron-route-via-wiring": cronRouteViaWiring,
-    "features-index-no-server-reexport": featuresIndexNoServerReexport,
+    "domains-index-no-server-reexport": domainsIndexNoServerReexport,
     "lib-no-registry": libNoRegistry,
-    "lib-no-features": libNoFeatures,
-    "hooks-utils-no-features": hooksUtilsNoFeatures,
+    "district-no-domains": districtNoDomains,
+    "points-entry": pointsEntry,
+    "hooks-utils-no-domains": hooksUtilsNoDomains,
     "client-no-domain-json": clientNoDomainJson,
     "feature-gate-entries": featureGateEntries,
     "link-via-shelf": linkViaShelf,
@@ -1014,6 +1200,7 @@ const plugin = {
     "seed-reader": seedReader,
     "scripts-no-static-wiring": scriptsNoStaticWiring,
     "tools-no-db-write": toolsNoDbWrite,
+    "users-single-writer": usersSingleWriter,
     "lib-self-relative": libSelfRelative,
     "shelf-purity": shelfPurity,
   },

@@ -2,13 +2,29 @@
 
 import "server-only";
 
+import type { SQLWrapper } from "drizzle-orm";
 import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 
+import { BackendNotConfiguredError } from "@/lib/errors";
+
 import { drizzleConfig } from "./config";
 import { createQueryClient } from "./pool";
+import { guardWrites, runExecuteWrite, WriteMarkCache, type WriteMark } from "./writeGuard";
+import { afterCommitScopeActive, runInAfterCommitScope } from "./afterCommit";
 
 export type { DrizzleOverride } from "./config";
+export { isWriteAnswer, UnmarkedWriteError, type WriteMark } from "./writeGuard";
+export {
+  allowFrozenWrites,
+  isFreezeStrict,
+  isWriteFrozen,
+  runLossyWrite,
+  runWithWriteFreeze,
+  WriteFrozenError,
+  type FrozenWriteAllowance,
+  type FrozenWriteOperation,
+} from "./writeFreeze";
 
 // schema は渡さない(db.query は使わず db.select。lib は登録表を import しない、接続が全表の定義を読まない)
 type Database = PostgresJsDatabase;
@@ -36,11 +52,12 @@ export const isDatabaseConfigured = (): boolean =>
  * postgres クライアントに空文字を渡すと localhost:5432 への接続を試みて
  * CONNECT_TIMEOUT まで（約 30 秒）待たされるため、代わりに即座にこのエラーで失敗させる。
  */
-export class DatabaseNotConfiguredError extends Error {
+export class DatabaseNotConfiguredError extends BackendNotConfiguredError {
   constructor() {
     super(
       "DATABASE_URL が未設定です。.env.development に Neon 等の接続文字列を設定し、" +
         "pnpm db:push でスキーマを適用してください。",
+      { port: "database", missing: ["DATABASE_URL"], side: "server" },
     );
     this.name = "DatabaseNotConfiguredError";
   }
@@ -68,7 +85,8 @@ function createConfiguredDb(): Database {
   // 本番でも同じプロセスで 1 つを使い回すだけで害がないので、段階の判断を置かない)
   globalForDb.queryClient = queryClient;
 
-  return drizzle(queryClient);
+  // 組み立て型の書き込みの表を lib/cacheTags に渡す cache(onMutate だけ、読みはキャッシュしない)と、execute の見張りの包み(D163・D167)
+  return guardWrites(drizzle(queryClient, { cache: new WriteMarkCache() }));
 }
 
 export const db: Database = isDatabaseConfigured() ? createConfiguredDb() : createUnconfiguredDb();
@@ -95,4 +113,46 @@ export async function runWithTransaction<T>(
     return handler(tx);
   }
   return db.transaction(async (innerTx) => handler(innerTx));
+}
+
+// ============================================================================
+// 確定の後の待ち行列(./afterCommit.ts)
+// ============================================================================
+
+export { afterCommitScopeActive, queueAfterCommit, runInAfterCommitScope, runInSavepoint, type AfterCommitTask } from "./afterCommit";
+// 入口の合図(./entryKick.ts、D252)
+export { queueEntryKick, runWithEntryKicks, type EntryKick } from "./entryKick";
+
+/**
+ * 確定の後の待ち行列つきの取引。tx なし = 一番外: 範囲を開いて取引を開き、確定の後に積んだ処理を順に走らせる(戻れば捨てる)。
+ * tx あり = 外の withAfterCommit の範囲に加わる(積んだ物は一番外の確定を待つ)。範囲の外の tx は投げる(積んだ物を黙って失わない)
+ */
+export async function withAfterCommit<T>(
+  tx: TransactionClient | undefined,
+  handler: (tx: TransactionClient) => Promise<T>,
+): Promise<T> {
+  if (tx) {
+    if (!afterCommitScopeActive()) {
+      throw new Error("withAfterCommit: tx を渡されたが、その一番外の取引は withAfterCommit で開かれていない(確定の後の処理が失われる)");
+    }
+    return handler(tx);
+  }
+  return runInAfterCommitScope(() => db.transaction((innerTx) => handler(innerTx)));
+}
+
+// ============================================================================
+// 書き込みの execute(D163・D165: 書いた表の登録を名乗って流す。書かない execute は今どおり db.execute / tx.execute を直に、D166)
+// ============================================================================
+
+/**
+ * 書き込みの SQL(INSERT・UPDATE・DELETE・MERGE・TRUNCATE、WITH の中の書き込み、書き込む関数の呼び出し)を相手(db か取引の tx)で流し、
+ * 名乗った登録の印を積む(lib/cacheTags の markCacheTags(登録, ids?): ids があればその行、無ければ登録の全部の行)。
+ * 開発では見張りが、行の変わった表が名乗った登録の表だけかを比べて違えば投げる。複数の登録を書く文は registration に配列で(ids は無し)
+ */
+export async function executeWrite<TRow extends Record<string, unknown> = Record<string, unknown>>(
+  target: Database | TransactionClient,
+  query: SQLWrapper | string,
+  mark: WriteMark,
+): Promise<postgres.RowList<TRow[]>> {
+  return (await runExecuteWrite(target, query, mark)) as postgres.RowList<TRow[]>;
 }

@@ -10,7 +10,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, renameSync
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { parseHunkRanges, rangesTouch, relayCheck } from "./relay-check.mjs";
+import { parseArgs, parseHunkRanges, pickReferencePoints, rangesTouch, relayCheck } from "./relay-check.mjs";
 
 const lines = (n, prefix = "line") => Array.from({ length: n }, (_, i) => `${prefix} ${i + 1}`).join("\n") + "\n";
 
@@ -114,17 +114,17 @@ test("適用作業で上流の変更ファイル外を改名 → 中継が必要
   const r = setupRepo();
   try {
     r.write("src/core.ts", lines(5));
-    r.write("src/features/namePool/index.ts", lines(5));
+    r.write("src/domains/namePool/index.ts", lines(5));
     const p = r.commit("P");
     r.edit("src/core.ts", replaceLine(2, "upstream"));
     const q = r.commit("Q");
     const a = r.commit("A");
-    mkdirSync(join(r.dir, "src/features/namePoolEntry"), { recursive: true });
-    renameSync(join(r.dir, "src/features/namePool/index.ts"), join(r.dir, "src/features/namePoolEntry/index.ts"));
+    mkdirSync(join(r.dir, "src/domains/namePoolEntry"), { recursive: true });
+    renameSync(join(r.dir, "src/domains/namePool/index.ts"), join(r.dir, "src/domains/namePoolEntry/index.ts"));
     const result = relayCheck({ cwd: r.dir, p, q, appliedFrom: a });
     assert.equal(result.needed, true);
     assert.deepEqual(result.overlaps, []);
-    assert.deepEqual(result.outside, ["src/features/namePool/index.ts", "src/features/namePoolEntry/index.ts"]);
+    assert.deepEqual(result.outside, ["src/domains/namePool/index.ts", "src/domains/namePoolEntry/index.ts"]);
   } finally {
     r.cleanup();
   }
@@ -165,26 +165,54 @@ test("lock ファイルと .notices/ だけの差分 → 中継不要", () => {
   }
 });
 
-test("fork ごとの規約ファイルだけが重なる → 中継不要、印付きファイルの重なりは数える", () => {
+test("各リポが自分の版を持つファイル(型 5 self、合言葉の shortcuts.md も)だけが重なる → 中継不要、ほかのファイルの変更は数える", () => {
   const r = setupRepo();
   try {
     r.write(".claude/rules/project.md", lines(30));
     r.write(".claude/rules/behavior.md", lines(10));
+    r.write("repo.json", lines(15));
     r.write(".claude/rules/shortcuts.md", lines(10));
+    r.write(".gitignore", lines(10));
     const p = r.commit("P");
     r.edit(".claude/rules/project.md", replaceLine(22, "upstream tier1 line"));
     r.edit(".claude/rules/behavior.md", replaceLine(3, "upstream rule"));
+    r.edit("repo.json", replaceLine(5, "upstream agent policy"));
     const q = r.commit("Q");
     r.edit(".claude/rules/project.md", replaceLine(22, "fork tier2 line"));
-    const a = r.commit("A (fork keeps its own project.md)");
+    r.edit("repo.json", replaceLine(5, "fork agent policy"));
+    const a = r.commit("A (fork keeps its own project.md and repo.json)");
     r.edit(".claude/rules/behavior.md", replaceLine(3, "fork rule while applying"));
+    r.edit("repo.json", replaceLine(2, "fork repo_id while applying"));
     const result = relayCheck({ cwd: r.dir, p, q, appliedFrom: a });
     assert.equal(result.needed, false);
     assert.deepEqual(result.overlaps, []);
     assert.deepEqual(result.outside, []);
 
     r.edit(".claude/rules/shortcuts.md", replaceLine(2, "fork shortcut"));
-    assert.deepEqual(relayCheck({ cwd: r.dir, p, q, appliedFrom: a }).outside, [".claude/rules/shortcuts.md"]);
+    assert.deepEqual(relayCheck({ cwd: r.dir, p, q, appliedFrom: a }).outside, []);
+    r.edit(".gitignore", replaceLine(2, "fork ignore"));
+    assert.deepEqual(relayCheck({ cwd: r.dir, p, q, appliedFrom: a }).outside, [".gitignore"]);
+  } finally {
+    r.cleanup();
+  }
+});
+
+test("一時許可のファイルの行を消しただけ → 中継不要(リポごとの .fork-ownership/<repo_id>.permits.txt)", () => {
+  const r = setupRepo();
+  try {
+    r.write("src/core.ts", lines(5));
+    r.write(".fork-ownership/mid.permits.txt", "src/a.ts | upreq:20990101-000001-a | why\nsrc/b.ts | upreq:20990101-000002-b | why\n");
+    const p = r.commit("P");
+    r.edit("src/core.ts", replaceLine(2, "upstream resolves 20990101-000001-a"));
+    const q = r.commit("Q");
+    const a = r.commit("A");
+    r.write(".fork-ownership/mid.permits.txt", "src/b.ts | upreq:20990101-000002-b | why\n");
+    const result = relayCheck({ cwd: r.dir, p, q, appliedFrom: a });
+    assert.equal(result.needed, false);
+    assert.deepEqual(result.outside, []);
+
+    r.write(".fork-ownership/README.md", "not a permit file\n");
+    assert.deepEqual(relayCheck({ cwd: r.dir, p, q, appliedFrom: a }).outside, [".fork-ownership/README.md"]);
   } finally {
     r.cleanup();
   }
@@ -220,4 +248,67 @@ test("上流と同じ内容で揃っている → 中継不要", () => {
   } finally {
     r.cleanup();
   }
+});
+
+// 緊急修正の先取り(relay.md RELAY JUDGMENT の先取りの場合): 上流の履歴 base → 間の関係ない commit(other.txt)→ 修正の commit(fix.txt)。
+// fork は base から分かれて other.txt を自分で直しており、修正の commit だけを先取りした(cherry-pick = A)。
+function setupPick({ forkTouchesFixHunk }) {
+  const r = setupRepo();
+  r.write("other.txt", lines(20));
+  r.write("fix.txt", lines(20));
+  const base = r.commit("base");
+  r.edit("other.txt", replaceLine(5, "upstream unrelated change"));
+  r.commit("upstream: unrelated");
+  r.edit("fix.txt", replaceLine(10, "upstream hotfix"));
+  const hotfix = r.commit("upstream: hotfix");
+  r.run("checkout", "-q", "-b", "fork", base);
+  r.edit("other.txt", replaceLine(5, "fork edit"));
+  r.commit("fork: own edits");
+  r.run("cherry-pick", hotfix);
+  // fork の版の修正のファイルが修正の行に接する所で上流と違う(先取りの 3-way で残った fork の改変の形)
+  if (forkTouchesFixHunk) {
+    r.edit("fix.txt", replaceLine(11, "fork edit next to the fix"));
+    r.commit("fork: edit next to the fix");
+  }
+  return { r, hotfix };
+}
+
+test("先取り: P = 元の commit の親・Q = 元の commit なら、先取りが触らないファイル(間の上流の commit が変えた所)に重なりを出さない", () => {
+  const { r, hotfix } = setupPick({ forkTouchesFixHunk: false });
+  try {
+    const { p, q } = pickReferencePoints({ cwd: r.dir, pick: hotfix });
+    assert.equal(q, r.run("rev-parse", hotfix));
+    assert.equal(p, r.run("rev-parse", `${hotfix}^`));
+    const result = relayCheck({ cwd: r.dir, p, q, appliedFrom: "HEAD" });
+    assert.deepEqual(result.overlaps, [], "other.txt は修正の差分に無いので数えない");
+    assert.deepEqual(result.outside, []);
+    assert.equal(result.needed, false);
+    // 順番どおりの区切りの基準(P = 分岐点)で測ると、間の commit の other.txt が重なりに入る(依頼の事例)
+    const base = r.run("rev-list", "--max-parents=0", "HEAD");
+    const naive = relayCheck({ cwd: r.dir, p: base, q, appliedFrom: "HEAD" });
+    assert.deepEqual(naive.overlaps.map((o) => o.path), ["other.txt"]);
+  } finally {
+    r.cleanup();
+  }
+});
+
+test("先取り: fork が修正の行に接する所を変えていれば、修正のファイルに重なりを出す(①)", () => {
+  const { r, hotfix } = setupPick({ forkTouchesFixHunk: true });
+  try {
+    const { p, q } = pickReferencePoints({ cwd: r.dir, pick: hotfix });
+    const result = relayCheck({ cwd: r.dir, p, q, appliedFrom: "HEAD" });
+    assert.deepEqual(result.overlaps.map((o) => o.path), ["fix.txt"]);
+    assert.equal(result.needed, true);
+  } finally {
+    r.cleanup();
+  }
+});
+
+test("引数: --pick は A を省けば HEAD、--p / --q との併用と値の無い --pick は誤り", () => {
+  assert.deepEqual(parseArgs(["--pick", "abc"]), { json: false, pick: "abc", appliedFrom: "HEAD" });
+  assert.equal(parseArgs(["--pick", "abc", "--applied-from", "def"]).appliedFrom, "def");
+  assert.throws(() => parseArgs(["--pick", "abc", "--p", "x"]), /usage/);
+  assert.throws(() => parseArgs(["--pick", "abc", "--q", "x"]), /usage/);
+  assert.throws(() => parseArgs(["--pick", ""]), /usage/);
+  assert.throws(() => parseArgs(["--p", "x", "--q", "y"]), /usage/);
 });

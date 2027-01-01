@@ -1,4 +1,5 @@
-// pnpm generate domain のレジストリ更新（domainEntry.ts の生成 / schemaRegistry / domainConfigRegistry / objectEntry）の回帰テスト。
+// pnpm generate domain のレジストリ更新（registry カテゴリ / objectEntry の読み）と、登録表の access の組み方・字面への直し方
+// (scripts/structure/registry/serviceRegistry/access.mjs)の回帰テスト。
 // serviceRegistry.ts 自体の生成・検査は scripts/structure/registry/serviceRegistry/serviceRegistry.test.mjs（pnpm test scripts/structure/registry/serviceRegistry/serviceRegistry.test.mjs）。
 // 実行: pnpm test scripts/structure/domain/tests/registry.test.mjs
 import { after, test } from "node:test";
@@ -6,18 +7,14 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { removeObjectEntry, scanObjectEntries, upsertObjectEntry } from "../text/objectEntry.mjs";
+import { scanObjectEntries } from "../text/objectEntry.mjs";
 import { renderRegistry } from "../render/registry/index.mjs";
-import { ACCESS_PRESETS, PRESET_RULES, serializeAccess, serializeRule } from "../render/registry/presetAccess.mjs";
-import { buildDomainEntryAccess, renderDomainEntry, renderDomainEntryOutput } from "../render/registry/domainEntry.mjs";
+import { ACCESS_PRESETS, PRESET_RULES, buildGeneratedAccess, serializeAccess, serializeRule } from "../../registry/serviceRegistry/access.mjs";
 import { domainTableName } from "../domain/names.mjs";
-import { withGeneratedMark } from "../render/output.mjs";
 import { createWorkspace } from "../domain/workspace.mjs";
-import { createDomainContext } from "../domain/context.mjs";
-import { applyOutputs } from "../pipeline/apply.mjs";
 
-const SERVICE_REGISTRY = `import { userService } from "@/features/core/user/services/server/userService";
-import { sampleService } from "@/features/sample/services/server/sampleService";
+const SERVICE_REGISTRY = `import { userService } from "@/domains/core/user/services/server/userService";
+import { sampleService } from "@/domains/sample/services/server/sampleService";
 
 export const serviceRegistry: Record<string, DomainRegistryEntry> = {
   user: { service: userService, access: ADMIN_ONLY },
@@ -51,17 +48,6 @@ function makeRoot(files) {
   return root;
 }
 
-const read = (root, rel) => fs.readFileSync(path.join(root, rel), "utf8");
-const silent = { log: () => {}, warn: () => {} };
-
-/** domainEntry.ts を書く（警告の件数を返す） */
-function writeDomainEntry(root, camel) {
-  const workspace = createWorkspace(root);
-  const warnings = [];
-  applyOutputs([renderDomainEntryOutput(createDomainContext(workspace, camel), (m) => warnings.push(m))], silent);
-  return warnings.length;
-}
-
 const API_ACCESS = { read: "public", write: { roleCategories: ["admin"] } };
 
 test("scanObjectEntries: 直下のキーだけを拾い、入れ子のキーは拾わない", () => {
@@ -69,74 +55,7 @@ test("scanObjectEntries: 直下のキーだけを拾い、入れ子のキーは�
   assert.deepEqual(entries.map((e) => e.key), ["user", "sample"]);
 });
 
-test("upsertObjectEntry: 複数行エントリを丸ごと置換する", () => {
-  const out = upsertObjectEntry(SERVICE_REGISTRY, { objectName: "serviceRegistry", key: "sample", value: "X" });
-  assert.match(out, /\n  sample: X,\n  \/\/ --- AUTO-GENERATED-END ---/);
-  assert.doesNotMatch(out, /service: sampleService/);
-  assert.match(out, /user: \{ service: userService, access: ADMIN_ONLY \},/);
-});
-
-test("upsertObjectEntry: 無ければ AUTO-GENERATED-END の直前に追加する", () => {
-  const out = upsertObjectEntry(SERVICE_REGISTRY, { objectName: "serviceRegistry", key: "newDomain", value: "Y" });
-  assert.match(out, /  newDomain: Y,\n  \/\/ --- AUTO-GENERATED-END ---/);
-});
-
-test("upsertObjectEntry: ブロック外の直下エントリも置換する（旧フォーク互換）、同名の入れ子キーには触れない", () => {
-  const text = `export const serviceRegistry = {
-  legacy: { service: legacyService, access: { read: "public" } },
-  other: { service: otherService, access: { legacy: "x" } },
-  // --- AUTO-GENERATED-START ---
-  // --- AUTO-GENERATED-END ---
-};
-`;
-  const out = upsertObjectEntry(text, { objectName: "serviceRegistry", key: "legacy", value: "Z" });
-  assert.match(out, /^  legacy: Z,$/m);
-  assert.match(out, /access: \{ legacy: "x" \}/);
-  assert.equal(out.match(/legacy: Z/g).length, 1);
-});
-
-test("upsertObjectEntry: クォート付きキー・末尾カンマ無し・マーカー無しでも扱える", () => {
-  const text = `export const serviceRegistry = {
-  "a": 1,
-  b: 2
-};
-`;
-  assert.match(upsertObjectEntry(text, { objectName: "serviceRegistry", key: "b", value: "3" }), /^  b: 3,$/m);
-  assert.match(upsertObjectEntry(text, { objectName: "serviceRegistry", key: "c", value: "4" }), /  b: 2,\n  c: 4,\n\};/);
-  assert.match(upsertObjectEntry(text, { objectName: "serviceRegistry", key: "a", value: "5" }), /^  a: 5,$/m);
-});
-
-test("removeObjectEntry: 複数行エントリを行ごと丸ごと削除する", () => {
-  const { text, removed } = removeObjectEntry(SERVICE_REGISTRY, { objectName: "serviceRegistry", key: "sample" });
-  assert.equal(removed, true);
-  assert.match(text, /\/\/ --- AUTO-GENERATED-START ---\n  \/\/ --- AUTO-GENERATED-END ---/);
-  assert.match(text, /user: \{ service: userService, access: ADMIN_ONLY \},/);
-});
-
-test("removeObjectEntry: キー完全一致のみ（tag を消しても user_tag は残る）", () => {
-  const map = `export const domainConfigMap = {
-  user_tag: userTagConfig,
-  // --- AUTO-GENERATED-START ---
-  tag: tagConfig,
-  my_tag: myTagConfig,
-  // --- AUTO-GENERATED-END ---
-} as const;
-`;
-  const { text } = removeObjectEntry(map, { objectName: "domainConfigMap", key: "tag" });
-  assert.equal(text, map.replace("  tag: tagConfig,\n", ""));
-});
-
-test("removeObjectEntry: 無いキーは何も変えない・末尾カンマ無しの最後のエントリも消せる", () => {
-  const text = `export const serviceRegistry = {
-  a: 1,
-  b: 2
-};
-`;
-  assert.deepEqual(removeObjectEntry(text, { objectName: "serviceRegistry", key: "zz" }), { text, removed: false });
-  assert.equal(removeObjectEntry(text, { objectName: "serviceRegistry", key: "b" }).text, "export const serviceRegistry = {\n  a: 1,\n};\n");
-});
-
-test("presetAccess: プリセットの写しが accessPresets.ts と一致する", async () => {
+test("access.mjs: プリセットの写しが accessPresets.ts と一致する", async () => {
   const { tsImport } = await import("tsx/esm/api");
   const config = await tsImport(path.resolve(import.meta.dirname, "../../../../src/lib/domainAccess/index.ts"), import.meta.url);
   for (const [name, value] of Object.entries({ ...ACCESS_PRESETS, ...PRESET_RULES })) {
@@ -147,12 +66,14 @@ test("presetAccess: プリセットの写しが accessPresets.ts と一致する
 test("registry カテゴリはドメインのフォルダの中だけを書く（core も business も）", () => {
   const config = { singular: "album", plural: "albums", dbEngine: "Neon", idType: "uuid", fields: [{ name: "cover", label: "表紙", fieldType: "mediaUploader", formInput: "mediaUploader", accept: "image/*", storage: { visibility: "public" } }] };
   const root = makeRoot({});
-  for (const dir of ["src/features/album", "src/features/core/album"]) {
+  for (const dir of ["src/domains/album", "src/domains/core/album"]) {
     const outputs = renderRegistry({ camel: "album", config, dir: path.join(root, dir), rel: dir }, createWorkspace(root));
     const paths = outputs.map((o) => o.path);
-    assert.ok(paths.length >= 2);
+    assert.ok(paths.length >= 1);
     for (const p of paths) assert.ok(p.startsWith(path.join(root, dir) + path.sep), p);
-    assert.ok(paths.some((p) => p.endsWith("services/server/storagePurposes.ts")));
+    assert.ok(paths.some((p) => p.endsWith("StoragePurposes.ts")));
+    // 登録表の行は書かない(src/registry/serviceRegistry.ts は登録の entity.json から pnpm generate registry が作る)
+    for (const p of paths) assert.match(p, /services\/server\/[a-z][A-Za-z0-9]*(Collections|StoragePurposes)\.ts$/, "registry カテゴリは <登録名>Collections.ts / <登録名>StoragePurposes.ts だけ");
   }
 });
 
@@ -172,42 +93,16 @@ test("serializeRule / serializeAccess: 単一ルールは名前、read/write が
   assert.deepEqual(custom.names, []);
 });
 
-test("buildDomainEntryAccess: apiAccess 未宣言は ADMIN_ONLY、truncateAll は管理者、export/import は useImportExport が true のときだけ管理者（書かなければ none）", () => {
-  assert.deepEqual(buildDomainEntryAccess(null), {
+test("buildGeneratedAccess: apiAccess 未宣言は ADMIN_ONLY、truncateAll は管理者、export/import は useImportExport が true のときだけ管理者（書かなければ none）", () => {
+  assert.deepEqual(buildGeneratedAccess(null), {
     ...ACCESS_PRESETS.ADMIN_ONLY,
     operations: { truncateAll: PRESET_RULES.ADMIN_RULE, export: "none", import: "none" },
   });
-  const closed = buildDomainEntryAccess({ apiAccess: API_ACCESS, useImportExport: false });
+  const closed = buildGeneratedAccess({ apiAccess: API_ACCESS, useImportExport: false });
   assert.deepEqual(closed.operations, { truncateAll: PRESET_RULES.ADMIN_RULE, export: "none", import: "none" });
-  const withOps = buildDomainEntryAccess({ apiAccess: { ...API_ACCESS, operations: { update: "authenticated" } }, useImportExport: true });
+  const withOps = buildGeneratedAccess({ apiAccess: { ...API_ACCESS, operations: { update: "authenticated" } }, useImportExport: true });
   assert.equal(withOps.operations.update, "authenticated");
   assert.deepEqual(withOps.operations.export, PRESET_RULES.ADMIN_RULE);
-});
-
-test("renderDomainEntry: 遅延 import のキー付きオブジェクトと、使うプリセットだけの import 行", () => {
-  const text = renderDomainEntry({ camel: "sample", config: { apiAccess: API_ACCESS, useImportExport: false } });
-  assert.match(text, /^import type \{ DomainEntries \} from "@\/lib\/domain";$/m);
-  assert.match(text, /^import \{ ADMIN_RULE, PUBLIC_READ \} from "@\/lib\/domainAccess";$/m);
-  assert.match(text, /service: \(\) => import\("\.\/sampleService"\)\.then\(\(m\) => m\.sampleService\),/);
-  assert.match(text, /\.\.\.PUBLIC_READ,\n\s+operations: \{\n\s+truncateAll: ADMIN_RULE,\n\s+export: "none",\n\s+import: "none",/);
-  assert.match(text, /\} satisfies DomainEntries;\n$/);
-  // 静的 import は許可された 2 モジュールだけ（pnpm check registry が縛る契約）
-  const imports = [...text.matchAll(/^import .* from "([^"]+)";$/gm)].map((m) => m[1]);
-  assert.deepEqual(imports, ["@/lib/domain", "@/lib/domainAccess"]);
-});
-
-test("renderDomainEntry: table / idColumn を service の直後に書く（表名は plural、無ければ snake_case。Firestore は null）", () => {
-  const withPlural = renderDomainEntry({ camel: "sampleCategory", config: { apiAccess: API_ACCESS, plural: "sample_categories", dbEngine: "Neon" } });
-  assert.match(
-    withPlural,
-    /service: \(\) => import\("\.\/sampleCategoryService"\)\.then\(\(m\) => m\.sampleCategoryService\),\n\s+table: "sample_categories",\n\s+idColumn: "id",\n\s+access: \{/,
-  );
-  assert.match(renderDomainEntry({ camel: "blogPost", config: { apiAccess: API_ACCESS, plural: "blogPosts" } }), /table: "blog_posts",/);
-  assert.match(renderDomainEntry({ camel: "blogPost", config: { apiAccess: API_ACCESS } }), /table: "blog_post",/);
-  assert.match(renderDomainEntry({ camel: "blogPost", config: null }), /table: "blog_post",\n\s+idColumn: "id",/);
-  const firestore = renderDomainEntry({ camel: "chatLog", config: { apiAccess: API_ACCESS, dbEngine: "Firestore" } });
-  assert.match(firestore, /table: null,\n\s+idColumn: null,/);
-  assert.doesNotMatch(firestore, /table: "/);
 });
 
 test("domainTableName: 表の定義の生成器と同じ式（plural 優先、snake_case）", () => {
@@ -217,26 +112,11 @@ test("domainTableName: 表の定義の生成器と同じ式（plural 優先、sn
   assert.equal(domainTableName("sample_tag", null), "sample_tag");
 });
 
-test("domainEntry: domain.json から services/server/domainEntry.ts を書き、再実行で差分なし。apiAccess 未宣言は警告", () => {
-  const root = makeRoot({
-    "src/features/sample/domain.json": JSON.stringify({ apiAccess: API_ACCESS, useImportExport: true }),
-    "src/features/save/domain.json": JSON.stringify({}),
-  });
-  assert.equal(writeDomainEntry(root, "sample"), 0);
-  const first = read(root, "src/features/sample/services/server/domainEntry.ts");
-  // 書いた中身 = 雛形の中身 + 生成物の印(render/output.mjs の file())
-  assert.equal(first, withGeneratedMark("domainEntry.ts", renderDomainEntry({ camel: "sample", config: { apiAccess: API_ACCESS, useImportExport: true } })));
-  assert.equal(writeDomainEntry(root, "sample"), 0);
-  assert.equal(read(root, "src/features/sample/services/server/domainEntry.ts"), first);
-  assert.equal(writeDomainEntry(root, "save"), 1);
-  assert.match(read(root, "src/features/save/services/server/domainEntry.ts"), /\.\.\.ADMIN_ONLY,/);
-});
-
-test("domainEntry: apiAccess.commands(データ操作のコマンドの上書き)は書いた時だけ access.commands に出る", () => {
-  const without = buildDomainEntryAccess({ apiAccess: { read: "public", write: { roleCategories: ["admin"] } } });
+test("buildGeneratedAccess / serializeAccess: apiAccess.commands(データ操作のコマンドの上書き)は書いた時だけ access.commands に出る", () => {
+  const without = buildGeneratedAccess({ apiAccess: { read: "public", write: { roleCategories: ["admin"] } } });
   assert.equal("commands" in without, false);
-  const withCommands = buildDomainEntryAccess({ apiAccess: { read: "public", write: { roleCategories: ["admin"] }, commands: { delete: "deny", export: "allow" } } });
+  const withCommands = buildGeneratedAccess({ apiAccess: { read: "public", write: { roleCategories: ["admin"] }, commands: { delete: "deny", export: "allow" } } });
   assert.deepEqual(withCommands.commands, { delete: "deny", export: "allow" });
-  const text = renderDomainEntry({ camel: "sample", config: { apiAccess: { read: "public", write: { roleCategories: ["admin"] }, commands: { delete: "deny" } } } });
-  assert.match(text, /commands: \{\n\s+delete: "deny",\n\s+\},/);
+  const { lines } = serializeAccess(buildGeneratedAccess({ apiAccess: { read: "public", write: { roleCategories: ["admin"] }, commands: { delete: "deny" } } }));
+  assert.deepEqual(lines.slice(-3), ["commands: {", '  delete: "deny",', "},"]);
 });

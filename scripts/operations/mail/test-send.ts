@@ -5,10 +5,11 @@
 //   pnpm ops mail test-send                                          (対話: 送信先と連絡を選ぶ)
 //   pnpm ops mail test-send -- --to=<アドレス> --message=<連絡の鍵>     (対話なし。--message=simple は接続確認のメール)
 //
-// 連絡のメール: 生成の一覧(src/registry/messageRegistry.ts)のうち種類の経路に email がある連絡を、
-// 上書き(<名前>.override.ts)を重ね、見本の値を差し込んでひな形のメールの描き方(layouts の受け口 layoutEmails、無ければ要約から)で描いて送る。
+// 連絡のメール: 生成の一覧(src/registry/messageRegistry.ts)のうちカテゴリーの送信チャンネルに email がある連絡を、
+// 上書き(<名前>.override.ts)を重ね、見本の値を差し込んでレイアウトのメールの描き方(点 messagingLayouts の messagingLayoutEmails、無ければ要約から)で描いて送る。
 // 見本の値: 定義の vars・共通の文脈・当たる enrichers の鍵ごとに、URL の欄は https://example.com/sample/<鍵>、他は「<鍵>の見本」。
 // 送る口(回・配達の記録)は通さない(見た目の確認だけ)。連絡の書き方: src/lib/messaging/README.md
+// 送る実装は選択表(公開の入口 @/lib/mail の mailBackendStatus.selected)。MAIL_PROVIDER は選ばない: 在って食い違えば送る前に止まる(lib/mail の assertMailProviderMatches)
 
 import { render } from "@react-email/render";
 import inquirer from "inquirer";
@@ -19,12 +20,8 @@ import { guardEntry } from "../../runner/guard";
 // 共通の守り: 向き先(既定は開発、本番は --env production と確認)・段階の印。メールを実際に送るので書く入口
 guardEntry({ write: true, what: "pnpm ops mail test-send" });
 
-// 環境変数の確認
-const MAIL_PROVIDER = process.env.MAIL_PROVIDER || "resend";
-const RESEND_API_KEY = process.env.RESEND_API_KEY;
-const SENDGRID_API_KEY = process.env.SENDGRID_API_KEY;
-
-// メールの差出人は事業の素性(@/business)から読む。@/business は src/wiring の結びなので道具からは import() で読む(lint scripts-no-static-wiring)
+// 送るのは lib/mail の send() 1 つ(本番と同じ選択表の実装・設定 defaultFrom / defaultFromName の差出人)。
+// この道具は lint mail-send-via-messaging の読める所(接続と見た目の確認。利用者への連絡は messagingService)
 
 // テンプレート定義
 type TemplateConfig = {
@@ -67,31 +64,29 @@ async function messageTemplates(): Promise<TemplateConfig[]> {
   const { messageRegistry } = await import("@/registry/messageRegistry");
   const { applyMessageOverride, COMMON_CONTEXT_KEYS, enricherTargets, fieldsForChannel } = await import("@/lib/messaging");
   const { MAIL_THEME_COLORS } = await import("@/lib/mail");
-  const { enrichers } = await import("@/features/core/messaging/extensions/enrichers");
-  const { categories } = await import("@/features/core/messaging/extensions/categories");
-  const { layouts } = await import("@/features/core/messaging/extensions/layouts");
-  const { layoutEmails } = await import("@/features/core/messaging/extensions/layoutEmails");
-  const { SummaryEmailView } = await import("@/features/core/messaging/channels/email/genericView");
+  const { enrichers, categories, layouts, layoutEmails } = await import("@/domains/core/messaging/services/server/lists");
+  const { SummaryEmailView } = await import("@/domains/core/messaging/plugs/messagingChannels/email/genericView");
 
   const templates: TemplateConfig[] = [];
   for (const entry of Object.values(messageRegistry).sort((a, b) => a.key.localeCompare(b.key))) {
     const { message } = await entry.definition();
-    const category = categories[message.category];
-    const layout = layouts[message.layout];
-    if (!category?.channels.includes("email") || !layout) continue;
+    // 上書きを先に重ねる(所属のカテゴリーは上書きで付け替えられる、D166)
     const override = entry.override ? (await entry.override()).messageOverride : undefined;
     const resolved = applyMessageOverride(message, override);
+    const category = categories[resolved.category];
+    const layout = layouts[message.layout];
+    if (!category?.channels.includes("email") || !layout) continue;
     const renderer = layoutEmails[layout.key];
     templates.push({
       key: entry.key,
       name: entry.key,
-      description: `連絡のメール(ひな形「${layout.label}」${renderer ? "" : "、要約から"})`,
+      description: `連絡のメール(レイアウト「${layout.label}」${renderer ? "" : "、要約から"})`,
       render: async () => {
         const shape = resolved.vars.shape as Record<string, ZodLike>;
         const enricherShape = Object.assign(
           {},
           ...Object.values(enrichers)
-            .filter((enricher) => enricherTargets(enricher.target, { key: entry.key, category: message.category, kind: category.kind }))
+            .filter((enricher) => enricherTargets(enricher.target, { key: entry.key, category: resolved.category, kind: category.kind }))
             .map((enricher) => enricher.provides.shape as Record<string, ZodLike>),
         ) as Record<string, ZodLike>;
         const values = sampleValues(
@@ -116,8 +111,7 @@ async function messageTemplates(): Promise<TemplateConfig[]> {
 /**
  * シンプルテストメール（接続確認用）
  */
-async function renderSimpleTestEmail(): Promise<{ html: string; subject: string }> {
-  const providerName = MAIL_PROVIDER === "sendgrid" ? "SendGrid" : "Resend";
+async function renderSimpleTestEmail(providerName: string): Promise<{ html: string; subject: string }> {
   const html = `
     <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto;">
       <h1 style="color: #2563eb;">メール送信テスト</h1>
@@ -138,92 +132,24 @@ async function renderSimpleTestEmail(): Promise<{ html: string; subject: string 
 /**
  * 接続確認のメール + 連絡の一覧のメール
  */
-async function getTemplateConfigs(): Promise<TemplateConfig[]> {
+async function getTemplateConfigs(provider: string): Promise<TemplateConfig[]> {
   return [
     {
       key: "simple",
       name: "シンプルテストメール",
-      description: `${MAIL_PROVIDER === "sendgrid" ? "SendGrid" : "Resend"}接続確認用のシンプルなテストメール`,
-      render: renderSimpleTestEmail,
+      description: `${provider} 接続確認用のシンプルなテストメール`,
+      render: () => renderSimpleTestEmail(provider),
     },
     ...(await messageTemplates()),
   ];
 }
 
 /**
- * 送信元アドレスをフォーマット
+ * lib/mail の send() で送る(選択表の実装・設定の差出人。失敗は MailSendError)
  */
-async function readMailFrom(): Promise<{ address: string; name: string }> {
-  const { business } = await import("@/business");
-  return { address: business.mail.defaultFrom, name: business.mail.defaultFromName };
-}
-
-async function formatFromAddress(): Promise<string> {
-  const { address, name } = await readMailFrom();
-  return name ? `${name} <${address}>` : address;
-}
-
-/**
- * Resendでメール送信
- */
-async function sendWithResend(
-  to: string,
-  subject: string,
-  html: string,
-  from: string,
-): Promise<void> {
-  const { Resend } = await import("resend");
-  const resend = new Resend(RESEND_API_KEY);
-
-  const { error } = await resend.emails.send({
-    from,
-    to,
-    subject,
-    html,
-  });
-
-  if (error) {
-    throw new Error(`Resend送信エラー: ${JSON.stringify(error)}`);
-  }
-}
-
-/**
- * SendGridでメール送信
- */
-async function sendWithSendGrid(
-  to: string,
-  subject: string,
-  html: string,
-  fromAddress: string,
-  fromName?: string,
-): Promise<void> {
-  const sgMail = (await import("@sendgrid/mail")).default;
-  sgMail.setApiKey(SENDGRID_API_KEY!);
-
-  await sgMail.send({
-    to,
-    from: fromName ? { email: fromAddress, name: fromName } : fromAddress,
-    subject,
-    html,
-  });
-}
-
-/**
- * プロバイダーに応じてメール送信
- */
-async function sendEmail(
-  to: string,
-  subject: string,
-  html: string,
-): Promise<void> {
-  const fromAddress = await formatFromAddress();
-
-  if (MAIL_PROVIDER === "sendgrid") {
-    const from = await readMailFrom();
-    await sendWithSendGrid(to, subject, html, from.address, from.name);
-  } else {
-    await sendWithResend(to, subject, html, fromAddress);
-  }
+async function sendEmail(to: string, subject: string, html: string): Promise<void> {
+  const { send } = await import("@/lib/mail");
+  await send({ to, subject, html });
 }
 
 /** --<名前>=<値> の引数 */
@@ -232,30 +158,38 @@ function flag(name: string): string | undefined {
   return process.argv.find((arg) => arg.startsWith(prefix))?.slice(prefix.length);
 }
 
+/**
+ * 選択表が選んだメールの実装の名前。env MAIL_PROVIDER が食い違えば止まる
+ * (守りは lib/mail の assertMailProviderMatches、send() と同じもの。文言に env の値は載らない)
+ */
+async function selectedProvider(): Promise<string> {
+  const { assertMailProviderMatches, mailBackendStatus, MailProviderMismatchError } = await import("@/lib/mail");
+  try {
+    assertMailProviderMatches();
+  } catch (error) {
+    if (!(error instanceof MailProviderMismatchError)) throw error;
+    console.error(`エラー: ${error.message}`);
+    process.exit(1);
+  }
+  if (!mailBackendStatus.isConfigured) {
+    console.error(`エラー: 選んだ実装 ${mailBackendStatus.selected} の鍵(env)が設定されていません(src/lib/mail/README.md「プロバイダーの切り替え」)`);
+    process.exit(1);
+  }
+  return mailBackendStatus.selected;
+}
+
 async function main() {
   console.log("");
   console.log("📧 メール テスト送信");
   console.log("");
 
-  // 環境変数チェック
-  const providerName = MAIL_PROVIDER === "sendgrid" ? "SendGrid" : "Resend";
-  console.log(`使用プロバイダー: ${providerName}`);
-
-  if (MAIL_PROVIDER === "sendgrid") {
-    if (!SENDGRID_API_KEY) {
-      console.error("エラー: SENDGRID_API_KEY が設定されていません");
-      process.exit(1);
-    }
-  } else {
-    if (!RESEND_API_KEY) {
-      console.error("エラー: RESEND_API_KEY が設定されていません");
-      process.exit(1);
-    }
-  }
+  // 送る実装(選択表)と鍵の有無(mailBackendStatus.isConfigured)
+  const provider = await selectedProvider();
+  console.log(`使用プロバイダー: ${provider}`);
 
   // テンプレート一覧を取得（自動検出）
   console.log("連絡の一覧を読み込み中...");
-  const templates = await getTemplateConfigs();
+  const templates = await getTemplateConfigs(provider);
   console.log(`${templates.length} 件(接続確認 + メールの欄を持つ連絡)`);
   console.log("");
 
@@ -306,12 +240,11 @@ async function main() {
   ]);
 
   const selectedTemplate = templates[templateIndex];
-  const fromAddress = await formatFromAddress();
 
   console.log("");
   console.log("=== 送信情報 ===");
-  console.log(`プロバイダー: ${providerName}`);
-  console.log(`送信元: ${fromAddress}`);
+  console.log(`プロバイダー: ${provider}`);
+  console.log("送信元: mail の設定 defaultFrom / defaultFromName(src/config/lib/mail.config.ts)");
   console.log(`送信先: ${toEmail}`);
   console.log(`テンプレート: ${selectedTemplate.name}`);
   console.log("");

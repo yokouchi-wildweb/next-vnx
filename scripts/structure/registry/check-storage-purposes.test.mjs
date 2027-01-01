@@ -1,7 +1,7 @@
 // ファイル用途（合成した全用途）と生成器の検査。
-// - 全用途（core・fork の項目とドメインの storagePurposes.ts）が ID の形式・型・規則に合う
-// - 全 domain.json（business と core の設定源）のメディア項目に、対応する用途が登録されている
-// - 生成器の導出（visibility の必須化・上限の既定値・metadata の検査と書き出し）と生成した storagePurposes.ts の本文
+// - 全用途（core・fork の項目とドメインの <登録名>StoragePurposes.ts）が ID の形式・型・規則に合う
+// - 全ドメインの主の登録の entity.json（business と core の設定源）のメディア項目に、対応する用途が登録されている
+// - 生成器の導出（visibility の必須化・上限の既定値・metadata の検査と書き出し）と生成した <登録名>StoragePurposes.ts の本文
 // - 用途の metadata（strip / keep）の規則と、user.avatar が keep でないこと（D29）
 // - storage オプションのメディア列は systemColumns・hiddenColumns にできない（登録済みの全サービスが作れることも確かめる）
 // 実行: pnpm test scripts/structure/registry/check-storage-purposes.test.mjs
@@ -17,24 +17,23 @@ import {
 } from "../domain/render/registry/storagePurpose/index.mjs";
 import { MEDIA_FIELD_TYPES } from "../domain/spec/fieldTypes.mjs";
 import { withGeneratedMark } from "../domain/render/output.mjs";
+import { nodeDomainSource, primaryRegistrationOf, readDomains } from "../../../src/lib/domain/node.mjs";
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 
-const { allStoragePurposes, mergeStoragePurposes } = await import("../../../src/features/core/storageObject/services/server/purposeSource.ts");
+const { allStoragePurposes, mergeStoragePurposes } = await import("../../../src/domains/core/storageObject/services/server/purposeSource.ts");
 const storagePurposeRegistry = allStoragePurposes();
 const { listStoragePurposeProblems } = await import("../../../src/lib/storage/server/index.ts");
 const { isValidStoragePurposeId } = await import("../../../src/lib/storage/index.ts");
-const { FIXED_STRIP_PURPOSES } = await import("../../../src/features/core/storageObject/services/server/purposeSource.ts");
+const { FIXED_STRIP_PURPOSES } = await import("../../../src/domains/core/storageObject/services/server/purposeSource.ts");
 
-/** src/features/<domain>/domain.json と src/features/core/<domain>/domain.json（ドメイン名 = フォルダ名） */
+/** 宣言(domain.json)のあるドメイン(business と core)の主の登録の entity.json（ドメイン名 = フォルダ名）。読むのは readDomain の部品 */
 function listDomainConfigs() {
   const result = [];
-  for (const base of [path.join(rootDir, "src", "features"), path.join(rootDir, "src", "features", "core")]) {
-    for (const dirent of fs.readdirSync(base, { withFileTypes: true })) {
-      if (!dirent.isDirectory()) continue;
-      const file = path.join(base, dirent.name, "domain.json");
-      if (fs.existsSync(file)) result.push({ domain: dirent.name, config: JSON.parse(fs.readFileSync(file, "utf8")) });
-    }
+  for (const declaration of readDomains(nodeDomainSource(rootDir))) {
+    if (declaration.domain === null) continue;
+    const entity = primaryRegistrationOf(declaration)?.entity;
+    if (entity) result.push({ domain: declaration.name, config: entity });
   }
   return result;
 }
@@ -58,7 +57,7 @@ describe("登録表", () => {
     }
   });
 
-  test("全 domain.json のメディア項目に用途が登録されている", () => {
+  test("全ドメインの主の登録の entity.json のメディア項目に用途が登録されている", () => {
     const missing = [];
     for (const { domain, config } of listDomainConfigs()) {
       for (const field of config.fields ?? []) {
@@ -67,7 +66,7 @@ describe("登録表", () => {
         if (!(id in storagePurposeRegistry)) missing.push(id);
       }
     }
-    assert.deepEqual(missing, [], `未登録の用途: ${missing.join(", ")}（pnpm generate domain を実行するか、core の手書きは storageObject/purposes/ に書く）`);
+    assert.deepEqual(missing, [], `未登録の用途: ${missing.join(", ")}（pnpm generate domain を実行するか、core の手書きは <ドメイン>/plugs/storageObjectPurposes/ に書く）`);
   });
 
   test("core の手書き用途がそろっている", () => {
@@ -261,25 +260,26 @@ describe("生成器の metadata", () => {
   });
 });
 
-describe("ドメインの storagePurposes.ts", () => {
+describe("ドメインの <登録名>StoragePurposes.ts", () => {
   const ENTRIES = [
     { id: "item.photo", value: '{ visibility: "public", maxBytes: storageObjectConfig.defaultMaxBytesByPreset.images, contentTypes: ["image/*"], upload: { allow: "authenticated" } }' },
     { id: "item.cover", value: '{ visibility: "public", maxBytes: 1, contentTypes: ["image/*"], upload: { allow: "authenticated" } }' },
   ];
 
   test("storageObjectConfig を使うときだけ import する", () => {
-    assert.match(renderStoragePurposesContent("src/features/item", ENTRIES), /^import \{ storageObjectConfig \} from "@\/features\/storageObject\/config";$/m);
-    assert.doesNotMatch(renderStoragePurposesContent("src/features/item", ENTRIES.slice(1)), /storageObjectConfig/);
+    assert.match(renderStoragePurposesContent("src/domains/item", ENTRIES), /^import \{ storageObjectConfig \} from "@\/domains\/storageObject\/config";$/m);
+    assert.doesNotMatch(renderStoragePurposesContent("src/domains/item", ENTRIES.slice(1)), /storageObjectConfig/);
   });
 
-  test("上流の生成物は domain.json から作り直しても変わらず、値は移す前の 3 用途のまま", () => {
-    for (const domain of ["sample", "sampleImage"]) {
-      const rel = `src/features/${domain}`;
-      const config = JSON.parse(fs.readFileSync(path.join(rootDir, rel, "domain.json"), "utf8"));
-      const { entries, errors } = buildStoragePurposeEntries({ camel: domain, config, roleCategories: ROLE_CATEGORIES });
+  test("上流の生成物は entity.json から作り直しても変わらず、値は移す前の 3 用途のまま", () => {
+    // 集まりの従属 sampleImage は主のドメイン sample の中の登録(D348)
+    for (const registration of ["sample", "sampleImage"]) {
+      const rel = "src/domains/sample";
+      const config = JSON.parse(fs.readFileSync(path.join(rootDir, rel, "entities", registration, "entity.json"), "utf8"));
+      const { entries, errors } = buildStoragePurposeEntries({ camel: registration, config, roleCategories: ROLE_CATEGORIES });
       assert.deepEqual(errors, []);
       // 書いた中身 = 雛形の中身 + 生成物の印(scripts/structure/domain/render/output.mjs の file())
-      assert.equal(fs.readFileSync(path.join(rootDir, rel, "services/server/storagePurposes.ts"), "utf8"), withGeneratedMark("storagePurposes.ts", renderStoragePurposesContent(rel, entries)));
+      assert.equal(fs.readFileSync(path.join(rootDir, rel, `services/server/${registration}StoragePurposes.ts`), "utf8"), withGeneratedMark(`${registration}StoragePurposes.ts`, renderStoragePurposesContent(rel, entries, registration)));
     }
     const upload = { allow: "authenticated" };
     const media = { visibility: "public", maxBytes: 104857600, contentTypes: ["image/*", "video/*"], metadata: "strip", upload };
@@ -302,10 +302,10 @@ describe("メディア列と systemColumns（特権書き込み）・hiddenColum
       afterCommit: async () => {},
     };
     assert.throws(
-      () => createCrudService(table, { storage: binding, systemColumns: ["photo"] }),
+      () => createCrudService(table, { registration: "test", storage: binding, systemColumns: ["photo"] }),
       /media column\(s\) "photo"/,
     );
-    assert.doesNotThrow(() => createCrudService(table, { storage: binding, systemColumns: ["note"] }));
+    assert.doesNotThrow(() => createCrudService(table, { registration: "test", storage: binding, systemColumns: ["note"] }));
   });
 
   test("storage オプションの列を hiddenColumns にすると、サービスを作る時点で throw（掃除の照合が値を読めないため）", async () => {
@@ -321,16 +321,16 @@ describe("メディア列と systemColumns（特権書き込み）・hiddenColum
     };
     const hiddenMedia = pgTable("check_storage_hidden_media", { id: uuid("id").primaryKey(), photo: text("photo"), secret: text("secret") });
     defineHiddenColumns(hiddenMedia, ["photo"]);
-    assert.throws(() => createCrudService(hiddenMedia, { storage: binding }), /hiddenColumns: media column\(s\) "photo"/);
+    assert.throws(() => createCrudService(hiddenMedia, { registration: "test", storage: binding }), /hiddenColumns: media column\(s\) "photo"/);
     const hiddenOther = pgTable("check_storage_hidden_other", { id: uuid("id").primaryKey(), photo: text("photo"), secret: text("secret") });
     defineHiddenColumns(hiddenOther, ["secret"]);
-    assert.doesNotThrow(() => createCrudService(hiddenOther, { storage: binding }));
+    assert.doesNotThrow(() => createCrudService(hiddenOther, { registration: "test", storage: binding }));
   });
 
   test("serviceRegistry に登録された全サービスが作れる（違反があれば読み込みで throw する）", async () => {
     const { serviceRegistry } = await import("../../../src/registry/serviceRegistry.ts");
     assert.ok(Object.keys(serviceRegistry).length > 0);
-    // サービスは遅延読み込み（domainEntry.ts）なので、1 つずつ読み込んで createCrudService を走らせる
+    // サービスは遅延読み込み（登録表の行の service: () => import(...)）なので、1 つずつ読み込んで createCrudService を走らせる
     for (const [key, entry] of Object.entries(serviceRegistry)) {
       assert.equal(typeof (await entry.service()), "object", `${key}: service がオブジェクトを返さない`);
     }

@@ -9,7 +9,7 @@ import "server-only";
 
 import type { ScreenProps } from "@/lib/screens";
 import { createLoader } from "@/app/guard";
-import { describeUnsubscribeToken } from "@/features/core/messaging/services/server/unsubscribe";
+import { describeUnsubscribeToken } from "@/domains/core/messaging/services/server/unsubscribe";
 
 export type UnsubscribeScreenSearchParams = {
   /** 署名つきトークン(未解釈) */
@@ -18,7 +18,7 @@ export type UnsubscribeScreenSearchParams = {
 
 export type UnsubscribeScreenData =
   | { valid: false }
-  | { valid: true; token: string; categoryLabel: string; channelLabel: string };
+  | { valid: true; token: string; categoryLabel: string; channelLabel: string; promotionEmail: boolean };
 
 export const loadUnsubscribeScreen = createLoader({
   access: "public",
@@ -29,6 +29,12 @@ export const loadUnsubscribeScreen = createLoader({
   load: async (_ctx, token): Promise<UnsubscribeScreenData> => {
     const description = describeUnsubscribeToken(token);
     if (!description.valid || token === null) return { valid: false };
-    return { valid: true, token, categoryLabel: description.categoryLabel, channelLabel: description.channelLabel };
+    return {
+      valid: true,
+      token,
+      categoryLabel: description.categoryLabel,
+      channelLabel: description.channelLabel,
+      promotionEmail: description.promotionEmail,
+    };
   },
 });

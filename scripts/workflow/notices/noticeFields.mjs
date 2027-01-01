@@ -1,5 +1,5 @@
 // scripts/workflow/notices/noticeFields.mjs
-// notice の本文の欄どうしの検査(uses:・skip_checkpoint:・fixes: の前後)。pnpm check notices(notices.test.mjs)が回す。
+// notice の本文の欄どうしの検査(uses:・skip_checkpoint:・covers: の参照先・fixes: の前後)。pnpm check notices(notices.test.mjs)が回す。
 // 出荷済みの一覧の正は履歴(索引は持たない、D350): 欄は本文の最後の版(作業ツリーに有ればその版、消えていれば消す前の版)で読む。
 // 仕様: .notices/README.md
 import { execFileSync } from "node:child_process";
@@ -70,7 +70,7 @@ export function noticeAddCommits(repo, id) {
 }
 
 // 表は repo と HEAD ごとに 1 つ(HEAD が進めば作り直す)。id ごとに git log を起こすと、1 回が履歴全体を歩くので
-// fixes: の数 × 履歴の長さになった(88-base 11-21: 合流 1221 の履歴で 1 回 0.63 s × 130 回 = notices の門 73.7 s)
+// fixes: の数 × 履歴の長さになった(88-base 11-21: 合流 1221 の履歴で 1 回 0.63 s × 130 回 = notices の段階 73.7 s)
 const addTables = new Map();
 
 /** id → notice を足した commit(新しい順)。.notices/ と done/ を 1 回の git log で読む */
@@ -118,15 +118,20 @@ export function fixesPointsBack(repo, refId, ownId) {
 
 const list = (v) => (v ?? "").split(",").map((s) => s.trim()).filter((s) => s && s !== "-");
 
-/** uses: のパスが実在し(exists(path))、.notices/ の下は .notices/<id>.<名前>.mjs、uses: を持つ notice は区切り。[理由] */
+/**
+ * uses: のパスが実在し(exists(path))、.notices/ の下は .notices/<id>.<名前>.mjs(<id> = 自分か、自分の fixes: が名指す notice: 直す元の道具を
+ * 差し替える修正、S32)、uses: を持つ notice は区切り。[理由]
+ */
 export function checkUses({ id, fields }, exists) {
   const paths = list(fields.uses);
   if (!paths.length) return [];
   const problems = [];
   if (fields.checkpoint === "-") problems.push(`${id}: uses: を持つ notice は区切り(checkpoint: - にしない。移行・codemod が消えた木に merge しうる)`);
+  const owners = [id, ...list(fields.fixes).filter((x) => !x.startsWith("commit:"))];
+  const toolOf = (p, o) => p.startsWith(`.notices/${o}.`) && p.endsWith(".mjs") && !p.slice(`.notices/${o}.`.length).includes("/");
   for (const p of paths) {
-    if (p.startsWith(".notices/") && !(p.startsWith(`.notices/${id}.`) && p.endsWith(".mjs") && !p.slice(`.notices/${id}.`.length).includes("/"))) {
-      problems.push(`${id}: uses: ${p}: .notices/ の codemod は .notices/${id}.<名前>.mjs`);
+    if (p.startsWith(".notices/") && !owners.some((o) => toolOf(p, o))) {
+      problems.push(`${id}: uses: ${p}: .notices/ の codemod は .notices/${id}.<名前>.mjs(か fixes: が名指す notice の .notices/<その id>.<名前>.mjs)`);
     }
     if (!exists(p)) problems.push(`${id}: uses: ${p} が notice を足した commit に無い(移行・codemod は notice と同じ commit で出す)`);
   }
@@ -154,9 +159,19 @@ export function checkSkipCheckpoint({ id, fields }, byId) {
   return problems;
 }
 
-/** 本文の欄どうしの検査を全部(uses:・skip_checkpoint:)。pending = まだ commit していない notice の id。[理由] */
-export function checkFields(repo, { pending = new Set() } = {}) {
-  const byId = lastNoticeFields(repo);
+/**
+ * covers: の参照先が出荷済み(本文の最後の版が有る = 作業ツリーか履歴に有る)。byId = 本文の最後の版の欄。
+ * 区間が閉じて本文を消した上流の notice も履歴に残るので通す(中継 notice は消された本文の id を名指しうる)。[理由]
+ */
+export function checkCovers({ id, fields }, byId) {
+  return list(fields.covers)
+    .filter((c) => !byId.has(c))
+    .map((c) => `${id}: covers: ${c} が .notices/ にも done/ にも履歴にもありません`);
+}
+
+/** 本文の欄どうしの検査を全部(uses:・skip_checkpoint:・covers:)。pending = まだ commit していない notice の id。[理由] */
+// byId = lastNoticeFields(repo) を呼び手が既に持っていれば渡す(履歴を読み直さない: 2 コアで約 1 秒、D505)
+export function checkFields(repo, { pending = new Set(), byId = lastNoticeFields(repo) } = {}) {
   const problems = [];
   for (const [id, fields] of byId) {
     let commit;
@@ -170,7 +185,7 @@ export function checkFields(repo, { pending = new Set() } = {}) {
         return false;
       }
     };
-    problems.push(...checkUses({ id, fields }, exists), ...checkSkipCheckpoint({ id, fields }, byId));
+    problems.push(...checkUses({ id, fields }, exists), ...checkSkipCheckpoint({ id, fields }, byId), ...checkCovers({ id, fields }, byId));
   }
   return problems;
 }

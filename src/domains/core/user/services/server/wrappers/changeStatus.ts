@@ -1,0 +1,92 @@
+// src/domains/core/user/services/server/wrappers/changeStatus.ts
+
+import { withAfterCommit } from "@/lib/drizzle";
+import type { User } from "@/domains/core/user/entities";
+import type { UserStatus } from "@/domains/core/user/types";
+import { auditLogger } from "@/domains/core/auditLog/services/server";
+import { writeStatusTransition } from "@/domains/core/user/services/server/statusTransition";
+import type { DbTransaction } from "@/lib/crud/server";
+import { DomainError } from "@/lib/errors";
+import { userBase } from "../userBase";
+
+export type ChangeStatusInput = {
+  userId: string;
+  newStatus: UserStatus;
+  reason?: string;
+};
+
+/** 遷移の前の状態(確定の後の処理 afterStatusChange に渡す) */
+export type StatusChangeBefore = Pick<User, "id" | "status">;
+
+/**
+ * ユーザーのステータスを変更し、遷移の履歴と監査ログを記録する。
+ * actor は AsyncLocalStorage 経由で routeFactory から自動注入される。
+ *
+ * - users の更新・user_status_histories・監査 user.status.changed は 1 つの transaction で書く(tx を渡せばその中)
+ * - 確定の後の処理(ロック解除の監査)は、tx を渡さない時だけここで行う。tx を渡した呼び手は commit の後に
+ *   afterStatusChange(before, newStatus, reason) を呼ぶ
+ * - banned / security_locked のセッション失効は節目 statusChanged の auth の項目が行う(境界は TX の中、提供元の失効と監査はコミットの後)
+ */
+export async function changeStatus(input: ChangeStatusInput, tx?: DbTransaction): Promise<User> {
+  const { userId, newStatus, reason } = input;
+
+  const currentUser = await userBase.get(userId);
+  if (!currentUser) {
+    throw new DomainError("ユーザーが見つかりません", { status: 404 });
+  }
+
+  const beforeStatus = currentUser.status;
+
+  if (beforeStatus === newStatus) {
+    throw new DomainError("現在と同じステータスには変更できません", { status: 400 });
+  }
+
+  // security_locked から別ステータスへ遷移するときは「管理者によるロック解除」。資格の行のロックの数は
+  // 節目 statusChanged の auth の項目(sessionInvalidation)が同じ TX で消す
+
+  // 節目の TX(tx を渡すなら、その一番外は withAfterCommit で開いてあること)
+  const updatedUser = await withAfterCommit(tx, async (trx) => {
+    const updated = await writeStatusTransition({
+      userId,
+      fromStatus: beforeStatus,
+      toStatus: newStatus,
+      trigger: "admin_change_status",
+      tx: trx,
+    });
+
+    await auditLogger.record({
+      targetType: "user",
+      targetId: userId,
+      subjectUserId: userId,
+      action: "user.status.changed",
+      before: { status: beforeStatus },
+      after: { status: newStatus },
+      reason: reason ?? null,
+      tx: trx,
+    });
+    return updated;
+  });
+
+  if (!tx) await afterStatusChange(currentUser, newStatus, reason);
+
+  return updatedUser;
+}
+
+/**
+ * ステータスの変更が確定した後の処理(transaction の外。changeStatus に tx を渡した呼び手が commit の後に呼ぶ)。
+ * - security_locked から外した: ロック解除の監査 auth.account.unlocked_admin(bestEffort)
+ */
+export async function afterStatusChange(before: StatusChangeBefore, newStatus: UserStatus, reason?: string): Promise<void> {
+  if (before.status === "security_locked" && newStatus !== "security_locked") {
+    await auditLogger.record({
+      targetType: "user",
+      targetId: before.id,
+      subjectUserId: before.id,
+      action: "auth.account.unlocked_admin",
+      before: { status: "security_locked" },
+      after: { status: newStatus },
+      reason: reason ?? null,
+      bestEffort: true,
+    });
+  }
+}

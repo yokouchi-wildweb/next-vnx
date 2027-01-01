@@ -3,19 +3,33 @@
 // 差し替えるときは同じルートの _components/ に自分の Screen を作り page.tsx を向ける(loader の import は ../_screen/loader に直す)。
 // 手順: src/lib/screens/README.md。mypage 配下は layout が UserPage を巻くので fragment を返す
 
-import type { ScreenProps } from "@/lib/screens";
 import { UserPageTitle } from "@/app/(user)/_layout/PageTitle";
-import { AccountDetails } from "@/features/core/user/components/AccountDetails";
+import { authConfig } from "@/domains/core/auth/config";
+import { AccountDetails } from "@/domains/core/user/components/AccountDetails";
+import { userConfig } from "@/domains/core/user/config";
+import { createScreen } from "@/wiring/screen";
 
 import { loadMyPageAccountScreen } from "./loader";
 
-export async function MyPageAccountScreen(props: ScreenProps) {
-  const { user } = await loadMyPageAccountScreen(props);
+/** メールとパスワードの項目の文(auth の設定 account.texts から。部品は他のドメインの設定を読まない) */
+const credentialTexts = () => {
+  const { texts } = authConfig.account;
+  return {
+    emailLabel: texts.detailsEmailLabel,
+    emailUnset: texts.detailsEmailUnset,
+    passwordLabel: texts.detailsPasswordLabel,
+    passwordChange: texts.detailsPasswordChange,
+    passwordSet: texts.detailsPasswordSet,
+    passwordNeedsEmail: texts.detailsPasswordNeedsEmail,
+  };
+};
 
-  return (
+export const { Screen: MyPageAccountScreen, generateMetadata } = createScreen({
+  load: loadMyPageAccountScreen,
+  render: ({ user, credentialSummary, passwordOpen }) => (
     <>
-      <UserPageTitle srOnly>アカウント基本情報</UserPageTitle>
-      <AccountDetails user={user} />
+      <UserPageTitle srOnly>{userConfig.account.texts.title}</UserPageTitle>
+      <AccountDetails user={user} credentialSummary={credentialSummary} credentialTexts={credentialTexts()} passwordOpen={passwordOpen} />
     </>
-  );
-}
+  ),
+});

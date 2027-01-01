@@ -1,0 +1,71 @@
+{
+  "phases": {
+    "build": {
+      "runs": "pnpm build の前(next build の前)",
+      "offline": true
+    },
+    "build:post": {
+      "runs": "pnpm build の後(next build の後に組み上がった物を見る)",
+      "offline": true,
+      "explicit": true
+    },
+    "ship": {
+      "runs": "/sluice の検査(commit の前)",
+      "offline": false,
+      "watch": true
+    },
+    "forge:pre": {
+      "runs": "pnpm forge の生成の前(何も書かない検査)",
+      "offline": false
+    },
+    "forge:post": {
+      "runs": "pnpm forge の生成の後",
+      "offline": false
+    },
+    "deploy": {
+      "runs": "デプロイ先の検査(vercel.json がある時の forge の最後)",
+      "offline": false
+    }
+  },
+  "first": ["lockfile"],
+  "upstreamFolders": {
+    "structure": [
+      "domain",
+      "domain-tables",
+      "role",
+      "forge",
+      "registry",
+      "extensions",
+      "cron",
+      "routes",
+      "admin-menu",
+      "proxies",
+      "styles",
+      "bundle",
+      "cycles",
+      "config",
+      "eslint",
+      "district-map",
+      "lib-package",
+      "config-overrides",
+      "business",
+      "legal",
+      "message",
+      "next-config",
+      "typecheck",
+      "lockfile"
+    ],
+    "workflow": [
+      "worktree",
+      "rules",
+      "notices",
+      "dev-tab",
+      "tmux-launch",
+      "agent-terminal",
+      "local-migrations",
+      "skills",
+      "terms",
+      "repo-paths"
+    ]
+  }
+}

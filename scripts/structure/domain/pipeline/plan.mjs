@@ -24,14 +24,14 @@ import { renderServerServices } from "../render/serverServices/index.mjs";
 export function planDomain(ctx, workspace, gen) {
   // 手で管理（generate: false）は gen に関わらず何も出さない（生成器を一切通さない）
   if (isHandManaged(ctx.config)) return [];
-  // 主の集まりの項目の従属の domain.json（無いときだけ書く）。生成カテゴリではないので gen に関わらず出す
+  // 主の集まりの項目の従属の宣言(domain.json と登録の entity.json。無いときだけ書く)。生成カテゴリではないので gen に関わらず出す
   const outputs = [...renderChildDomainConfigs(ctx, workspace)];
   if (gen.components) outputs.push(...renderComponents(ctx, workspace));
   if (gen.hooks) outputs.push(...renderHooks(ctx, workspace));
   if (gen.clientServices) outputs.push(...renderClientServices(ctx, workspace));
   if (gen.serverServices) outputs.push(...renderServerServices(ctx, workspace));
-  // シードの雛形(write-once)。入れるのはサーバーサービスなので同じカテゴリで出す
-  if (gen.serverServices) outputs.push(...renderSeed(ctx));
+  // シードの雛形(write-once、ドメインに 1 つ)。入れるのはサーバーサービスなので同じカテゴリで出す。ドメインの最初の生成の単位(主の登録)だけが書く
+  if (gen.serverServices && ctx.firstUnit !== false) outputs.push(...renderSeed(ctx));
   if (gen.fieldConstants && hasOptionFields(ctx.config)) outputs.push(...renderFieldConstants(ctx));
   if (gen.adminRoutes) outputs.push(...renderAdminRoutes(ctx, workspace));
   if (gen.entities) outputs.push(...renderEntities(ctx, workspace));

@@ -1,0 +1,29 @@
+// src/domains/user/services/form.ts
+
+import type { UserOptionalFields, User } from "@/domains/core/user/entities";
+import type { UserBulkUpdateField } from "@/domains/user/config";
+
+export type CreateUserInput = {
+  name: string;
+  email: string;
+  role: User["role"];
+  password: string;
+  profileData?: Record<string, unknown>;
+  user_tag_ids?: string[];
+};
+
+export type CreateDemoUserInput = {
+  name: string;
+  email: string;
+  role: User["role"];
+  password: string;
+  profileData?: Record<string, unknown>;
+};
+
+export type UpdateUserInput = Partial<UserOptionalFields> & {
+  profileData?: Record<string, unknown>;
+  user_tag_ids?: string[];
+};
+
+/** 一括更新で渡せる列(userConfig.bulkUpdate.fields。許可の無い列はサーバーが 400 で拒否する) */
+export type UserBulkUpdateInput = Pick<UpdateUserInput, UserBulkUpdateField>;

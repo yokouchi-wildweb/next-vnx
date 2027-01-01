@@ -64,7 +64,13 @@ describe("実リポジトリの intake.txt", () => {
   test("代表のパスが期待の kind になる", () => {
     /** @type {[string, string | null][]} */
     const cases = [
-      ["package.json", "edit"],
+      ["package.json", "append"],
+      ["firebase.json", "append"],
+      [".mcp.json", "append"],
+      ["pnpm-lock.yaml", "generated"],
+      [".gitignore", "marker"],
+      [".env.example", "marker"],
+      ["README.md", null],
       ["src/config/app/app-features.config.ts", "edit"],
       ["src/styles/palette.css", "edit"],
       ["src/styles/core/global.css", null],
@@ -77,37 +83,45 @@ describe("実リポジトリの intake.txt", () => {
       ["src/app/(user)/_layout/UserLayout.tsx", null],
       ["src/registry/storagePurposeRegistry.ts", "generated"],
       ["src/registry/serviceRegistry.ts", "generated"],
-      [".claude/rules/shortcuts.md", "marker"],
+      [".claude/rules/shortcuts.md", "self"],
+      [".gitignore", "marker"],
       ["src/lib/CATALOG.md", "append"],
       [".claude/rules/lineage.md", "append"],
-      ["src/features/core/user/services/server/userService.ts", null],
-      ["src/features/core/setting/fields/x.ts", "add"],
-      ["src/features/core/setting/fields/adminListPerPage.override.ts", "add"],
-      ["src/features/core/setting/fields/adminListPerPage.ts", "add"],
-      ["src/features/core/userLineProfile/webhookHandlers/postback.ts", "add"],
-      ["src/features/core/purchaseRequest/services/server/payment/sessionEnricher.replace.ts", "add"],
-      ["src/features/core/purchaseRequest/services/server/payment/sessionEnricher.ts", "edit"],
-      ["src/features/core/purchaseRequest/services/server/payment/sessionEnricher.default.ts", null],
-      ["src/features/core/user/scripts/tasks/mine.ts", null],
-      ["src/featureGate/alwaysOnExceptions/mine.ts", "add"],
-      ["src/features/core/user/extensionPoints.acme.ts", null],
-      ["src/features/core/user/coreRoles/user.role.override.ts", "edit"],
-      ["src/features/core/user/coreRoles/user.role.json", null],
-      ["src/features/core/user/roles/editor.role.override.ts", "edit"],
-      ["src/wiring/formInputs/inputs/ticketRates.ts", "add"],
-      ["src/wiring/formInputs/FormInputsRoot.tsx", null],
-      ["src/features/core/userProfile/profiles/user.profile.override.ts", "edit"],
-      ["src/features/core/userProfile/profiles/user.profile.json", "add"],
-      ["src/features/core/userProfile/profiles/index.ts", null],
-      ["src/features/core/user/roles/editor.role.json", "add"],
+      ["src/domains/core/user/services/server/userService.ts", null],
+      ["src/domains/core/setting/plugs/settingFields/x.ts", null],
+      ["src/domains/core/setting/plugs/settingFields/adminListPerPage.override.ts", "add"],
+      ["src/domains/core/setting/plugs/settingFields/adminListPerPage.ts", null],
+      ["src/domains/core/messaging/plugs/lineWebhookHandlers/postback.ts", null],
+      ["src/domains/core/purchaseRequest/services/server/payment/sessionEnricher.replace.ts", "add"],
+      ["src/domains/core/purchaseRequest/services/server/payment/sessionEnricher.ts", "edit"],
+      ["src/domains/core/purchaseRequest/services/server/payment/sessionEnricher.default.ts", null],
+      ["src/domains/core/user/scripts/tasks/mine.ts", null],
+      ["src/featureGate/required/mine.ts", "add"],
+      ["src/domains/core/user/extensionPoints.acme.ts", null],
+      ["src/domains/core/user/coreRoles/user.role.override.ts", "edit"],
+      ["src/domains/core/user/coreRoles/user.role.json", null],
+      ["src/domains/core/user/roles/editor.role.override.ts", "edit"],
+      ["src/wiring/formSuite.ts", "generated"],
+      ["src/lib/formSuite/plugs/formInputs/ticketRates.ts", null],
+      ["src/domains/core/userProfile/entities/userProfile/entity.override.ts", "edit"],
+      ["src/domains/core/userProfile/entities/userProfile/entity.json", "add"],
+      ["src/domains/core/userProfile/entities/userProfile/drizzle.ts", "generated"],
+      ["src/domains/core/userProfile/services/server/userProfileBase.ts", "generated"],
+      ["src/domains/core/userProfile/services/server/userProfileService.ts", null],
+      ["src/domains/core/userProfile/types/index.ts", null],
+      ["src/domains/core/user/roles/editor.role.json", "add"],
       ["src/registry/district-map.jsonl", "generated"],
-      ["eslint.config.mjs", null],
-      ["eslint.config.fork.mjs", "edit"],
+      ["eslint.config.mjs", "self"],
+      ["eslint.config.core.mjs", null],
+      ["next.config.ts", "self"],
+      ["next.config.core.ts", null],
+      ["playwright.config.ts", "self"],
+      ["playwright.config.core.ts", null],
       ["tsconfig.json", null],
       ["AGENTS.md", null],
       ["public/assets/imgs/logos/default.png", "edit"],
       ["servers/room/src/registry.ts", "region"],
-      ["src/features/core/user/seed.ts", null],
+      ["src/domains/core/user/seed.ts", null],
     ];
     for (const [path, kind] of cases) {
       assert.equal(matchIntake(rules, path)?.kind ?? null, kind, path);
@@ -169,10 +183,13 @@ describe("judge", () => {
       "edit src/config/**  # r",
       "region src/registry/**/*.ts  # r",
       "generated src/registry/serviceRegistry.ts  # r",
-      "marker .claude/rules/shortcuts.md  # r",
+      "marker .gitignore  # r",
       "append src/lib/CATALOG.md  # r",
       "append .claude/rules/lineage.md  # r",
-      "debt src/features/core/mail/templates/**  # r",
+      "append package.json  # r",
+      "append .mcp.json  # r",
+      "marker .gitignore  # r",
+      "debt src/domains/core/mail/templates/**  # r",
     ].join("\n"),
   );
 
@@ -180,7 +197,7 @@ describe("judge", () => {
     judge({ changes: [change], baseText: () => base, headText: () => head, baseLibs, baseHasCore, intake }).entries[0];
 
   test("A: fork の物 / 祖先 lib の中は違反", () => {
-    assert.equal(run({ status: "A", path: "src/features/gacha/x.ts" }, null, "x").reason, "added");
+    assert.equal(run({ status: "A", path: "src/domains/gacha/x.ts" }, null, "x").reason, "added");
     assert.equal(run({ status: "A", path: "src/lib/myLib/x.ts" }, null, "x", ["crud"]).reason, "added");
     const entry = run({ status: "A", path: "src/lib/crud/extra.ts" }, null, "x", ["crud"]);
     assert.equal(entry.reason, "inside-unit-add");
@@ -188,18 +205,18 @@ describe("judge", () => {
   });
 
   test("A: 検査する場所で基準と同じ単位は unit-clash(x.ts と x.tsx・ファイルとフォルダ)、場所の外と新しい名前は added", () => {
-    const baseFiles = ["src/wiring/apiRoute.ts", "src/wiring/dbAgent/index.ts", "src/app/(user)/_layout/Header/index.tsx", "src/features/sample/x.ts", "src/proxies/extensionPoints.ts", "src/proxies/maintenance.ts"];
-    const places = unitPlaces(baseFiles, (p) => (p === "src/proxies/extensionPoints.ts" ? 'export const extensionPoints = { h: { dir: ".", export: "handler", type: { from: "@/t", name: "T" }, side: "server" } };' : null));
+    const baseFiles = ["src/wiring/apiRoute.ts", "src/wiring/oldBundle/index.ts", "src/app/(user)/_layout/Header/index.tsx", "src/domains/sample/x.ts", "src/proxies/extensionPoints.ts", "src/proxies/maintenance.ts"];
+    const places = unitPlaces(baseFiles, (p) => (p === "src/proxies/extensionPoints.ts" ? 'export const extensionPoints = { h: { change: "add", dir: ".", export: "handler", type: { from: "@/t", name: "T" }, side: "server" } };' : null));
     const baseUnits = unitIndex(baseFiles);
     const one = (/** @type {string} */ path) => judge({ changes: [{ status: "A", path }], baseText: () => null, headText: () => "x", baseLibs: [], intake, places, baseUnits }).entries[0];
     const clash = one("src/wiring/apiRoute.tsx");
     assert.equal(clash.reason, "unit-clash");
     assert.equal(clash.verdict, "violation");
     assert.equal(clash.clash, "src/wiring/apiRoute.ts");
-    assert.equal(one("src/wiring/dbAgent.ts").reason, "unit-clash", "ファイルとフォルダ");
+    assert.equal(one("src/wiring/oldBundle.ts").reason, "unit-clash", "ファイルとフォルダ");
     assert.equal(one("src/app/(user)/_layout/Header.tsx").reason, "unit-clash");
     assert.equal(one("src/proxies/maintenance.tsx").reason, "unit-clash", "受け口(dir: \".\")の直下");
-    assert.equal(one("src/features/sample/x.tsx").reason, "added", "場所の外は見ない");
+    assert.equal(one("src/domains/sample/x.tsx").reason, "added", "場所の外は見ない");
     assert.equal(one("src/wiring/other.ts").reason, "added");
     assert.equal(one("src/app/(user)/_layout/Header.replace.tsx").reason, "added", ".replace は別の単位");
   });
@@ -241,13 +258,13 @@ describe("judge", () => {
   });
 
   test("A: <対象>.override の対象が基準に無ければ override-own、上の Tier の項目への override は added", () => {
-    const baseFiles = ["src/features/core/setting/fields/a.ts", "src/features/core/user/roles/coreRoles/user.role.json", "src/app/api/cron/x/task.ts"];
+    const baseFiles = ["src/domains/core/setting/fields/a.ts", "src/domains/core/user/roles/coreRoles/user.role.json", "src/app/api/cron/x/task.ts"];
     const places = unitPlaces(baseFiles, () => null);
     const baseUnits = unitIndex(baseFiles);
     const one = (/** @type {string} */ path) => judge({ changes: [{ status: "A", path }], baseText: () => null, headText: () => "x", baseLibs: [], intake, places, baseUnits }).entries[0];
-    assert.equal(one("src/features/core/setting/fields/a.override.ts").reason, "added");
-    assert.equal(one("src/features/core/user/roles/coreRoles/user.role.override.ts").reason, "added");
-    const own = one("src/features/core/setting/fields/mine.override.ts");
+    assert.equal(one("src/domains/core/setting/fields/a.override.ts").reason, "added");
+    assert.equal(one("src/domains/core/user/roles/coreRoles/user.role.override.ts").reason, "added");
+    const own = one("src/domains/core/setting/fields/mine.override.ts");
     assert.equal(own.reason, "override-own");
     assert.equal(own.verdict, "violation");
     assert.equal(one("src/app/api/cron/x/task.override.ts").reason, "added", "cron の task.override.ts は上流の task.ts への上書き");
@@ -278,7 +295,7 @@ describe("judge", () => {
   });
 
   test("既定(*.default.*): 親のファイルのあるフォルダへの追加は default-add、親の既定の書き換えは default-edit、自分のフォルダの自分の既定と隣の frame.override.ts は合格", () => {
-    const baseFiles = ["src/app/(user)/(public)/news/page.tsx", "src/app/(user)/(public)/news/frame.default.ts", "src/app/(user)/(protected)/layout.tsx", "src/features/core/x/services/server/enricher.default.ts"];
+    const baseFiles = ["src/app/(user)/(public)/news/page.tsx", "src/app/(user)/(public)/news/frame.default.ts", "src/app/(user)/(protected)/layout.tsx", "src/domains/core/x/services/server/enricher.default.ts"];
     const places = unitPlaces(baseFiles, () => null);
     const baseUnits = unitIndex(baseFiles);
     const one = (/** @type {string} */ status, /** @type {string} */ path) => judge({ changes: [{ status, path }], baseText: () => "a", headText: () => "b", baseLibs: [], intake, places, baseUnits }).entries[0];
@@ -288,34 +305,34 @@ describe("judge", () => {
     const edit = one("M", "src/app/(user)/(public)/news/frame.default.ts");
     assert.equal(edit.reason, "default-edit");
     assert.equal(edit.verdict, "violation");
-    assert.equal(one("M", "src/features/core/x/services/server/enricher.default.ts").reason, "default-edit");
+    assert.equal(one("M", "src/domains/core/x/services/server/enricher.default.ts").reason, "default-edit");
     assert.equal(one("A", "src/app/(user)/(public)/news/frame.override.ts").reason, "added", "上流のルートの隣の frame.override.ts");
     assert.equal(one("A", "src/app/(user)/(protected)/frame.override.ts").reason, "added");
     assert.equal(one("A", "src/app/(user)/(protected)/frame.ts").reason, "frame-plain", "上流のルートの隣の印なしの frame.ts");
     assert.equal(one("A", "src/app/(user)/(public)/mine/frame.default.ts").reason, "added", "自分のフォルダの自分の既定(中間 Tier の既定)");
-    assert.equal(one("A", "src/features/mine/x.default.ts").reason, "added");
+    assert.equal(one("A", "src/domains/mine/x.default.ts").reason, "added");
     assert.equal(judge({ changes: [{ status: "M", path: "src/x/a.default.ts" }], baseText: () => "a", headText: () => "b", baseLibs: [], intake }).entries[0].reason === "default-edit", false, "places を渡さなければ見ない");
   });
 
   test("A: core の中は受け口の項目だけ。受け口の外・debt は core-add、基準に core が無ければ added", () => {
-    const { rules } = parseIntake(["add src/features/core/user/cleanupHandlers/*.ts  # r", "debt src/features/core/mail/templates/**  # r"].join("\n"));
+    const { rules } = parseIntake(["add src/domains/core/user/cleanupHandlers/*.ts  # r", "debt src/domains/core/mail/templates/**  # r"].join("\n"));
     const add = (/** @type {string} */ path, baseHasCore = true) =>
       judge({ changes: [{ status: "A", path }], baseText: () => null, headText: () => "x", baseLibs: [], baseHasCore, intake: rules }).entries[0];
-    assert.equal(add("src/features/core/user/cleanupHandlers/x.ts").reason, "added");
-    const inside = add("src/features/core/user/hooks/useMine.ts");
+    assert.equal(add("src/domains/core/user/cleanupHandlers/x.ts").reason, "added");
+    const inside = add("src/domains/core/user/hooks/useMine.ts");
     assert.equal(inside.reason, "core-add");
     assert.equal(inside.verdict, "violation");
-    assert.equal(add("src/features/core/mail/templates/x.tsx").reason, "core-add");
-    assert.equal(add("src/features/core/mine/x.ts").reason, "core-add");
-    assert.equal(add("src/features/mine/x.ts").reason, "added");
-    assert.equal(add("src/features/core/mine/x.ts", false).reason, "added");
+    assert.equal(add("src/domains/core/mail/templates/x.tsx").reason, "core-add");
+    assert.equal(add("src/domains/core/mine/x.ts").reason, "core-add");
+    assert.equal(add("src/domains/mine/x.ts").reason, "added");
+    assert.equal(add("src/domains/core/mine/x.ts", false).reason, "added");
   });
 
   test("A: 門番の中は受け口の項目だけ。受け口の外・debt は gate-add、基準に門番が無ければ added", () => {
-    const { rules } = parseIntake(["add src/featureGate/rules/*.{ts,tsx}  # r", "add src/featureGate/alwaysOnExceptions/*.{ts,tsx}  # r", "add src/featureGate/required/*.{ts,tsx}  # r", "debt src/featureGate/tools/**  # r"].join("\n"));
+    const { rules } = parseIntake(["add src/featureGate/rules/*.{ts,tsx}  # r", "add src/featureGate/required/*.{ts,tsx}  # r", "debt src/featureGate/tools/**  # r"].join("\n"));
     const add = (/** @type {string} */ path, baseHasGate = true) =>
       judge({ changes: [{ status: "A", path }], baseText: () => null, headText: () => "x", baseLibs: [], baseHasCore: true, baseHasGate, intake: rules }).entries[0];
-    for (const path of ["src/featureGate/rules/mine.ts", "src/featureGate/alwaysOnExceptions/mine.ts", "src/featureGate/required/wallet.ts"]) assert.equal(add(path).reason, "added", path);
+    for (const path of ["src/featureGate/rules/mine.ts", "src/featureGate/required/wallet.ts"]) assert.equal(add(path).reason, "added", path);
     const outside = add("src/featureGate/foo.ts");
     assert.equal(outside.reason, "gate-add");
     assert.equal(outside.verdict, "violation");
@@ -343,9 +360,24 @@ describe("judge", () => {
     assert.deepEqual([entry.kind, entry.reason, entry.verdict], ["self", "self", "ok"]);
   });
 
+  test("A: 受け口の add / edit の行に当たる追加は上流の単位の中でも inside-unit-add にしない(core/ownership.md: outside a declared place だけ)", () => {
+    const { rules } = parseIntake("add src/lib/crud/plugs/hooks/*.ts  # r");
+    const one = (/** @type {string} */ path) => judge({ changes: [{ status: "A", path }], baseText: () => null, headText: () => "x", baseLibs: ["crud"], intake: rules }).entries[0];
+    assert.equal(one("src/lib/crud/plugs/hooks/mine.ts").reason, "added");
+    assert.equal(one("src/lib/crud/extra.ts").reason, "inside-unit-add", "行の外は今どおり");
+  });
+
+  test("A: 足しの判定の順は README の通り(unit-clash が default-add より先)", () => {
+    const baseFiles = ["src/app/(user)/_layout/Header.default.ts"];
+    const places = unitPlaces(baseFiles, () => null);
+    const baseUnits = unitIndex(baseFiles);
+    const entry = judge({ changes: [{ status: "A", path: "src/app/(user)/_layout/Header.default.tsx" }], baseText: () => null, headText: () => "x", baseLibs: [], intake, places, baseUnits }).entries[0];
+    assert.equal(entry.reason, "unit-clash");
+  });
+
   test("add: 足すのは added、基準にあるファイルの書き換えは outside-intake", () => {
-    const { rules } = parseIntake("add src/features/core/user/roles/*.role.json  # r");
-    const path = "src/features/core/user/roles/x.role.json";
+    const { rules } = parseIntake("add src/domains/core/user/roles/*.role.json  # r");
+    const path = "src/domains/core/user/roles/x.role.json";
     const entry = (/** @type {string} */ status, /** @type {string | null} */ baseText) =>
       judge({ changes: [{ status, path }], baseText: () => baseText, headText: () => "new", baseLibs: [], baseHasCore: true, intake: rules }).entries[0];
     assert.equal(entry("A", null).reason, "added");
@@ -361,9 +393,9 @@ describe("judge", () => {
 
   test("M: 受け口の中 / 外 / 生成物 / 負債", () => {
     assert.equal(run({ status: "M", path: "src/config/app/x.config.ts" }, "a", "b").reason, "intake");
-    assert.equal(run({ status: "M", path: "src/features/core/user/x.ts" }, "a", "b").reason, "outside-intake");
+    assert.equal(run({ status: "M", path: "src/domains/core/user/x.ts" }, "a", "b").reason, "outside-intake");
     assert.equal(run({ status: "M", path: "src/registry/serviceRegistry.ts" }, "a", "b").reason, "generated");
-    assert.equal(run({ status: "M", path: "src/features/core/mail/templates/x.tsx" }, "a", "b").reason, "debt");
+    assert.equal(run({ status: "M", path: "src/domains/core/mail/templates/x.tsx" }, "a", "b").reason, "debt");
   });
 
   test("M: 受け口の外でも生成器の区画の中だけなら合格", () => {
@@ -381,7 +413,7 @@ describe("judge", () => {
 
   test("M: 受け口の外のファイルに fork の区画の印を足しても合格にならない", () => {
     const head = ["x", S, "fork", E].join("\n");
-    assert.equal(run({ status: "M", path: "src/features/core/user/x.ts" }, "x", head).reason, "outside-intake");
+    assert.equal(run({ status: "M", path: "src/domains/core/user/x.ts" }, "x", head).reason, "outside-intake");
   });
 
   test("M(region): fork の区画の中だけ / 外にも / 印が壊れている", () => {
@@ -396,11 +428,11 @@ describe("judge", () => {
   });
 
   test("M(marker): 印より下だけ / 上も", () => {
-    const base = ["# s", "a: 1", "<!-- fork entries below (upstream never edits below this line) -->"].join("\n");
-    const path = ".claude/rules/shortcuts.md";
+    const base = ["node_modules/", "a.log", "# fork entries below (upstream never edits below this line)"].join("\n");
+    const path = ".gitignore";
     assert.equal(run({ status: "M", path }, base, `${base}\nmine: 2`).reason, "marker");
-    assert.equal(run({ status: "M", path }, base, base.replace("a: 1", "a: 9")).reason, "above-marker");
-    assert.equal(run({ status: "M", path }, base, "a: 1").reason, "above-marker");
+    assert.equal(run({ status: "M", path }, base, base.replace("a.log", "b.log")).reason, "above-marker");
+    assert.equal(run({ status: "M", path }, base, "a.log").reason, "above-marker");
   });
 
   test("M(append): 追記だけ / 基準を変えた", () => {
@@ -408,6 +440,40 @@ describe("judge", () => {
     const path = "src/lib/CATALOG.md";
     assert.equal(run({ status: "M", path }, base, `${base}\n## fork\n- src/lib/b — y\n`).reason, "append");
     assert.equal(run({ status: "M", path }, base, base.replace("x", "z")).reason, "not-append");
+  });
+
+  test("M(append *.json): 鍵を足すだけ / 上流の鍵を消す・値を変える・配列を変える・読めない = 違反(鍵の道を出す)", () => {
+    const base = JSON.stringify({ mcpServers: { playwright: { command: "npx", args: ["@playwright/mcp@latest"] } } }, null, 2);
+    const path = ".mcp.json";
+    const one = (/** @type {unknown} */ head) => run({ status: "M", path }, base, typeof head === "string" ? head : JSON.stringify(head, null, 2));
+    assert.equal(one({ mcpServers: { playwright: { command: "npx", args: ["@playwright/mcp@latest"] }, mine: { type: "http" } } }).reason, "append", "鍵を足す(入れ子)");
+    assert.equal(one({ mcpServers: { playwright: { args: ["@playwright/mcp@latest"], command: "npx", env: { X: "1" } } } }).reason, "append", "鍵の順・入れ子の鍵の追加");
+    const changed = one({ mcpServers: { playwright: { command: "pnpm", args: ["@playwright/mcp@latest"] } } });
+    assert.equal(changed.reason, "json-upstream-key");
+    assert.equal(changed.verdict, "violation");
+    assert.equal(changed.jsonKey, "mcpServers.playwright.command");
+    assert.equal(one({ mcpServers: { playwright: { command: "npx", args: ["@playwright/mcp@latest", "--browser=chromium"] } } }).jsonKey, "mcpServers.playwright.args", "配列は同じであること");
+    assert.equal(one({ mcpServers: {} }).jsonKey, "mcpServers.playwright", "上流の鍵を消す");
+    assert.equal(one("{ broken").reason, "json-unparsed");
+  });
+
+  test("M(append package.json): name と依存 4 欄の上流の依存の版は変えてよい、依存を消す・ほかの値を変えるのは違反(D304)", () => {
+    const base = JSON.stringify({ name: "next-starter", scripts: { dev: "next dev" }, dependencies: { next: "16.0.0" }, devDependencies: { eslint: "^9" }, pnpm: { overrides: { sharp: "0.34" } } }, null, 2);
+    const path = "package.json";
+    const one = (/** @type {Record<string, unknown>} */ head) => run({ status: "M", path }, base, JSON.stringify({ ...JSON.parse(base), ...head }, null, 2));
+    assert.equal(one({ name: "acme", dependencies: { next: "16.1.0", vexflow: "^4" }, scripts: { dev: "next dev", mine: "x" } }).reason, "append", "name・依存の版・鍵の追加");
+    assert.equal(one({ devDependencies: { eslint: "^10" } }).reason, "append");
+    assert.equal(one({ dependencies: {} }).jsonKey, "dependencies.next", "上流の依存を消す");
+    assert.equal(one({ scripts: { dev: "next dev --turbo" } }).jsonKey, "scripts.dev");
+    assert.equal(one({ pnpm: { overrides: { sharp: "0.35" } } }).jsonKey, "pnpm.overrides.sharp", "pnpm 欄は例外でない");
+    assert.equal(run({ status: "M", path: "src/x/package.json" }, base, base.replace("next-starter", "x")).reason, "outside-intake", "直下の package.json だけが受け口");
+  });
+
+  test("M(marker): .gitignore の印の行より下だけ", () => {
+    const base = "node_modules\n\n# fork entries below (upstream never edits below this line)\n";
+    const path = ".gitignore";
+    assert.equal(run({ status: "M", path }, base, `${base}.sentry\n`).reason, "marker");
+    assert.equal(run({ status: "M", path }, base, `.sentry\n${base}`).reason, "above-marker");
   });
 
   test("M(append): 基準の最後の行に同じ行で書き足す = not-append、改行の後なら append", () => {
@@ -487,7 +553,7 @@ describe("一時許可", () => {
 
   const BASE = "export const a = 1;\n";
   const HEAD = "export const a = 2;\n";
-  const PATH = "src/features/core/user/x.ts";
+  const PATH = "src/domains/core/user/x.ts";
   /** @type {{ base: Record<string, string>, head: Record<string, string> }} */
   const texts = { base: { [PATH]: BASE }, head: { [PATH]: HEAD } };
 
@@ -533,7 +599,7 @@ describe("一時許可", () => {
   test("D と R の許可は head:-、R は移動元のパスに書く。祖先 lib への追加は base:-", () => {
     const deleted = { status: "D", path: PATH, kind: null, reason: "deleted", verdict: "violation" };
     assert.equal(run({ permitText: line(PATH, ID, blobId(BASE), "-"), entries: [deleted] }).entries[0].permit, "valid");
-    const renamed = { status: "R", from: PATH, path: "src/features/core/user/_x.ts", kind: null, reason: "renamed", verdict: "violation" };
+    const renamed = { status: "R", from: PATH, path: "src/domains/core/user/_x.ts", kind: null, reason: "renamed", verdict: "violation" };
     assert.equal(run({ permitText: line(PATH, ID, blobId(BASE), "-"), entries: [renamed] }).entries[0].permit, "valid");
     const libPath = "src/lib/crud/extra.ts";
     const added = { status: "A", path: libPath, kind: null, reason: "inside-unit-add", verdict: "violation" };

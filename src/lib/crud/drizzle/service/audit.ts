@@ -14,7 +14,7 @@ export function createAuditHooks<TTable extends PgTable & { id: AnyPgColumn }, T
 ) {
   // ===== 監査ログ（audit）統合 =====
   // serviceOptions.audit が指定された場合、CRUD 操作を audit_logs に自動記録する。
-  // recorder は features/core/auditLog 側から DI される（lib→features 違反回避）。
+  // recorder は domains/core/auditLog 側から DI される（lib→features 違反回避）。
   const audit: AuditConfig | undefined =
     serviceOptions.audit?.enabled ? serviceOptions.audit : undefined;
   const auditBulkMode: BulkAuditMode = audit?.bulkMode ?? "aggregate";
@@ -87,14 +87,18 @@ export function createAuditHooks<TTable extends PgTable & { id: AnyPgColumn }, T
     });
   };
 
-  /** delete 系操作の audit 記録（softDelete / hardDelete 共通） */
+  /**
+   * delete 系操作の audit 記録（softDelete / hardDelete 共通）。single = 1 件の delete / hardDelete(write.ts)の時:
+   * その動詞を audit.wrapperRecorded に宣言したサービスでは書かない(wrapper が理由つきで書く。bulk は single を渡さず今どおり書く)
+   */
   const auditOnDelete = async (
     executor: DbExecutor,
     before: Record<string, unknown>,
-    options?: { hard?: boolean },
+    options?: { hard?: boolean; single?: boolean },
   ) => {
     if (!audit) return;
     const verb = options?.hard ? "hard_deleted" : "deleted";
+    if (options?.single && audit.wrapperRecorded?.includes(verb)) return;
     await audit.recorder.record({
       ...auditCommonOptions()!,
       targetType: audit.targetType,

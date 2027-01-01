@@ -1,6 +1,6 @@
 // forge の段の並び（純粋）と、段を順に回す runner（段の実行は差し替えられる = テスト用）。
-// 順は依存から: 事前検査（何も書かない。作り直せる一覧のずれは見ない）→ 生成（role → dc → 一覧 → extensions → pnpm generate routes、門の after の順）
-// → 事後検査（門の検査 → テスト → typecheck → lint）→ デプロイ先の検査（生成とは別の段。今は Vercel だけ: vercel.json があるときの cron の検査）。
+// 順は依存から: 事前検査（何も書かない。作り直せる一覧のずれは見ない）→ 生成（role → dc → 一覧 → extensions → pnpm generate routes、段階の after の順）
+// → 事後検査（段階の検査 → テスト → typecheck → lint）→ デプロイ先の検査（生成とは別の段。今は Vercel だけ: vercel.json の cron の検査、vercel.json と vercel.plan は全部のリポに必須）。
 // cron は生成しない（pnpm generate cron -- --plan <plan> は別に人が回す）。
 // 生成直後に落ちうる検査は route-map だけ（pnpm generate routes で作り直してから見る）。調べた所要時間: typecheck 10〜13 秒、lint 全体 32 秒、ほかは 1 秒前後
 
@@ -15,7 +15,7 @@
 
 const script = (phase, name, args = []) => ({ phase, name: [name, ...args].join(" "), script: name, args });
 
-/** 門に乗らない事後のテスト(pnpm test <パス>、1 段 = 1 つの塊): 登録の一覧・保存先の用途・サービスの一覧・コレクションの配線・Screen・配線・機能の門 */
+/** 段階に乗らない事後のテスト(pnpm test <パス>、1 段 = 1 つの塊): 登録の一覧・保存先の用途・サービスの一覧・コレクションの配線・Screen・配線・機能の段階 */
 export const POST_TESTS = [
   ["scripts/structure/registry/tableScan.test.mjs", "scripts/structure/registry/alpha/alpha.test.mjs"],
   ["scripts/structure/registry/check-storage-purposes.test.mjs"],
@@ -27,23 +27,23 @@ export const POST_TESTS = [
 ];
 
 /**
- * 段の並び。生成器・検査器は門(scripts/runner/gates)で回す: 各道具の gate.json が乗る門と順序(after)を持つ
- *   pre = pnpm check --gate=forge:pre(role の宣言・domain の --dry-run・extensions の --no-stale)
- *   generate = pnpm generate --gate=forge:pre,forge:post(after の順 role → domain → registry → extensions → routes。cron は生成しない)
- *   post = pnpm check --gate=forge:post(registry・extensions・地区の地図 district-map・routes の地図)+ 門に乗らないテスト(pnpm test <パス>、POST_TESTS)と typecheck(・lint)
- *   deploy = pnpm check --gate=deploy(vercel.json が無ければ cron が飛ばして出す)
+ * 段の並び。生成器・検査器は段階(scripts/runner/phases)で回す: 各道具の phase.json が乗る段階と順序(after)を持つ
+ *   pre = pnpm check --phase=forge:pre(role の宣言・domain の --dry-run・extensions の --no-stale)
+ *   generate = pnpm generate --phase=forge:pre,forge:post(after の順 role → domain → registry → extensions → routes。cron は生成しない)
+ *   post = pnpm check --phase=forge:post(registry・extensions・地区の地図 district-map・routes の地図)+ 段階に乗らないテスト(pnpm test <パス>、POST_TESTS)と typecheck(・lint)
+ *   deploy = pnpm check --phase=deploy(vercel.json・vercel.plan が無ければ cron が直す命令を名指して止まる)
  * @param {{ lint?: boolean }} options
  * @returns {Step[]}
  */
 export function buildSteps({ lint = false } = {}) {
   return [
-    script("pre", "check", ["--gate=forge:pre"]),
-    script("generate", "generate", ["--gate=forge:pre,forge:post"]),
-    script("post", "check", ["--gate=forge:post"]),
+    script("pre", "check", ["--phase=forge:pre"]),
+    script("generate", "generate", ["--phase=forge:pre,forge:post"]),
+    script("post", "check", ["--phase=forge:post"]),
     ...POST_TESTS.map((paths) => script("post", "test", paths)),
     script("post", "typecheck"),
     ...(lint ? [script("post", "lint")] : []),
-    { ...script("deploy", "check", ["--gate=deploy"]), hint: "vercel.json の crons がタスクとずれていれば pnpm generate cron -- --plan hobby|pro（契約中のプラン）で作り直してコミット" },
+    { ...script("deploy", "check", ["--phase=deploy"]), hint: "vercel.json の crons がタスクとずれていれば pnpm generate cron（プラン = repo.json の vercel.plan、無ければ先に pnpm workflow repo-json set vercel.plan <hobby|pro>）で作り直してコミット" },
   ];
 }
 

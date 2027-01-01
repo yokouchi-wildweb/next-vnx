@@ -1,5 +1,5 @@
 // scripts/runner/task/discover.ts
-// ドメインのタスク・移行(src/features/<ドメイン>/scripts/{tasks,migrations}/<名前>.ts)を集め、実行するファイルだけを読み込む。
+// ドメインのタスク・移行(src/domains/<ドメイン>/scripts/{tasks,migrations}/<名前>.ts)を集め、実行するファイルだけを読み込む。
 // 走査そのものは scan.mjs(一覧ファイルは持たない。一覧と名前の検査はファイルを読み込まない)。
 // 利用者: scripts/runner/task/run.ts(pnpm task)
 
@@ -53,6 +53,9 @@ export async function loadOneShotTask(repoRoot: string, { name, file, kind, loca
   if (task.name !== name) throw new Error(`${file} の task.name "${task.name}" が "${name}"(<ドメイン>:<ファイル名>)と違います`);
   if (kind === "migration" && local && task.notice !== undefined) {
     throw new Error(`${file}: git に入れない移行は notice: を持ちません(下流に流すなら .local を外して notice を付ける)`);
+  }
+  if (kind === "migration" && local && task.dryRun !== true) {
+    throw new Error(`${file}: git に入れない移行は dryRun: true を持ち、--dry-run の時は書きません(本実行は同じ中身の dry-run が成功してから)`);
   }
   if (kind === "migration" && !local && !(typeof task.notice === "string" && NOTICE_ID.test(task.notice))) {
     throw new Error(`${file}: 移行は notice: "<案内する notice の id>" を持ちます(止める鍵 migration:<notice の id>:${name} に使う)`);

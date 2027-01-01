@@ -3,12 +3,20 @@ import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 
 import { runCheck } from "./check.mjs";
-import { SELF_CHECK_DEFAULT, SELF_FILES, selfProblems } from "./self.mjs";
+import { SELF_CHECK_DEFAULT, SELF_FILES, SELF_REQUIRED, selfProblems } from "./self.mjs";
 import { closeTmp, commitAll, git, makeFork, makeParent, openTmp, write } from "./testRepos.mjs";
 
 const PROJECT = ".claude/rules/project.md";
 const BEHAVIOR = ".claude/rules/behavior.md";
-const files = (/** @type {string} */ project, /** @type {string | null} */ behavior, repo = "{}\n") => ({ [PROJECT]: project, [BEHAVIOR]: behavior, "repo.json": repo });
+/** 直下のコードの設定 3 本(型 5、D299)。中身は見ないので 1 行の版 */
+const CONFIGS = { "next.config.ts": 'export { default } from "./next.config.core";\n', "eslint.config.mjs": 'export { default } from "./eslint.config.core.mjs";\n', "playwright.config.ts": 'export { default } from "./playwright.config.core";\n' };
+/** 合言葉(型 5、D311)。中身は見ないので 1 行の版 */
+const SHORTCUTS = { ".claude/rules/shortcuts.md": "# shortcuts\n" };
+/** バックエンドの選択表(型 5、必ず持つ)。中身は見ないので空の版 */
+const TABLE = { "backend-selection.json": "{}\n" };
+/** Vercel の設定(型 5、必ず持つ、D393)。中身は見ないので空の版 */
+const VERCEL = { "vercel.json": "{}\n" };
+const files = (/** @type {string} */ project, /** @type {string | null} */ behavior, repo = "{}\n") => ({ [PROJECT]: project, [BEHAVIOR]: behavior, "repo.json": repo, ...SHORTCUTS, ...CONFIGS, ...TABLE, ...VERCEL });
 const kinds = (/** @type {{ problems: { kind: string, path: string }[] }} */ result) => result.problems.map((problem) => `${problem.kind} ${problem.path}`);
 const askKinds = (/** @type {{ asks: { kind: string, path: string }[] }} */ result) => result.asks.map((ask) => `${ask.kind} ${ask.path}`);
 
@@ -17,9 +25,23 @@ describe("selfProblems(純な判定)", () => {
     assert.equal(SELF_CHECK_DEFAULT, true);
   });
 
-  test("Tier1: 3 つのファイルがあり self の行がちょうど 3 行なら問題なし", () => {
+  test("Tier1: 必ず持つ 9 つがあり self の行がちょうど 9 行なら問題なし", () => {
+    assert.ok(SELF_REQUIRED.includes(".claude/rules/shortcuts.md"));
+    assert.deepEqual(SELF_FILES, SELF_REQUIRED);
     const result = selfProblems({ isTier1: true, selfRows: [...SELF_FILES], head: files("a", "b"), merge: null, parentNow: null });
     assert.deepEqual(result, { problems: [], asks: [], unverified: [] });
+  });
+
+  test("vercel.json は必ず持つ(全部の fork が Vercel にデプロイする、D393): 無ければ self-missing で直す命令 2 つを名指す、self の行から抜けたら self-rows", () => {
+    assert.ok(SELF_REQUIRED.includes("vercel.json"));
+    const { "vercel.json": _, ...without } = files("a", "b");
+    const missing = selfProblems({ isTier1: false, selfRows: [...SELF_FILES], head: without, merge: null, parentNow: null });
+    assert.deepEqual(kinds(missing), ["self-missing vercel.json"]);
+    assert.match(missing.problems[0].message, /pnpm workflow repo-json set vercel\.plan <hobby\|pro>/);
+    assert.match(missing.problems[0].message, /pnpm generate cron/);
+    const rows = selfProblems({ isTier1: true, selfRows: SELF_REQUIRED.filter((p) => p !== "vercel.json"), head: files("a", "b"), merge: null, parentNow: null });
+    assert.deepEqual(kinds(rows), ["self-rows src/lib/forkOwnership/intake.txt"]);
+    assert.match(rows.problems[0].message, /9 行でない\(足りない: vercel\.json\)/);
   });
 
   test("ファイルが無い = self-missing、行の集合が違う = self-rows", () => {
@@ -97,7 +119,7 @@ describe("pnpm workflow ownership check --self(作り物の親と fork)", () => 
     closeTmp();
   });
 
-  const SELF_INTAKE = "edit src/config/**  # 値\nappend src/lib/CATALOG.md  # 目録\nself .claude/rules/project.md  # 概要\nself .claude/rules/behavior.md  # 作業の決まり\nself repo.json  # 名前と段\n";
+  const SELF_INTAKE = `edit src/config/**  # 値\nappend src/lib/CATALOG.md  # 目録\n${SELF_FILES.map((path) => `self ${path}  # 型 5\n`).join("")}`;
 
   /** 親の project.md / behavior.md が変わった版を -X theirs で取り込んだ fork(親の版が入った状態) */
   function forkAfterTakingParent() {
@@ -105,6 +127,7 @@ describe("pnpm workflow ownership check --self(作り物の親と fork)", () => 
     write(parent, "src/lib/forkOwnership/intake.txt", SELF_INTAKE);
     write(parent, PROJECT, "# project\nparent overview\n");
     write(parent, BEHAVIOR, "# behavior\nparent rules\n");
+    for (const [path, text] of Object.entries({ ...CONFIGS, ...SHORTCUTS, ...TABLE, ...VERCEL })) write(parent, path, text);
     commitAll(parent, "self files");
     const fork = makeFork(parent);
     write(fork, PROJECT, "# project\nchild overview\n");

@@ -3,7 +3,7 @@
  * ダミー: シナリオ取得フック(lab 専用)
  *
  * public/game/ の静的 JSON を読むだけのモック。
- * 本番では features/scenario/hooks/useGetScenario に置き換え
+ * 本番では domains/scenario/hooks/useGetScenario に置き換え
  * インターフェースは汎用 CRUD の useGet と同じ
  */
 "use client"

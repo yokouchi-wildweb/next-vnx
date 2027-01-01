@@ -31,23 +31,24 @@ function tree(entries) {
 }
 
 // 正常な鎖の部品(仮想のファイル木)
-const page = (name) => `export { ${name} as default } from "./_screen/${name}";`;
-const screen = (name, loader) => `import type { ScreenProps } from "@/lib/screens";
+const page = (name) => `export { ${name} as default, generateMetadata } from "./_screen/${name}";`;
+const screen = (name, loader) => `import { createScreen } from "@/wiring/screen";
 import { ${loader} } from "./loader";
 
-export async function ${name}(props: ScreenProps) {
-  const data = await ${loader}(props);
-  return <div>{"it's" + JSON.stringify(data)}</div>;
-}`;
+export const { Screen: ${name}, generateMetadata } = createScreen({
+  load: ${loader},
+  render: (data) => <div>{"it's" + JSON.stringify(data)}</div>,
+});`;
 /** 管理のページの Screen(AdminPage を描く = checkAdminPageScreen) */
-const adminScreen = (name, loader) => `import type { ScreenProps } from "@/lib/screens";
+const adminScreen = (name, loader) => `import { createScreen } from "@/wiring/screen";
 import { AdminPage } from "@/app/admin/_layout/AdminPage";
 import { ${loader} } from "./loader";
 
-export async function ${name}(props: ScreenProps) {
-  const data = await ${loader}(props);
-  return <AdminPage title="y">{JSON.stringify(data)}</AdminPage>;
-}`;
+export const { Screen: ${name}, generateMetadata } = createScreen({
+  load: ${loader},
+  render: (data) => <AdminPage title="y">{JSON.stringify(data)}</AdminPage>,
+  metadata: { title: "y" },
+});`;
 const loader = (name, guardPath, access) => `import "server-only";
 import { createLoader } from "${guardPath}";
 
@@ -56,17 +57,18 @@ export const ${name} = createLoader({
   load: async () => ({}),
 });`;
 const ROOT_GUARD = `import "server-only";
+import { ScreenWait } from "@/app/_layout/ScreenWait";
 import { defineRootGuard } from "@/wiring/pageGuard";
 
-export const { guard, createLoader, extend } = defineRootGuard({ access: "public" });`;
+export const { Guard, createLoader, guardMetadata, extend } = defineRootGuard({ access: "public" }, { wait: ScreenWait });`;
 const childGuard = (parentPath, policy) => `import "server-only";
 import { extend as extendParent } from "${parentPath}";
 
-export const { guard, createLoader, extend } = extendParent(${policy});`;
-const GUARD_LAYOUT = `import { guard } from "./guard";
-export default async function L({ children }) {
-  await guard();
-  return <>{children}</>;
+export const { Guard, createLoader, guardMetadata, extend } = extendParent(${policy});`;
+const GUARD_LAYOUT = `import { Guard, guardMetadata } from "./guard";
+export const generateMetadata = guardMetadata({ robots: { index: false, follow: false } });
+export default function L({ children }) {
+  return <Guard>{children}</Guard>;
 }`;
 
 /** /x(root の public)と /admin/y(admin 範囲)のページを持つ正常な木 */
@@ -184,9 +186,9 @@ test("buildRouteMap: 管理画面の共通部品の組の access は registry:<d
   const { rows, problems } = buildRouteMap(
     healthyTree({
       "src/app/admin/y/_screen/loader.ts": `import "server-only";
-import type { Sample } from "@/features/sample/entities/model";
+import type { Sample } from "@/domains/sample/entities/model";
 import { createLoader } from "@/app/admin/guard";
-import { adminListParts } from "@/wiring/adminScreenParts";
+import { adminListParts } from "@/domains/core/admin/services/server/screenParts";
 export const loadYScreen = createLoader(adminListParts<Sample>("sample"));`,
     }),
   );
@@ -194,24 +196,32 @@ export const loadYScreen = createLoader(adminListParts<Sample>("sample"));`,
   assert.deepEqual(rows.find((r) => r.path === "/admin/y").chain[2].access, { registry: "sample.search" });
 });
 
-test("buildRouteMap: Screen が loader を呼ばない・最上位で await しないと生成失敗", () => {
+test("buildRouteMap: Screen が createScreen でない・load が同じルートの loader でない・静的な metadata を出すと生成失敗(D110)", () => {
   const noCall = buildRouteMap(
     healthyTree({ "src/app/x/_screen/XScreen.tsx": `export function XScreen() { return null; }` }),
   );
   assert.ok(noCall.problems.some((p) => p.includes("/x") && p.includes("loader")));
-  const nested = buildRouteMap(
+  const old = buildRouteMap(
     healthyTree({
       "src/app/x/_screen/XScreen.tsx": `import { loadXScreen } from "./loader";
 export async function XScreen(props) {
-  if (props.flag) {
-    await loadXScreen(props);
-  }
+  await loadXScreen(props);
   return null;
 }`,
     }),
   );
-  assert.ok(nested.problems.some((p) => p.includes("最上位")));
-  assert.equal(nested.rows.some((r) => r.path === "/x"), false, "読めない行は地図に載せない");
+  assert.ok(old.problems.some((p) => p.includes("createScreen")));
+  assert.equal(old.rows.some((r) => r.path === "/x"), false, "読めない行は地図に載せない");
+  const wrapped = buildRouteMap(
+    healthyTree({ "src/app/x/_screen/XScreen.tsx": screen("XScreen", "loadXScreen").replace("load: loadXScreen", "load: (p) => loadXScreen(p)") }),
+  );
+  assert.ok(wrapped.problems.some((p) => p.includes("load: loadXScreen")));
+  const staticTitle = buildRouteMap(
+    healthyTree({ "src/app/x/_screen/XScreen.tsx": `${screen("XScreen", "loadXScreen")}\nexport const metadata = { title: "x" };` }),
+  );
+  assert.ok(staticTitle.problems.some((p) => p.includes("静的な metadata")));
+  const noTitleSwitch = buildRouteMap(healthyTree({ "src/app/x/page.tsx": `export { XScreen as default } from "./_screen/XScreen";` }));
+  assert.ok(noTitleSwitch.problems.some((p) => p.includes("/x") && p.includes("1 行スイッチ")), "generateMetadata の無いスイッチ");
 });
 
 test("buildRouteMap: 最寄りでない guard.ts の createLoader は生成失敗", () => {
@@ -232,23 +242,104 @@ test("buildRouteMap: 字面で読めない access・方針・extend の親は生
   assert.ok(parent.problems.some((p) => p.includes("extend の親")));
 });
 
-test("buildRouteMap: guard.ts の範囲の layout が guard() を呼ばない・旧ガードを直接呼ぶと生成失敗", () => {
+test("buildRouteMap: guard.ts の範囲の layout が守りの境界を描かない・頭で await guard()・旧ガードを直接呼ぶと生成失敗", () => {
   const missing = buildRouteMap(
     healthyTree({ "src/app/admin/layout.tsx": `export default function L({ children }) { return children; }` }),
   );
-  assert.ok(missing.problems.some((p) => p.includes("guard() を呼んでいない")));
-  const legacy = buildRouteMap(
+  assert.ok(missing.problems.some((p) => p.includes("守りの境界を描いていない")));
+  // 待つ間の表示は Guard の既定(root の wait、D148): fallback を渡す範囲も渡さない範囲も通る
+  const ownWait = buildRouteMap(
     healthyTree({
-      "src/app/admin/layout.tsx": `import { guard } from "./guard";
-import { authGuard } from "@/features/core/auth/services/server/authorization";
+      "src/app/admin/layout.tsx": `import { Guard, guardMetadata } from "./guard";
+export const generateMetadata = guardMetadata();
+export default function L({ children }) {
+  return <Guard fallback={<p className="wait" />}>{children}</Guard>;
+}`,
+    }),
+  );
+  assert.ok(!ownWait.problems.some((p) => p.includes("守りの境界")), ownWait.problems.join("\n"));
+  assert.ok(!buildRouteMap(healthyTree()).problems.some((p) => p.includes("守りの境界")));
+  const awaited = buildRouteMap(
+    healthyTree({
+      "src/app/admin/layout.tsx": `import { Guard, guard, guardMetadata } from "./guard";
+export const generateMetadata = guardMetadata();
 export default async function L({ children }) {
   await guard();
+  return <Guard>{children}</Guard>;
+}`,
+    }),
+  );
+  assert.ok(awaited.problems.some((p) => p.includes("layout の頭で待っている")));
+  const legacy = buildRouteMap(
+    healthyTree({
+      "src/app/admin/layout.tsx": `import { Guard, guardMetadata } from "./guard";
+import { authGuard } from "@/domains/core/auth/services/server/authorization";
+export const generateMetadata = guardMetadata();
+export default async function L({ children }) {
   await ${"authGuard"}({ allowRoles: ["admin"] });
-  return children;
+  return <Guard>{children}</Guard>;
 }`,
     }),
   );
   assert.ok(legacy.problems.some((p) => p.includes("authGuard")));
+});
+
+test("buildRouteMap: guard.ts の範囲の layout が metadata を守りの後で出さない(guardMetadata 無し・静的な metadata)と生成失敗", () => {
+  const noGuardMetadata = buildRouteMap(
+    healthyTree({
+      "src/app/admin/layout.tsx": `import { Guard } from "./guard";
+export const metadata = { title: "管理" };
+export default function L({ children }) {
+  return <Guard>{children}</Guard>;
+}`,
+    }),
+  );
+  assert.ok(noGuardMetadata.problems.some((p) => p.includes("metadata を守りの後で出していない")));
+  const both = buildRouteMap(
+    healthyTree({
+      "src/app/admin/layout.tsx": `import { Guard, guardMetadata } from "./guard";
+export const generateMetadata = guardMetadata();
+export const metadata = { robots: { index: false } };
+export default function L({ children }) {
+  return <Guard>{children}</Guard>;
+}`,
+    }),
+  );
+  assert.ok(both.problems.some((p) => p.includes("metadata を守りの後で出していない")));
+  assert.deepEqual(buildRouteMap(healthyTree()).problems, []);
+});
+
+test("buildRouteMap: 鎖のどれかの段の forbiddenRedirectTo が同じ鎖のログイン(redirectTo)と同じ値なら生成失敗、別の値は通る(D116)", () => {
+  const same = buildRouteMap(
+    healthyTree({ "src/app/admin/guard.ts": childGuard("@/app/guard", `{ access: { roleCategories: ["admin"] }, redirectTo: "/admin/login", forbiddenRedirectTo: "/admin/login" }`) }),
+  );
+  assert.ok(same.problems.some((p) => p.includes("src/app/admin/guard.ts") && p.includes("同じ鎖のログイン")), same.problems.join(" / "));
+  const childSame = buildRouteMap(
+    healthyTree({
+      "src/app/admin/y/guard.ts": childGuard("../guard", `{ access: { roles: ["admin"] }, forbiddenRedirectTo: "/admin/login" }`),
+      "src/app/admin/y/layout.tsx": GUARD_LAYOUT,
+      "src/app/admin/y/_screen/loader.ts": loader("loadYScreen", "../guard", `{ roles: ["admin"] }`),
+    }),
+  );
+  assert.ok(childSame.problems.some((p) => p.includes("src/app/admin/y/guard.ts") && p.includes("同じ鎖のログイン")), "親の段のログインと同じ値も止める");
+  const other = buildRouteMap(
+    healthyTree({
+      "src/app/admin/y/guard.ts": childGuard("../guard", `{ access: { roles: ["admin"] }, forbiddenRedirectTo: "/admin" }`),
+      "src/app/admin/y/layout.tsx": GUARD_LAYOUT,
+      "src/app/admin/y/_screen/loader.ts": loader("loadYScreen", "../guard", `{ roles: ["admin"] }`),
+    }),
+  );
+  assert.deepEqual(other.problems, []);
+});
+
+test("buildRouteMap: 守りの範囲の段に loading.tsx を求めない(待ちの境界は Screen の createScreen と範囲の Guard、D102・D106)", () => {
+  const adminPage = (dir, name) => ({
+    [`${dir}/page.tsx`]: page(name),
+    [`${dir}/_screen/${name}.tsx`]: adminScreen(name, `load${name}`),
+    [`${dir}/_screen/loader.ts`]: loader(`load${name}`, "@/app/admin/guard", `{ roles: ["admin"] }`),
+  });
+  const nested = { ...adminPage("src/app/admin/y/new", "YNewScreen"), ...adminPage("src/app/admin/z/a", "ZaScreen"), ...adminPage("src/app/admin/z/b", "ZbScreen") };
+  assert.deepEqual(buildRouteMap(healthyTree(nested)).problems, []);
 });
 
 test("buildRouteMap: 無効な feature-gate の規則に当たるルートは gatedOff に最初のパターン(鎖は verified 必須)", () => {

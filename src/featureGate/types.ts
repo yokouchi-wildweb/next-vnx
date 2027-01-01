@@ -17,12 +17,17 @@ export type { FeatureName };
  */
 export type FeatureGateRule = {
   /**
+   * 人の言葉の短い名前(必須。例 "決済"・"マイページ: 休会")。pnpm ops features list と pnpm ops setup status の表に出す見せる言葉だけで、
+   * 照合・依存・スイッチには使わない(機能の名前の正は規則のファイル名)
+   */
+  label: string;
+  /**
    * ブロック対象のパス。"/demo" = セグメント境界の前方一致("/demo-login" は含まない)、
    * "=/mypage" = そのパスちょうど(fork が同じ URL の下に足したページを巻き込まない)。照合: src/lib/pathPattern
    */
   pathPatterns: string[];
   /**
-   * この機能が使うドメインのフォルダ(src/features からの相対、例 "core/wallet"・"sample")。D33 で features: から改名(古い名前は生成器が止める)。
+   * この機能が使うドメインのフォルダ(src/domains からの相対、例 "core/wallet"・"sample")。D33 で features: から改名(古い名前は生成器が止める)。
    * 文字列リテラルの配列で書く(生成器が字面で読む)。ドメインは持つ機能のどれかが開なら開(D24)、閉なら表・汎用 API・cron が閉じる。
    * フォルダの下の全 pgTable が対象(fork が上流のフォルダに足した表も入る)。1 つのドメインを複数の機能に書いてよい。enum は外さない
    */
@@ -43,7 +48,13 @@ export type FeatureGateRule = {
    */
   defaultEnabled: boolean;
   /**
-   * 入切でない開く条件(config の値から導いた値を読む同期関数。例 銀行振込の方法が選べるか)。省略 = 条件なし。
+   * ドメインの値の条件(全部 AND、D28): "<ドメイン>.<名前>" = そのドメインの config.ts の最上位の export const <名前>: boolean。
+   * 文字列リテラルの配列で書く(生成器が字面で読み、指された config.ts だけを import する一覧 extensions/whenInputs.ts を書く。知らない名前・真偽でない値は生成で止める)。
+   * 指した値の持ち主のドメインが閉じても値は読むだけ(閉じたいなら dependsOn)。例 銀行振込の方法が選べるか ["purchaseRequest.bankTransferInhouseSelectable"]
+   */
+  when?: string[];
+  /**
+   * 入切でない開く条件のうち環境変数と定数だけで決まる物(同期関数)。省略 = 条件なし。規則は値を import しない(ドメインの値は when で指す、D28)。
    * 入切そのもの(プロジェクトが開け閉めする値)は defaultEnabled と switches.config.ts に置き、ここに書かない
    */
   enabled?: () => boolean;
@@ -53,7 +64,7 @@ export type FeatureGateRule = {
 
 /**
  * 生成一覧の要素(src/featureGate/extensions/rules.ts。門番の中で値で読むのは ruleList.ts だけ): 規則 + 生成器が付ける名前(ファイル名)と domains から導いた表名・汎用 API の住所(domains を書かない規則は空)。
- * tables・domainApiPaths(/api/<domains のフォルダの domainEntry のキー>)・settingPaths(/admin/settings/<この規則を feature に持つ設定の節の key>)・
+ * tables・domainApiPaths(/api/<domains のフォルダの登録表に出す登録名>)・settingPaths(/admin/settings/<この規則を feature に持つ設定の節の key>)・
  * cronPaths(/api/cron/<domains のフォルダを値で import する cron の task の名前>)は説明用(pnpm ops features list)で pathPatterns に足さない:
  * 表・汎用 API・cron はドメインに、設定の節の住所は節に付き、開閉は GatedDomain・GatedCronTask・GatedSettingSection で決まる(D34 K4)
  */
@@ -67,14 +78,16 @@ export type GeneratedFeatureRule = FeatureGateRule & {
   dependsOn: FeatureName[];
   /** 規則の anyOf(書かない規則は空)。生成器が字面から写す */
   anyOf: FeatureName[];
+  /** 規則の when(書かない規則は空)。生成器が字面から写す */
+  when: string[];
 };
 
 /**
  * どれかの規則の domains に載るドメイン(生成一覧の domains)。開 = features(持つ機能の名前)のどれかが開(D24)。どの規則にも載らないドメインは載らず常に開。
- * 表(db:push・seed・pnpm ops db clear)と汎用 API の住所(apiPaths = /api/<domainEntry のキー>)はこの開閉で決まる
+ * 表(db:push・seed・pnpm ops db clear)と汎用 API の住所(apiPaths = /api/<登録名>)はこの開閉で決まる
  */
 export type GatedDomain = {
-  /** src/features からの相対("core/wallet"・"sample") */
+  /** src/domains からの相対("core/wallet"・"sample") */
   folder: string;
   tables: string[];
   apiPaths: string[];
@@ -104,31 +117,6 @@ export type GatedSettingSection = {
 export type GatedFeatureRule = Omit<GeneratedFeatureRule, "enabled"> & { enabled: () => boolean };
 
 /**
- * 常時実行の入口の例外(1 項目 1 ファイル: src/featureGate/alwaysOnExceptions/<名前>.ts)。
- * - `export const exception`: 常に読み込まれる結線のうち、表を持つ機能のフォルダを import してよいもの
- * - `export const registry`: fork の手書きの登録表(中の名前は条件つき spread の内側で使う)
- * どちらか 1 つ、reason は必須(空は失敗)。当たらない行は失敗(縮む表)。検査: checks/featureGate.test.mjs
- */
-export type AlwaysOnException = {
-  /** リポジトリ直下からの相対パス */
-  file: string;
-  /** 閉じなくてよい理由 / 常に読まれる理由 */
-  reason: string;
-};
-
-/**
- * 依存の検査の例外(1 項目 1 ファイル: src/featureGate/dependencyExceptions/<名前>.ts の `export const exception`)。
- * 閉じられる機能のフォルダを外から import してよいファイル(字面で判定できない物: 動的 import・wiring の遅延 import など)。
- * reason は必須(空は失敗)。当たらない行は失敗(縮む表)。検査: checks/dependencies.test.mjs
- */
-export type DependencyException = {
-  /** リポジトリ直下からの相対パス */
-  file: string;
-  /** 閉じられる機能を確かめずに読んでよい理由 */
-  reason: string;
-};
-
-/**
  * この fork が必ず使う機能(1 機能 1 ファイル: src/featureGate/required/<機能名>.ts の `export const required`)。
  * 依存の検査は「この機能のフォルダを外から読むこと」を依存を書いたとみなして通す。pnpm ops features list は必須と出し、pnpm ops features set は off にしない
  */
@@ -140,7 +128,7 @@ export type RequiredFeature = {
 /**
  * 機能を要する設定の値の宣言の 1 項目(設定 D107・D110)。持ち主の config.ts に
  * `export const featureRequirements = [{ key, feature, off }] as const satisfies readonly FeatureRequirement[]` とリテラルで書く。
- * 合成した値(key の点区切りの鍵)が off でないのに機能 feature が閉なら、門 build の検査(pnpm check proxies)が失敗する。
+ * 合成した値(key の点区切りの鍵)が off でないのに機能 feature が閉なら、段階 build の検査(pnpm check proxies)が失敗する。
  * element: true = 値が配列で、要素に off 以外が含まれれば要する。宣言するのは本当にその機能を要する値だけ(候補の一覧に入っているだけの物は書かない)
  */
 export type FeatureRequirement = {
@@ -174,7 +162,15 @@ export type ClientGateState = {
   enabled: Record<FeatureName, boolean>;
   /** 範囲の中の閉じた住所の並び */
   closed: ClosedPathEntry[];
+  /** 閉じたドメインの名前(src/domains/<名前> か src/domains/core/<名前> のフォルダ名。useGate().plugs が読む) */
+  closedDomains: string[];
 };
+
+/** plugs の点の生成された一覧の項目の共通の欄(gate.plugs・useGate().plugs が読む)。domain = 差したドメインのフォルダ名(lib の項目は null)、requires = そのドメインの requires */
+export type GatedPlug = { domain: string | null; name: string; requires: readonly string[] };
+
+/** 門番の絞りそのもの(server の gate.plugs・client の useGate().plugs)。server と client の両方から呼ばれる組み立て器は、これを引数で受ける */
+export type PlugsFilter = <T extends GatedPlug>(items: readonly T[]) => T[];
 
 /** client の useGate().path の答え。rule: null = 範囲の外・Provider の外(本番だけ。dev は throw)で閉とみなした */
 export type ClientGatePathResult = GatePathResult | { open: false; rule: null };

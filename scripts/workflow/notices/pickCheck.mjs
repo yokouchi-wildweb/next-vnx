@@ -1,11 +1,11 @@
 // scripts/workflow/notices/pickCheck.mjs
-// 修正(fixes:)の notice が「先に取れる」かを、出荷の前に機械で判定する(/ship。欄 pick: clean | -)。
-// /flux は pick: clean の修正を、修正元の区間を取り込んだ直後に cherry-pick する。そこで試す土台は fork の位置ではなく
-// 壊れた地点(修正元の区切りのコミット)で、その上に修正のコミットだけを載せた一時の木で次を全部満たすときだけ clean:
+// 修正(fixes:)の notice を、出荷の前に上流の壊れた地点の木で試す(/sluice。欄 pick: clean | -)。clean = そこで試せた、
+// - = 試せなかった・試していない。fork で取るかは fork の木で決める(/flux は pick: clean の修正を、修正元の区間を取り込んだ
+// 直後に cherry-pick し、区間の検査で確かめ、落ちれば戻す)。試す土台は fork の位置ではなく壊れた地点(修正元の区切りのコミット)で、
+// その上に修正のコミットだけを載せた一時の木で次を全部満たすときだけ clean:
 //   1. 機械で決まる hotfix の条件: notice と本体が同じ 1 commit / pnpm-lock.yaml・src/app/route-map.jsonl を含まない /
 //      required_actions 〜 manual_steps が、壊れた地点より後の notice を名指さない
-//   2. cherry-pick が衝突しない(出荷索引 .notices/shipped/ の変更は捨てて載せる: lib.pickDroppingIndex.mjs)
-//      sunset: 20261120-122554-notice-history(全部の fork が取り込んだら外す)
+//   2. cherry-pick が衝突しない
 //   3. 載せた木で検査が通る(既定 pnpm typecheck・pnpm test scripts/structure/config/moduleLoad.test.mjs・pnpm check registry。再編の前の木 = 入口が
 //      package.json に無ければ旧い名前 test:config-module-load・registry:check で回す。どちらも無い script は未実行と書いて飛ばす)
 //   4. 前提の検査(lib.hotfixGaps.mjs の findGaps: paths:・pnpm <script>・名指すパス)が何も挙げない
@@ -22,7 +22,7 @@
 //
 // 実行: pnpm workflow notices pickCheck <commit> [--dry-run] [--at=<ref>] [--check=<cmd> ...]
 //   commit = 修正の notice を足した commit。--dry-run 以外は判定をその notice の本文の pick: に書く(作業ツリー。fixes: の直後。
-//   本文が作業ツリーに無ければ書かずに exit 2)。/ship はその本文を同じ commit に amend する。
+//   本文が作業ツリーに無ければ書かずに exit 2)。/sluice はその本文を同じ commit に amend する。
 //   --at = 出荷する先端(既定 HEAD)。先に載せる別の clean な修正はこの祖先から選ぶ(脇の commit の修正は merge の後の先端で)
 //   --check = 3 の検査を差し替える(繰り返し可。テスト用)
 //   exit 0 = 全部 clean | 1 = - がある | 2 = 判定できない(fixes: の notice が無い・修正元が見つからない・依存を入れられない)
@@ -32,7 +32,6 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { findGaps, hasGaps, noticeSections } from "./lib.hotfixGaps.mjs";
-import { pickDroppingIndex } from "./lib.pickDroppingIndex.mjs";
 
 export const FORBIDDEN = ["pnpm-lock.yaml", "src/app/route-map.jsonl"];
 /**
@@ -189,11 +188,19 @@ export function stackedPicks(repo, fix, b, { at = "HEAD" } = {}) {
   return { ...b, picks: order, stacked, why: `${b.why}${stacked.map((id) => ` + 修正 ${id} を先に載せた`).join("")}` };
 }
 
-/** commit の中身から決まる条件(土台に依らない) */
-export function commitConditions(files, noticePath) {
+/** 直す元の notice の道具(.notices/<id>.<名前>.mjs、そのテスト .test.mjs も)か。fixesIds = 自分の fixes: の notice id */
+export const isFixedNoticeTool = (f, fixesIds) =>
+  fixesIds.some((id) => f.startsWith(`.notices/${id}.`) && f.endsWith(".mjs") && !f.slice(`.notices/${id}.`.length).includes("/"));
+
+/**
+ * commit の中身から決まる条件(土台に依らない)。本体 = .notices の外のファイル、または fixes: が名指す notice の道具の差し替え
+ * (.notices の中の codemod だけを直す修正、S32: 棚の議会 D284 の hotfix が「本体が無い」で止まった。守る物 = fork が先取りで当てる物が
+ * その commit にあること)
+ */
+export function commitConditions(files, noticePath, fixesIds = []) {
   const out = [];
   if (!files.includes(noticePath)) out.push("notice と本体が同じ 1 commit でない(notice をこの commit で足していない)");
-  if (!files.some((f) => !f.startsWith(".notices/"))) out.push("commit に本体が無い");
+  if (!files.some((f) => !f.startsWith(".notices/") || isFixedNoticeTool(f, fixesIds))) out.push("commit に本体が無い");
   for (const f of FORBIDDEN) if (files.includes(f)) out.push(`fork ごとに中身が違う ${f} を含む`);
   return out;
 }
@@ -237,23 +244,34 @@ export function provideDeps(repo, dir) {
   return r.status === 0 ? null : `依存を入れられない(pnpm install): ${(r.stderr || r.stdout).trim().split("\n").slice(-2).join(" / ")}`;
 }
 
+/** dir(一時の木)で `git cherry-pick -n <commit>`。戻り値 = 衝突したパス(空 = 載った)。衝突以外の失敗は投げる */
+function pickNoCommit(dir, commit) {
+  try {
+    git(dir, ["cherry-pick", "-n", commit]);
+    return [];
+  } catch {
+    const unmerged = [...new Set(git(dir, ["diff", "--name-only", "--diff-filter=U"]).split("\n").filter(Boolean))];
+    if (unmerged.length === 0) throw new Error(`cherry-pick ${commit.slice(0, 8)} が衝突以外の理由で失敗した`);
+    return unmerged;
+  }
+}
+
 /** 土台 + picks + 修正の commit を載せた一時の木で 2〜4 を見る */
 export function tryOnBase(repo, commit, { base, picks }, { checks = DEFAULT_CHECKS, noticePath } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "pick-check-"));
   try {
     execFileSync("git", ["clone", "-q", "--shared", "--no-checkout", repo, dir], { stdio: "ignore" });
     git(dir, ["switch", "-q", "--detach", base]);
-    // 出荷索引の変更は捨てて載せる(索引の無い・短い土台で必ず衝突するため。lib.pickDroppingIndex.mjs)
     for (const p of picks) {
       try {
-        if (pickDroppingIndex(dir, p).conflicts.length) throw new Error("conflict");
+        if (pickNoCommit(dir, p).length) throw new Error("conflict");
         git(dir, ["-c", "user.name=pick-check", "-c", "user.email=pick-check@local", "commit", "-q", "--no-verify", "--allow-empty", "-m", `pick ${p}`]);
       } catch {
         return { failed: [`先に載せる修正 ${p.slice(0, 8)} が土台に載らない`], skipped: [] };
       }
     }
     try {
-      const { conflicts } = pickDroppingIndex(dir, commit);
+      const conflicts = pickNoCommit(dir, commit);
       if (conflicts.length) return { failed: [`cherry-pick が衝突する(土台 ${base.slice(0, 8)}: ${conflicts.join(", ")})`], skipped: [] };
     } catch {
       return { failed: [`cherry-pick が衝突する(土台 ${base.slice(0, 8)})`], skipped: [] };
@@ -278,7 +296,7 @@ export function tryOnBase(repo, commit, { base, picks }, { checks = DEFAULT_CHEC
   }
 }
 
-/** 修正の commit が足した fixes: 付きの notice ごとの判定: [{ id, path, verdict: "clean" | "-" | null, reasons, base, skipped }] */
+/** 修正の commit が足した fixes: 付きの notice ごとに、壊れた地点の木で試した結果: [{ id, path, verdict: "clean"(試せた)| "-"(試せなかった)| null(試せない), reasons, base, skipped }] */
 export function judge(repo, commit, opts = {}) {
   const sha = git(repo, ["rev-parse", "--verify", "-q", `${commit}^{commit}`]).trim();
   const files = git(repo, ["-c", "core.quotePath=false", "show", "--name-only", "--format=", sha]).split("\n").filter(Boolean);
@@ -286,8 +304,9 @@ export function judge(repo, commit, opts = {}) {
   const cps = checkpointCommits(index);
   const targets = [...index.entries()].filter(([, n]) => n.add === sha && n.fixes !== undefined);
   return targets.map(([id, n]) => {
-    const reasons = commitConditions(files, n.path);
-    const sb = sourcesBase(repo, parseFixes(n.fixes), sha, index, cps);
+    const fixes = parseFixes(n.fixes);
+    const reasons = commitConditions(files, n.path, fixes.filter((x) => x.id).map((x) => x.id));
+    const sb = sourcesBase(repo, fixes, sha, index, cps);
     const b = sb.base ? stackedPicks(repo, sha, sb, { at: opts.at }) : sb;
     if (b.unknown) return { id, path: n.path, verdict: null, reasons: [b.unknown], base: null, skipped: [] };
     if (b.fail) return { id, path: n.path, verdict: "-", reasons: [...reasons, b.fail], base: null, skipped: [] };

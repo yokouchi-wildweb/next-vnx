@@ -1,6 +1,6 @@
 // eslint-rules/config-overrides.mjs
 //
-// 上書きファイル(src/config/{lib,features,layout,proxies}/<名前>.config.ts と <名前>.ui.config.ts、基盤の上書き src/config/featureGate/<中身>.config.ts)の
+// 上書きファイル(src/config/{lib,domains,layout}/<名前>.config.ts と <名前>.ui.config.ts、中身の名前で置く上書き src/config/featureGate/<中身>.config.ts)の
 // 2 つの規則(設定 D34・D35・D38・D91・L1.19・L1.31)。
 // 全 Tier error(新しいフォルダだけが対象なので縮む表は無い)。置き方の決まり: src/config/README.md
 //
@@ -19,18 +19,22 @@
 //   @/config/… ・相対・"src/…"・@lib-config/<名前> のどれで読んでも解いた実パスで判定し、型だけの import も止める。
 //   lib の中から自分の上書きを読む所は lint entry/only-entries の持ち分なので見ない(二重に落とさない)。
 //
+// - config-imports(ドメインの config.ts に掛ける、地区の議会 D28・注文 38): 読み込めるのは @/lib/defineConfig・自分の上書き
+//   (src/config/domains/<名前>.config、持ち主 = このファイル)・zod(値の検査)と、型だけの import。規則の when が config.ts の最上位の真偽を
+//   指す(D28)ので、config.ts は値の外(services・drizzle・ほかのドメイン)を読まない
+//
 // 上書き → 持ち主は地区の地図(src/lib/districtMap)で引く(リポジトリごとに 1 回読んで覚える。地区を足したら eslint を起動し直す)。
-// 基盤の上書きの持ち主は固定のフォルダ(BASE_OVERRIDE_FOLDERS、例 src/featureGate)で、読めるのはその中のファイル。宣言(overrideImports)は持たない。
+// 中身の名前で置く上書きの持ち主は固定のフォルダ(種類の表 KINDS の override.shape "contents" の地区の dir、CONTENTS_OVERRIDE_FOLDERS、例 src/featureGate)で、読めるのはその中のファイル。宣言(overrideImports)は持たない。
 // 持ち主の宣言の本文は毎回読む。
 
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import { BASE_OVERRIDE_FOLDERS, OVERRIDE_FOLDERS, OVERRIDE_ROOT, readOverrideImports, readOverrideLoaders } from "../src/lib/districtMap/index.mjs";
+import { CONTENTS_OVERRIDE_FOLDERS, OVERRIDE_FOLDERS, OVERRIDE_ROOT, readOverrideImports, readOverrideLoaders } from "../src/lib/districtMap/index.mjs";
 import { readDistrictMapAt } from "../src/lib/districtMap/node.mjs";
 import { moduleVisitors, repoRelative, resolveImport } from "./resolve-import.mjs";
 
-const FOLDERS = [...Object.values(OVERRIDE_FOLDERS), ...Object.keys(BASE_OVERRIDE_FOLDERS)];
+const FOLDERS = [...Object.values(OVERRIDE_FOLDERS), ...Object.keys(CONTENTS_OVERRIDE_FOLDERS)];
 const OVERRIDE_PATH = new RegExp(`^${OVERRIDE_ROOT}/(${FOLDERS.join("|")})/[^/]+\\.config(\\.ts)?$`);
 const BUSINESS = "@/business";
 /** 段階の判定(本部 D178 の読み手、設定 D87)。引数なしの呼び出しだけを値として許す */
@@ -44,17 +48,17 @@ function overrideSlots(root) {
   if (mapCache.has(root)) return mapCache.get(root);
   const slots = new Map();
   for (const d of readDistrictMapAt(root).districts) {
-    slots.set(d.override.path, { district: d, ui: false, owner: d.config.path });
-    slots.set(d.uiOverride.path, { district: d, ui: true, owner: d.uiConfig.path });
+    if (d.override.path) slots.set(d.override.path, { district: d, ui: false, owner: d.config.path });
+    if (d.uiOverride.path) slots.set(d.uiOverride.path, { district: d, ui: true, owner: d.uiConfig.path });
   }
   mapCache.set(root, slots);
   return slots;
 }
 
-/** 基盤の上書き(src/config/<基盤>/<名前>.config.ts)なら { ownerDir }(持ち主のフォルダが無ければ ownerDir: null = noOwner)。基盤の上書きでなければ null */
+/** 中身の名前で置く上書き(src/config/<フォルダ>/<中身の名前>.config.ts)なら { ownerDir }(持ち主のフォルダが無ければ ownerDir: null = noOwner)。そうでなければ null */
 function baseSlot(root, overridePath) {
   const match = new RegExp(`^${OVERRIDE_ROOT}/([^/]+)/[^/]+\\.config\\.ts$`).exec(overridePath);
-  const ownerDir = match ? BASE_OVERRIDE_FOLDERS[match[1]] : undefined;
+  const ownerDir = match ? CONTENTS_OVERRIDE_FOLDERS[match[1]] : undefined;
   if (!ownerDir) return null;
   return existsSync(path.join(root, ownerDir)) ? { ownerDir } : { ownerDir: null };
 }
@@ -316,9 +320,36 @@ const ownerReadsOnly = {
   },
 };
 
+/** ドメインの config.ts が値で読んでよい指定子(自分の上書きは持ち主の判定で別に通す) */
+const CONFIG_VALUE_IMPORTS = ["@/lib/defineConfig", "zod"];
+
+const configImports = {
+  meta: {
+    type: "problem",
+    docs: { description: "ドメインの config.ts が読み込めるのは @/lib/defineConfig・自分の上書き・zod と型だけ(D28)" },
+    schema: [{ type: "object", properties: { root: { type: "string" } }, additionalProperties: false }],
+    messages: {
+      configImport:
+        '"{{source}}": ドメインの config.ts が値で読めるのは @/lib/defineConfig・自分の上書き・zod だけ(型は import type で可、D28)。値の中身はドメインのほかのファイルに置き、config.ts は値だけにする',
+    },
+  },
+  create(context) {
+    const root = rootOf(context);
+    const file = repoRelative(context.filename, root);
+    if (!/^src\/domains\/(?:.+\/)?config\.ts$/.test(file)) return {};
+    return moduleVisitors(({ node, source, typeOnly }) => {
+      if (typeOnly || CONFIG_VALUE_IMPORTS.includes(source)) return;
+      const override = asOverridePath(resolveImport(source, context.filename, root));
+      const slot = override ? overrideSlots(root).get(override) : null;
+      if (slot && stripExt(file) === stripExt(slot.owner)) return;
+      context.report({ node, messageId: "configImport", data: { source } });
+    });
+  },
+};
+
 const plugin = {
   meta: { name: "eslint-plugin-local-config-overrides", version: "1.0.0" },
-  rules: { "literal-only": literalOnly, "owner-reads-only": ownerReadsOnly },
+  rules: { "literal-only": literalOnly, "owner-reads-only": ownerReadsOnly, "config-imports": configImports },
 };
 
 export default plugin;

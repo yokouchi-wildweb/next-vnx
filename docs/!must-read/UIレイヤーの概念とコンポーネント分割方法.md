@@ -22,7 +22,7 @@
 | UI レイヤー | 役割 | 置き場 / 名前 | 公開契約 | フック | Server / Client |
 |---|---|---|---|---|---|
 | ページ | ルートの入口。loader を await し、セクションコンテナを配置する | `src/app/<route>/page.tsx`（1 行スイッチ）+ `_screen/<Name>Screen.tsx`（本体）+ `_screen/loader.ts` | Screen の入口と loader | ❌（サーバー側の処理は loader） | ✅ Server |
-| セクションコンテナ | **Screen が直接配置するコンポーネント**。hook と状態を握り、部品を組み立てる | `features/<domain>/components/<Name>`（`<Name>/index.tsx` または `<Name>.tsx`）。接尾辞なし（例: `Signup`、`AdminCouponList`） | トップレベルの props | ✅（hook はここで呼ぶ。client service の直叩きは禁止） | ⬜ 両対応（hook を使うなら Client） |
+| セクションコンテナ | **Screen が直接配置するコンポーネント**。hook と状態を握り、部品を組み立てる | `domains/<domain>/components/<Name>`（`<Name>/index.tsx` または `<Name>.tsx`）。接尾辞なし（例: `Signup`、`AdminCouponList`） | トップレベルの props | ✅（hook はここで呼ぶ。client service の直叩きは禁止） | ⬜ 両対応（hook を使うなら Client） |
 | 部品 | セクションコンテナの内側の要素。表示専用のものも、自己完結した操作を持つものもある | コンテナのディレクトリ内（`<Name>/<Part>.tsx`）、ドメイン共有なら `common/` | なし（契約外） | △（原則なし。自己完結するときだけ可、§5） | ⬜ 両対応 |
 
 ### 原則
@@ -31,7 +31,7 @@
 - **処理や状態を握るのはできるだけ上位**（セクションコンテナ）
 - **下位の要素で行う処理は上位から props で渡す**
 - **副作用（API 操作、通知表示など）をコンポーネントと混在させない**
-- **Screen が import してよいのは `features/<domain>/components/<Name>` まで**（部品を直接読まない。`pnpm test scripts/structure/routes/screens.test.mjs` が検査）
+- **Screen が import してよいのは `domains/<domain>/components/<Name>` まで**（部品を直接読まない。`pnpm test scripts/structure/routes/screens.test.mjs` が検査）
 
 ---
 
@@ -52,21 +52,23 @@ src/app/(user)/(protected)/wallet/[slug]/
 
 ```tsx
 // src/app/(user)/(protected)/wallet/[slug]/page.tsx
-export { WalletBalanceScreen as default } from "./_screen/WalletBalanceScreen";
+export { WalletBalanceScreen as default, generateMetadata } from "./_screen/WalletBalanceScreen";
 ```
 
-書けるセグメント設定(`preferredRegion` / `maxDuration`)は page.tsx に書きます(`dynamic`・`dynamicParams`・`fetchCache`・`revalidate`・`runtime` は cacheComponents と両立しないので書きません。lint `segment-config/cc-incompatible`)。`metadata` / `generateMetadata` は page.tsx に書くか、Screen 側に書いて `export { XScreen as default, metadata } from "./_screen/XScreen"` と一緒に re-export します。それ以外のロジック（JSX、セクションコンテナの import、`redirect` / `notFound`）は書きません（`pnpm test scripts/structure/routes/screens.test.mjs` が page.tsx を自動検出して検査。登録は不要）。
+書けるセグメント設定(`preferredRegion` / `maxDuration`)は page.tsx に書きます(`dynamic`・`dynamicParams`・`fetchCache`・`revalidate`・`runtime` は cacheComponents と両立しないので書きません。lint `segment-config/cc-incompatible`)。題名は Screen の `createScreen` の `metadata` に書き、page.tsx は Screen の `generateMetadata` を必ず一緒に re-export します(静的な `metadata` は page.tsx にも Screen にも書きません。断られた訪問者の応答に題名を出さないため)。それ以外のロジック（JSX、セクションコンテナの import、`redirect` / `notFound`）は書きません（`pnpm test scripts/structure/routes/screens.test.mjs` が page.tsx を自動検出して検査。登録は不要）。
+
+cacheComponents の 4 つの仕組みのうち、このリポが使う物と使わない物(離れた画面の保ち)とその理由は `src/lib/screens/README.md` の「Cache Components とこのリポ」にあります。
 
 ### `_screen/<Name>Screen.tsx`（ページ層の本体）
 
-Server Component。loader を await し、`UserPage` と `UserPageTitle`、セクションコンテナを並べるだけです。状態を持たず、hook を呼びません。
+Server Component。画面の作り手 `createScreen`(`@/wiring/screen`)1 つで書きます: `load` に同じルートの loader を渡し、`render` で `UserPage` と `UserPageTitle`、セクションコンテナを並べるだけです。本文(見出しを含む)と題名は loader(範囲とページの確かめ)が解けた後にだけ出ます。状態を持たず、hook を呼びません。
 
 ```tsx
 // src/app/(user)/(protected)/wallet/[slug]/_screen/WalletBalanceScreen.tsx
-export async function WalletBalanceScreen(props: ScreenProps<{ slug: string }>) {
-  const data = await loadWalletBalanceScreen(props); // 404 / 未ログインは loader が処理する
-
-  return (
+export const { Screen: WalletBalanceScreen, generateMetadata } = createScreen({
+  load: loadWalletBalanceScreen, // 404 / 未ログインは loader が処理する
+  metadata: (data) => ({ title: `${data.label}管理` }),
+  render: (data) => (
     <UserPage containerType="narrowStack">
       <Stack gap="lg">
         <UserPageTitle>{data.label}管理</UserPageTitle>
@@ -78,12 +80,12 @@ export async function WalletBalanceScreen(props: ScreenProps<{ slug: string }>) 
         />
       </Stack>
     </UserPage>
-  );
-}
+  ),
+});
 ```
 
 - `UserPage` が `<main>` を、`UserPageTitle` が `<h1>` を出力します（生の `<main>` / `<h1>` は書かない）
-- `mypage` 配下のように layout が `UserPage` / `Stack` / `PageTransition` を巻くグループでは、Screen は fragment を返します
+- `mypage` 配下のように layout が `UserPage` / `Stack` / `PageTransition` を巻くグループでは、Screen の `render` は fragment を返します
 - 1 ルートに Screen は必ず 1 つ。複数のセクションコンテナを並べてよい
 - hook や状態が要る部分は、セクションコンテナか `_screen/` の `"use client"` 部品に下ろします（例: `maintenance/_screen/MaintenanceAutoRedirect`、`logout/_screen/LogoutSection`）
 
@@ -122,7 +124,7 @@ loader の形を固定している理由:
 
 サーバー側ロジックの無いページ（法的文書、クライアントが hook で取るだけのページ）も access だけの loader を持ちます（ルート地図が全ページの守りの鎖を確かめるため）。
 
-具体的な規則（`server-only`、範囲の guard.ts、`createLoader` の access と key、主体 `ctx.user`、命名）・契約・下流の差し替え手順: `src/lib/screens/README.md`
+具体的な規則（`server-only`、範囲の guard.ts、`createLoader` の access と key、主体 `await getUser()`、命名）・契約・下流の差し替え手順: `src/lib/screens/README.md`
 
 ---
 
@@ -206,7 +208,7 @@ Screen が import するのは **セクションコンテナそのもの** で�
 
 複製してよいかの方針は [フォークでの拡張の方針](フォークでの拡張の方針_コピーと受け口の使い分け.md) を参照。ここでは複製できるようにするコンテナ側の条件を書きます。
 
-- `index.tsx` から部品を export する（部品は全部公開で、読むのは入口だけ。CLAUDE.md `core_ui`、lint `entry/only-entries`）。下流が `index.tsx` を `_components/` に複製したら、部品の import を入口（`@/features/core/wallet/components/WalletBalance`）へ向ける。無ければ上流へ `/order`
+- `index.tsx` から部品を export する（部品は全部公開で、読むのは入口だけ。CLAUDE.md `core_ui`、lint `entry/only-entries`）。下流が `index.tsx` を `_components/` に複製したら、部品の import を入口（`@/domains/core/wallet/components/WalletBalance`）へ向ける。無ければ上流へ `/order`
 - HTTP は hook 経由のみ。client service の直叩きは hook に昇格する
 - トップレベルの props（例: `WalletBalance` の `slug / phoneVerifiedAt / currentPhoneNumber / initialWallets`）は公開契約。追加は自由（§3 の `initial<Name>` も追加）、改名・必須化は `.notices` で通知
 

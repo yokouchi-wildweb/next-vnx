@@ -2,10 +2,13 @@
 
 import type { ReactNode } from "react";
 
+import { FrameParts } from "@/app/_layout/FrameParts";
+import { useFrameRootRef } from "@/lib/frameDims";
 import { useFrameAttributes } from "@/app/_layout/frame/useFrameAttributes";
 import { Flex } from "@/components/Layout/Flex";
 import { cn } from "@/lib/cn";
 
+import { adminOverlays } from "./extensions/adminOverlays";
 import { frameTable } from "./extensions/frameTable";
 import { useAdminLayoutStore } from "./stores/adminLayout";
 
@@ -29,6 +32,8 @@ export type AdminLayoutProps = {
 export function AdminLayout({ children, className }: AdminLayoutProps) {
   const { extraClassName } = useAdminLayoutStore();
   const frameAttributes = useFrameAttributes(frameTable);
+  // 外枠を frameDims に登録する(body 直下の部品が測るのはこの枠、D92)
+  const frameRootRef = useFrameRootRef();
 
   // ヘッダーの行の高さは端末ごとに決まった値(--admin-header-row-height)なので測らない。--app-header-height は
   // styles/core/frame.css が枠の根に同じ値で書く(行を隠す宣言のときは 0)。inline には書かない。
@@ -44,6 +49,7 @@ export function AdminLayout({ children, className }: AdminLayoutProps) {
       )}
       data-slot="admin-app-container"
       data-frame-root=""
+      ref={frameRootRef}
       {...frameAttributes}
     >
       {/* ヘッダー固定 + メイン領域は配下が独自にスクロールを担う土台。
@@ -58,6 +64,8 @@ export function AdminLayout({ children, className }: AdminLayoutProps) {
       <Flex direction="column" className="flex-1 min-h-0 overflow-clip pt-[var(--app-header-height,0px)]">
         {children}
       </Flex>
+      {/* 枠に重ねる部品(点 adminOverlays、各ドメインが差す。閉じたドメインの部品は門番が外す。上流の項目は 0) */}
+      <FrameParts items={adminOverlays} />
     </Flex>
   );
 }

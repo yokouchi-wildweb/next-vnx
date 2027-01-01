@@ -1,11 +1,12 @@
 // scripts/structure/role/overrides.mjs
-// fork の上書き（JSON の隣の <JSON の名前>.override.ts。例 coreRoles/user.role.override.ts・user.profile.override.ts）を読む。
+// fork の上書き（ロールの JSON の隣の <JSON の名前>.override.ts。例 coreRoles/user.role.override.ts）を読む。
+// プロフィールの登録の上書き entity.override.ts はドメインの生成器の側(scripts/structure/domain/domain/declarationOf.mjs の profileOverrideOf、D376)。
 // 宣言と同じく TypeScript の構文木で字面を読み、実行しない。形:
 //   import type { RoleOverride } from "../types";
 //   export const override: RoleOverride = { hasProfile: true };
 // 不在と空（空白とコメントだけ）は上書きなし（下の Tier が親の上書きを空にしてよい）。
-// 書けるキーは宣言(user の coreRoleDefinitions / roleDefinitions・userProfile の profileDefinitions の overrideOf)。
-// core ロールの enabled・表の形を変える fields は宣言に無いので書けない。上書きの正: src/features/core/user/README.md
+// 書けるキーは宣言(user の coreRoleDefinitions / roleDefinitions の overrideOf)。
+// core ロールの enabled は宣言に無いので書けない。上書きの正: src/domains/core/user/README.md
 
 import fs from "fs";
 import path from "path";
@@ -15,24 +16,15 @@ import { overrideKeysOf } from "../../../src/lib/districtMap/node.mjs";
 import { isBlankSource } from "../extensions/overrides.mjs";
 
 const isString = (value) => typeof value === "string";
-const isStringArray = (value) => Array.isArray(value) && value.every(isString);
 
-// 書いてよい鍵は宣言から読む(user / userProfile の extensionPoints.ts の overrides の点)。ここは鍵ごとの値の検査だけを持つ
+// 書いてよい鍵は宣言から読む(user の extensionPoints.ts の overrides の点)。ここは鍵ごとの値の検査だけを持つ
 const VALUE_CHECKS = {
   label: { check: (value) => isString(value) && value.length > 0, expected: "空でない文字列" },
   hasProfile: { check: (value) => typeof value === "boolean", expected: "true か false" },
   enabled: { check: (value) => typeof value === "boolean", expected: "true か false" },
-  tags: {
-    check: (value) => typeof value === "object" && value !== null && !Array.isArray(value) && Object.values(value).every(isStringArray),
-    expected: "{ タグ名: [項目名, ...] }",
-  },
-  searchFields: { check: isStringArray, expected: "文字列の配列" },
-  // 中身は checks の auditIssues が上書き後の値で見る
-  audit: { check: (value) => typeof value === "object" && value !== null && !Array.isArray(value), expected: "{ targetType, actionPrefix, ... }" },
 };
 
-const USER_DECLARATION = "src/features/core/user/extensionPoints.ts";
-const PROFILE_DECLARATION = "src/features/core/userProfile/extensionPoints.ts";
+const USER_DECLARATION = "src/domains/core/user/extensionPoints.ts";
 
 /**
  * 宣言の鍵 → { 鍵: 値の検査 }。値の検査の無い鍵を宣言が開けたら止める(検査されない値を通さない)
@@ -108,9 +100,6 @@ function readOverrideOf(dir, jsonName, keys) {
 export const readRoleOverride = ({ dir, fileName, isCore }) =>
   readOverrideOf(dir, fileName, keysOf(USER_DECLARATION, isCore ? "coreRoleDefinitions" : "roleDefinitions"));
 
-/** @returns {{ override: object, problems: string[] }} jsonName = user.profile.json など */
-export const readProfileOverride = (profilesDir, jsonName) => readOverrideOf(profilesDir, jsonName, keysOf(PROFILE_DECLARATION, "profileDefinitions"));
-
 /** 検査の後で読む所（一覧の書き出し・操作コマンド）: 問題があれば例外にして上書きを返す */
 export function requireOverride({ override, problems }) {
   if (problems.length > 0) throw new Error(problems.join("\n"));
@@ -123,6 +112,52 @@ export function removeOverride(dir, jsonName) {
   if (!fs.existsSync(filePath)) return false;
   fs.unlinkSync(filePath);
   return true;
+}
+
+/**
+ * ロールの上書きに鍵を 1 つ書く(fork で親の持ち物のロールの JSON を変える所。JSON は書かない)。無い・空のファイルは型の import と一緒に作る、
+ * 既にあればその鍵の値だけを構文木の場所で置き換えるか末尾に足す(ほかの鍵・コメントはそのまま)。書く前に検査する
+ * @param {import("./rolePaths.mjs").RoleFile} file
+ * @param {string} key
+ * @param {boolean | string} value
+ * @returns {string} 書いたファイル名
+ */
+export function writeRoleOverrideKey(file, key, value) {
+  const typeName = file.isCore ? "CoreRoleOverride" : "RoleOverride";
+  const fileName = overrideFileName(file.fileName);
+  const filePath = path.join(file.dir, fileName);
+  const literal = JSON.stringify(value);
+  const text = fs.existsSync(filePath) ? fs.readFileSync(filePath, "utf8") : "";
+  let next;
+  if (isBlankSource(text)) {
+    next = `import type { ${typeName} } from "../types";\n\nexport const override: ${typeName} = { ${key}: ${literal} };\n`;
+  } else {
+    const source = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+    let object = null;
+    for (const statement of source.statements) {
+      if (!ts.isVariableStatement(statement)) continue;
+      for (const d of statement.declarationList.declarations) {
+        let init = d.initializer;
+        while (init && (ts.isAsExpression(init) || ts.isSatisfiesExpression(init) || ts.isParenthesizedExpression(init))) init = init.expression;
+        if (d.name.getText() === "override" && init && ts.isObjectLiteralExpression(init)) object = init;
+      }
+    }
+    if (!object) throw new Error(`[${fileName}] export const override = { … } が読めないので書けません。直してから実行してください`);
+    const property = object.properties.find((p) => ts.isPropertyAssignment(p) && p.name.getText().replace(/^["']|["']$/g, "") === key);
+    if (property && ts.isPropertyAssignment(property)) {
+      next = text.slice(0, property.initializer.getStart()) + literal + text.slice(property.initializer.getEnd());
+    } else if (object.properties.length === 0) {
+      next = text.slice(0, object.getStart()) + `{ ${key}: ${literal} }` + text.slice(object.getEnd());
+    } else {
+      const last = object.properties[object.properties.length - 1];
+      const hasComma = object.properties.hasTrailingComma;
+      const at = hasComma ? text.indexOf(",", last.getEnd()) + 1 : last.getEnd();
+      next = text.slice(0, at) + `${hasComma ? "" : ","} ${key}: ${literal}` + text.slice(at);
+    }
+  }
+  requireOverride(parseOverride(fileName, next, keysOf(USER_DECLARATION, file.isCore ? "coreRoleDefinitions" : "roleDefinitions")));
+  fs.writeFileSync(filePath, next);
+  return fileName;
 }
 
 export { overrideFileName };

@@ -14,7 +14,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { createApiRoute } from "@/wiring/apiRoute";
-import { confirmPaidyPayment } from "@/features/core/purchaseRequest/services/server/payment/paidy/confirmPaidyPayment";
+import { confirmPaidyPayment } from "@/domains/core/purchaseRequest/services/server/payment/paidy/confirmPaidyPayment";
 
 type Params = { id: string };
 
@@ -32,6 +32,8 @@ const ConfirmBodySchema = z.object({
 export const POST = createApiRoute<Params, unknown, "authenticated">(
   {
     operation: "POST /api/wallet/purchase/[id]/paidy/confirm",
+    // 進行中の Paidy の支払いの完了は止めない: 厳しい段でも通す（止めると支払い済みの購入が完了しない。D24）
+    maintenance: "always",
     operationType: "write",
     access: "authenticated",
   },

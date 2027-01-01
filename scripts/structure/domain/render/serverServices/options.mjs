@@ -1,4 +1,4 @@
-// drizzleBase.ts / firestoreBase.ts の createCrudService オプションの組み立てと直列化。
+// <登録名>Base.ts の createCrudService オプションの組み立てと直列化。
 // 関係の各スニペットは relations/ が作り、ここでオプションリテラル（Firestore 用 __serviceOptions__）と
 // テンプレートの __belongsToManyRelations__（Drizzle 用。baseOptions に続く relations の行）にまとめる
 
@@ -12,7 +12,7 @@ import {
   buildHasManyRelationsSnippets,
 } from "./relations/withRelations.mjs";
 
-/** domain.json の基本設定 → createCrudService のオプション（JSON で書ける部分） */
+/** 登録の entity.json の基本設定 → createCrudService のオプション（JSON で書ける部分） */
 export function collectBaseServiceOptions(config) {
   if (!config) return {};
   const dbEngine = config.dbEngine || "";
@@ -75,7 +75,7 @@ function formatAllRelationsLiteral(relations) {
  */
 export function composeServiceOptions(workspace, config, pascal, camel) {
   const relations = {
-    belongsToMany: buildBelongsToManySnippets(config, pascal, camel),
+    belongsToMany: buildBelongsToManySnippets(workspace, config, camel),
     belongsToRelations: buildBelongsToRelationsSnippets(workspace, config, pascal, camel),
     belongsToManyObjectRelations: buildBelongsToManyObjectRelationsSnippets(workspace, config, pascal, camel),
     countableRelations: buildCountableRelationsSnippets(workspace, config, pascal, camel),

@@ -7,6 +7,6 @@ import "server-only";
 
 import { extend as extendRoot } from "@/app/guard";
 
-export const { guard, createLoader, extend } = extendRoot({
+export const { Guard, createLoader, guardMetadata, extend } = extendRoot({
   access: { roles: ["debugger"], roleCategories: ["admin"] }, // = ADMIN_OR_DEBUGGER_RULE(ルート地図が字面で読むため値で書く)
 });

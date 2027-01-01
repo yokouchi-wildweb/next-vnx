@@ -2,15 +2,15 @@
 
 ## Overview
 
-- 主ドメインの 1 行に属する従属ドメインの行の集まりを、主のレコード上の「列でない配列」として読み書きする（例: 商品の 1 行に属するギャラリー画像の行）。書き込みは主の保存と同じ TX で従属のサービスを通して差分同期し、読み出しでは並び順の配列を全件載せる。指定しないサービスの挙動は変わらない（Drizzle のみ）。
+- 主の登録の 1 行に属する従属の登録の行の集まりを、主のレコード上の「列でない配列」として読み書きする（例: 商品の 1 行に属するギャラリー画像の行）。書き込みは主の保存と同じ TX で従属のサービスを通して差分同期し、読み出しでは並び順の配列を全件載せる。指定しないサービスの挙動は変わらない（Drizzle のみ）。
 - 使う時・直す時の決まりは札 .claude/rules/items/lib/crud.md にある
 
 ### 呼び名と API 名
 
 | 呼び名 | API |
 |--------|-----|
-| 主ドメイン | `collections` を指定したサービス |
-| 従属ドメイン | `CrudCollectionConfig.service` が返すサービス（`createCrudService` の戻り値でよい） |
+| 主の登録 | `collections` を指定したサービス |
+| 従属の登録 | `CrudCollectionConfig.service` が返すサービス（`createCrudService` の戻り値でよい） |
 | 集まり（の項目） | `CrudCollectionConfig`（主のレコード上のフィールド名 = `fieldName`） |
 | 集まりの値 | `CollectionValue`（`valueColumn` の値。`string \| number`） |
 | 差分同期 | `syncCollection` / `createCrudService` の create・update・upsert |
@@ -105,11 +105,11 @@ sql`select p.id, coalesce(${firstInCollectionForAlias(galleryCollection, "p")}, 
 
 ### 生成器からの配線
 
-- domain.json の主の集まりの項目（`fieldType: "mediaCollection"`、[src/features/README.md](../../../features/README.md)「主の集まりの項目（mediaCollection）」）から、`pnpm generate domain` が従属の domain.json（無いときだけ）・主の `services/server/collections.ts`（`collections: CrudCollectionConfig[]`、毎回上書き）・主のスキーマ / モデル / フォームを生成する
-  - `fieldName` = 項目名（domain.json に書いたまま）、`service` = 従属の `<child>Service` の遅延 import、`parentColumn` / `valueColumn` / `sortColumn` = 従属の主への参照列 / `file` 列 / `sortOrderField`、`maxItems` = `collection.maxItems`、`minItems` = required なら 1、`duplicate` = `collection.duplicate`
-- 生成の drizzleBase.ts は `import { collections } from "./collections"` して `createCrudService` の options に `collections` を渡す
-- drizzleBase.ts を手書きする主（`generate: false` のドメイン）は、この 2 行を自分で足す（渡し忘れは `pnpm test scripts/structure/registry/collectionWiring/collectionWiring.test.mjs` が見つける）
-- 突き合わせ: `pnpm test scripts/structure/registry/collectionWiring/collectionWiring.test.mjs` が、全 domain.json の集まりの項目と、serviceRegistry から読み込んだ主のサービスの `collectionFields` を比べる（渡し忘れ・余分を主と項目で出す。DB 未設定でも走る）
+- 主の登録の entity.json の集まりの項目（`fieldType: "mediaCollection"`、[src/domains/README.md](../../../domains/README.md)「主の集まりの項目（mediaCollection）」）から、`pnpm generate domain` が従属の宣言（`domain.json` と `entities/<従属>/entity.json`、無いときだけ）・主の `services/server/<登録名>Collections.ts`（`collections: CrudCollectionConfig[]`、毎回上書き）・主のスキーマ / モデル / フォームを生成する
+  - `fieldName` = 項目名（entity.json に書いたまま）、`service` = 従属の `<child>Service` の遅延 import、`parentColumn` / `valueColumn` / `sortColumn` = 従属の主への参照列 / `file` 列 / `sortOrderField`、`maxItems` = `collection.maxItems`、`minItems` = required なら 1、`duplicate` = `collection.duplicate`
+- 生成の `<登録名>Base.ts` は `import { collections } from "./<登録名>Collections"` して `createCrudService` の options に `collections` を渡す
+- `<登録名>Base.ts` を手書きする主（`generate: false` のドメイン）は、この 2 行を自分で足す（渡し忘れは `pnpm test scripts/structure/registry/collectionWiring/collectionWiring.test.mjs` が見つける）
+- 突き合わせ: `pnpm test scripts/structure/registry/collectionWiring/collectionWiring.test.mjs` が、全登録の entity.json の集まりの項目と、serviceRegistry から読み込んだ主のサービスの `collectionFields` を比べる（渡し忘れ・余分を主と項目で出す。DB 未設定でも走る）
 - 生成器を使わないドメインは、手書きのサービスで `createCrudService` に `collections` を渡す（宣言の形は同じ `CrudCollectionConfig`）
 
 ### 既存の mediaUploaderMulti 列からの移行
@@ -161,7 +161,7 @@ sql`select p.id, coalesce(${firstInCollectionForAlias(galleryCollection, "p")}, 
 - 集まりごとに呼び出し 1 回で 1 クエリ（主の id の IN）。呼び出し元の tx の外（`db`）で読む。複製の 1 段目の読み出しも同じ
 - TS 側の先頭 1 件は配列の `[0]`
 - 他ドメインの withRelations で埋め込まれた主の行（belongsTo / hasMany / belongsToMany、深さ 2 まで）にも、主の読み出しと同じ規則（全件・並び順・従属が無ければ `[]`）で集まりの配列を載せる
-  - 埋め込む側のサービスは主のサービスを読まないので、表に集まりを登録して引く: 主の `entities/drizzle.ts` の `defineTableCollections(<Domain>Table, () => import("@/features/<domain>/services/server/collections").then((m) => m.collections))`（`pnpm generate domain` が出す。遅延 import = drizzle.ts ↔ collections.ts ↔ 従属の表の循環を避ける）。主のサービス（`createCrudService` の `collections`）を作ったときも同じ表に登録する
+  - 埋め込む側のサービスは主のサービスを読まないので、表に集まりを登録して引く: 主の `entities/drizzle.ts` の `defineTableCollections(<Domain>Table, () => import("@/domains/<domain>/services/server/collections").then((m) => m.collections))`（`pnpm generate domain` が出す。遅延 import = drizzle.ts ↔ collections.ts ↔ 従属の表の循環を避ける）。主のサービス（`createCrudService` の `collections`）を作ったときも同じ表に登録する
   - 埋め込んだ行の集まりは、リレーション 1 つ・深さ 1 つごとに、集まり 1 つにつき 1 クエリ（埋め込んだ主の id の IN）。登録の無い表の埋め込みはクエリも動きも変わらない
   - `entities/drizzle.ts` を手書きする主は、この 1 行を自分で足す（`pnpm test scripts/structure/registry/collectionWiring/collectionWiring.test.mjs` が、サービスを読まずに表の登録があるかを確かめる）。無いと、主のサービスを読まない画面の埋め込みで配列が欠ける
   - 埋め込みの配列は全件（先頭だけの省略はしない）なので、埋め込んだ行から作ったフォームを保存しても集まりは減らない

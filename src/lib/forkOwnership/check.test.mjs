@@ -29,6 +29,8 @@ const lineageOf = (/** @type {CheckResult} */ result) => ("lineage" in result ? 
 
 // 走らせるのは pnpm workflow ownership check の入口(cli.mjs は読み込んだだけでは走らない。runOwnershipCheckCli を呼ぶ)
 const CLI = resolve(import.meta.dirname, "../../../scripts/workflow/ownership/check.mjs");
+// 台帳の行を足す道具(/flux が区間の commit の前に走らせる。src → scripts の import はしない: 子の node で走らせる)
+const LEDGER_CLI = resolve(import.meta.dirname, "../../../scripts/workflow/notices/ledger.mjs");
 const cli = (/** @type {string} */ cwd, /** @type {string[]} */ ...args) => spawnSync(process.execPath, [CLI, "--no-self", ...args], { cwd, env: ENV, encoding: "utf8" });
 
 describe("pnpm workflow ownership check", () => {
@@ -39,8 +41,8 @@ describe("pnpm workflow ownership check", () => {
     closeTmp();
   });
 
-  describe("緊急修正の pick(台帳の picked:)", () => {
-    const CORE = "src/features/core/user/multi.ts";
+  describe("上流の版と同じ中身(D479: 基準・基準 + 台帳の picked:・基準から親の先端までの版)", () => {
+    const CORE = "src/domains/core/user/multi.ts";
     const LINES = ["one", "two", "three", "four", "five", "six", "seven", "eight"];
     const render = (/** @type {string[]} */ lines) => `${lines.join("\n")}\n`;
 
@@ -72,7 +74,8 @@ describe("pnpm workflow ownership check", () => {
       const result = runCheck(fork);
       assert.equal(result.status, "pass");
       assert.equal(result.base, base);
-      assert.equal(result.entries.find((entry) => entry.path === CORE)?.reason, "picked");
+      const entry = result.entries.find((x) => x.path === CORE);
+      assert.equal(entry?.reason, "upstream-version");
     });
 
     test("台帳に picked: が無ければ受け口の外の違反", () => {
@@ -88,7 +91,7 @@ describe("pnpm workflow ownership check", () => {
       commitAll(fork, "replaced by the upstream's version at the pick");
       const result = runCheck(fork);
       assert.equal(result.status, "pass");
-      assert.equal(result.entries.find((entry) => entry.path === CORE)?.reason, "picked");
+      assert.equal(result.entries.find((entry) => entry.path === CORE)?.reason, "upstream-version");
     });
 
     test("pick が変えたファイルが上流のどれかの版(間の版)と同じ中身なら合格(hotfixApply が触っていないファイルを置き換えた形)", () => {
@@ -97,7 +100,7 @@ describe("pnpm workflow ownership check", () => {
       commitAll(fork, "the upstream's between version");
       const result = runCheck(fork);
       assert.equal(result.status, "pass");
-      assert.equal(result.entries.find((entry) => entry.path === CORE)?.reason, "picked");
+      assert.equal(result.entries.find((entry) => entry.path === CORE)?.reason, "upstream-version");
     });
 
     test("pick の後に fork が更に変えたら違反", () => {
@@ -107,6 +110,28 @@ describe("pnpm workflow ownership check", () => {
       const result = runCheck(fork);
       assert.equal(result.status, "fail");
       assert.equal(result.entries.find((entry) => entry.path === CORE)?.reason, "outside-intake");
+    });
+
+    test("pick が無くても、基準から親の先端までの版と同じ中身は合格 / 基準より古い版と同じ中身は違反", () => {
+      const parent = makeParent();
+      write(parent, CORE, render(["old", ...LINES.slice(1)]));
+      commitAll(parent, "older");
+      write(parent, CORE, render(LINES));
+      commitAll(parent, "base version");
+      const fork = makeFork(parent);
+      write(parent, CORE, render(["LATER", ...LINES.slice(1)]));
+      commitAll(parent, "later");
+      git(fork, "fetch", "-q", "upstream");
+      write(fork, CORE, render(["LATER", ...LINES.slice(1)]));
+      commitAll(fork, "took the later upstream version by hand");
+      const later = runCheck(fork);
+      assert.equal(later.status, "pass");
+      assert.equal(later.entries.find((entry) => entry.path === CORE)?.reason, "upstream-version", "親の先端までの版");
+      write(fork, CORE, render(["old", ...LINES.slice(1)]));
+      commitAll(fork, "the version older than the base");
+      const older = runCheck(fork);
+      assert.equal(older.status, "fail");
+      assert.equal(older.entries.find((entry) => entry.path === CORE)?.reason, "outside-intake", "基準より古い版は数えない");
     });
   });
 
@@ -122,12 +147,12 @@ describe("pnpm workflow ownership check", () => {
     const parent = makeParent();
     assert.deepEqual(forkAddedFiles(parent), { status: "tier1", added: new Set() });
     const fork = makeFork(parent);
-    write(fork, "src/features/core/user/user.ts", "export const user = 2;\n");
+    write(fork, "src/domains/core/user/user.ts", "export const user = 2;\n");
     commitAll(fork, "edit upstream file");
     const result = forkAddedFiles(fork, { fetch: false });
     assert.equal(result.status, "ok");
     assert.equal(result.base, git(fork, "rev-parse", "upstream/main").trim());
-    assert.deepEqual([...result.added].sort(), [`.notices/applied/${FORK_ID}.md`, "src/features/game/game.ts"]);
+    assert.deepEqual([...result.added].sort(), [`.notices/applied/${FORK_ID}.md`, "src/domains/game/game.ts"]);
     git(fork, "remote", "remove", "upstream");
     assert.equal(forkAddedFiles(fork, { fetch: false }).status, "unverified");
   });
@@ -170,11 +195,11 @@ describe("pnpm workflow ownership check", () => {
     /** 受け口・wiring・route の隣・scripts の項目を持つ親 */
     function parentWithPlaces() {
       const parent = makeParent();
-      write(parent, "src/lib/forkOwnership/intake.txt", `${readFileSync(join(parent, "src/lib/forkOwnership/intake.txt"), "utf8")}edit src/features/core/setting/fields/**  # 受け口\n`);
-      write(parent, "src/features/core/setting/extensionPoints.ts", 'export const extensionPoints = { fields: { dir: "fields", export: "field", type: { from: "@/t", name: "T" }, side: "server" } };\n');
-      write(parent, "src/features/core/setting/fields/a.ts", "export const field = 1;\n");
+      write(parent, "src/lib/forkOwnership/intake.txt", `${readFileSync(join(parent, "src/lib/forkOwnership/intake.txt"), "utf8")}edit src/domains/core/setting/fields/**  # 受け口\n`);
+      write(parent, "src/domains/core/setting/extensionPoints.ts", 'export const extensionPoints = { fields: { change: "add", dir: "fields", export: "field", type: { from: "@/t", name: "T" }, side: "server" } };\n');
+      write(parent, "src/domains/core/setting/fields/a.ts", "export const field = 1;\n");
       write(parent, "src/wiring/apiRoute.ts", "export const x = 1;\n");
-      write(parent, "src/wiring/dbAgent/index.ts", "export const x = 1;\n");
+      write(parent, "src/wiring/oldBundle/index.ts", "export const x = 1;\n");
       write(parent, "src/app/(user)/_layout/Header/index.tsx", "export const Header = 1;\n");
       commitAll(parent, "places");
       return parent;
@@ -182,35 +207,35 @@ describe("pnpm workflow ownership check", () => {
 
     test("同じ単位の追加(.ts と .tsx・ファイルとフォルダ、受け口・wiring・route の隣)と自分の項目への override は違反(1)", () => {
       const fork = makeFork(parentWithPlaces());
-      write(fork, "src/features/core/setting/fields/a.tsx", "export const field = 2;\n");
+      write(fork, "src/domains/core/setting/fields/a.tsx", "export const field = 2;\n");
       write(fork, "src/wiring/apiRoute.tsx", "export const x = 2;\n");
-      write(fork, "src/wiring/dbAgent.ts", "export const x = 2;\n");
+      write(fork, "src/wiring/oldBundle.ts", "export const x = 2;\n");
       write(fork, "src/app/(user)/_layout/Header.tsx", "export const Header = 2;\n");
-      write(fork, "src/features/core/setting/fields/mine.ts", "export const field = 3;\n");
-      write(fork, "src/features/core/setting/fields/mine.override.ts", "export const override = {};\n");
+      write(fork, "src/domains/core/setting/fields/mine.ts", "export const field = 3;\n");
+      write(fork, "src/domains/core/setting/fields/mine.override.ts", "export const override = {};\n");
       commitAll(fork, "clash");
       const result = runCheck(fork);
       assert.equal(result.status, "fail");
       const reasonOf = (/** @type {string} */ path) => result.entries.find((entry) => entry.path === path)?.reason;
-      for (const path of ["src/features/core/setting/fields/a.tsx", "src/wiring/apiRoute.tsx", "src/wiring/dbAgent.ts", "src/app/(user)/_layout/Header.tsx"]) {
+      for (const path of ["src/domains/core/setting/fields/a.tsx", "src/wiring/apiRoute.tsx", "src/wiring/oldBundle.ts", "src/app/(user)/_layout/Header.tsx"]) {
         assert.equal(reasonOf(path), "unit-clash", path);
       }
-      assert.equal(result.entries.find((entry) => entry.path === "src/wiring/dbAgent.ts")?.clash, "src/wiring/dbAgent/index.ts");
-      assert.equal(reasonOf("src/features/core/setting/fields/mine.override.ts"), "override-own");
-      assert.equal(reasonOf("src/features/core/setting/fields/mine.ts"), "added");
+      assert.equal(result.entries.find((entry) => entry.path === "src/wiring/oldBundle.ts")?.clash, "src/wiring/oldBundle/index.ts");
+      assert.equal(reasonOf("src/domains/core/setting/fields/mine.override.ts"), "override-own");
+      assert.equal(reasonOf("src/domains/core/setting/fields/mine.ts"), "added");
       assert.deepEqual(result.middleTier, []);
       const out = cli(fork);
       assert.equal(out.status, 1);
-      assert.match(out.stdout, /\[unit-clash\] src\/wiring\/dbAgent\.ts\(基準の src\/wiring\/dbAgent\/index\.ts と同じ単位\)/);
+      assert.match(out.stdout, /\[unit-clash\] src\/wiring\/oldBundle\.ts\(基準の src\/wiring\/oldBundle\/index\.ts と同じ単位\)/);
     });
 
     test("正しい形(印なしの新しい名前・.replace・上流の項目への override)は合格(0)", () => {
       const fork = makeFork(parentWithPlaces());
-      write(fork, "src/features/core/setting/fields/mine.ts", "export const field = 3;\n");
-      write(fork, "src/features/core/setting/fields/a.override.ts", "export const override = {};\n");
+      write(fork, "src/domains/core/setting/fields/mine.ts", "export const field = 3;\n");
+      write(fork, "src/domains/core/setting/fields/a.override.ts", "export const override = {};\n");
       write(fork, "src/wiring/mine.ts", "export const x = 2;\n");
       write(fork, "src/app/(user)/_layout/Header.replace.tsx", "export const Header = 2;\n");
-      write(fork, "src/features/shop/scripts/tasks/mine.ts", "export const task = 2;\n");
+      write(fork, "src/domains/shop/scripts/tasks/mine.ts", "export const task = 2;\n");
       commitAll(fork, "plain");
       const result = runCheck(fork);
       assert.equal(result.status, "pass", JSON.stringify(violationsOf(result)));
@@ -284,7 +309,7 @@ describe("pnpm workflow ownership check", () => {
 
   test("受け口の外の書き換え・削除・祖先 lib への追加は違反(1)、許可の下書きが付く", () => {
     const fork = makeFork(makeParent());
-    write(fork, "src/features/core/user/user.ts", "export const user = 2;\n");
+    write(fork, "src/domains/core/user/user.ts", "export const user = 2;\n");
     write(fork, "src/lib/crud/extra.ts", "export const extra = 1;\n");
     rmSync(join(fork, ".notices/20260101-000000-inherited.md"));
     commitAll(fork, "outside");
@@ -294,12 +319,12 @@ describe("pnpm workflow ownership check", () => {
       result.entries.filter((entry) => entry.verdict === "violation").map((entry) => [entry.path, entry.reason]).sort(),
       [
         [".notices/20260101-000000-inherited.md", "deleted"],
-        ["src/features/core/user/user.ts", "outside-intake"],
+        ["src/domains/core/user/user.ts", "outside-intake"],
         ["src/lib/crud/extra.ts", "inside-unit-add"],
       ],
     );
     const draft = result.entries.find((entry) => entry.reason === "outside-intake")?.permitDraft ?? "";
-    assert.match(draft, /^src\/features\/core\/user\/user\.ts upreq:<依頼の番号> base:[0-9a-f]{40} head:[0-9a-f]{40}  # <理由>$/);
+    assert.match(draft, /^src\/domains\/core\/user\/user\.ts upreq:<依頼の番号> base:[0-9a-f]{40} head:[0-9a-f]{40}  # <理由>$/);
     const out = cli(fork);
     assert.equal(out.status, 1);
     assert.match(out.stdout, /違反 3 件/);
@@ -307,11 +332,11 @@ describe("pnpm workflow ownership check", () => {
 
   test("core への追加は core-add で違反(Tier1 の版に無いファイルでも中間 Tier の物にしない)、一時許可で通る", () => {
     const fork = makeFork(makeParent());
-    write(fork, "src/features/core/user/mine.ts", "export const mine = 1;\n");
+    write(fork, "src/domains/core/user/mine.ts", "export const mine = 1;\n");
     commitAll(fork, "core add");
     const result = runCheck(fork);
     assert.equal(result.status, "fail");
-    const entry = result.entries.find((item) => item.path === "src/features/core/user/mine.ts");
+    const entry = result.entries.find((item) => item.path === "src/domains/core/user/mine.ts");
     assert.ok(entry);
     assert.equal(entry.reason, "core-add");
     const line = (entry.permitDraft ?? "").replace("<依頼の番号>", "20261029-120000-core-add").replace("<理由>", "移すまで");
@@ -352,7 +377,7 @@ describe("pnpm workflow ownership check", () => {
 
   test("下書きの指紋で一時許可を書けば合格(permitted)、その後に書き換えると許可し直し", () => {
     const fork = makeFork(makeParent());
-    write(fork, "src/features/core/user/user.ts", "export const user = 2;\n");
+    write(fork, "src/domains/core/user/user.ts", "export const user = 2;\n");
     commitAll(fork, "outside");
     const draft = ran(runCheck(fork)).entries.find((entry) => entry.reason === "outside-intake")?.permitDraft ?? "";
     const line = draft.replace("<依頼の番号>", "20261029-120000-user-hook").replace("<理由>", "フック待ち");
@@ -362,17 +387,17 @@ describe("pnpm workflow ownership check", () => {
     assert.equal(permitted.status, "pass");
     assert.equal(permitted.counts.permitted, 1);
 
-    write(fork, "src/features/core/user/user.ts", "export const user = 3;\n");
+    write(fork, "src/domains/core/user/user.ts", "export const user = 3;\n");
     commitAll(fork, "edit again");
     const refreshed = runCheck(fork);
     assert.equal(refreshed.status, "fail");
-    assert.equal(refreshed.entries.find((entry) => entry.path === "src/features/core/user/user.ts")?.permit, "refresh");
+    assert.equal(refreshed.entries.find((entry) => entry.path === "src/domains/core/user/user.ts")?.permit, "refresh");
   });
 
   test("親が resolves: でその依頼を解決した notice を出すと、取り込んだ fork の一時許可が失効する", () => {
     const parent = makeParent();
     const fork = makeFork(parent);
-    write(fork, "src/features/core/user/user.ts", "export const user = 2;\n");
+    write(fork, "src/domains/core/user/user.ts", "export const user = 2;\n");
     commitAll(fork, "outside");
     const draft = ran(runCheck(fork)).entries.find((entry) => entry.reason === "outside-intake")?.permitDraft ?? "";
     write(fork, `.fork-ownership/${FORK_ID}.permits.txt`, `${draft.replace("<依頼の番号>", "20261029-120000-user-hook").replace("<理由>", "待ち")}\n`);
@@ -387,7 +412,7 @@ describe("pnpm workflow ownership check", () => {
     commitAll(fork, "ledger");
     const result = runCheck(fork);
     assert.equal(result.status, "fail");
-    assert.equal(result.entries.find((entry) => entry.path === "src/features/core/user/user.ts")?.permit, "expired-resolved");
+    assert.equal(result.entries.find((entry) => entry.path === "src/domains/core/user/user.ts")?.permit, "expired-resolved");
   });
 
   test("Tier1 でないのに親の remote が無い → 未検証(2)", () => {
@@ -436,6 +461,29 @@ describe("pnpm workflow ownership check", () => {
     assert.equal(runCheck(fork).status, "pass");
   });
 
+  test("notice の無い末尾の区間の台帳の行(tail-<sha>、pnpm workflow notices ledger --tail): 合格、Tier1 の版 = その upstream:", () => {
+    const parent = makeParent();
+    const fork = makeFork(parent);
+    write(parent, ".notices/20261124-000000-last.md", "# DOWNSTREAM NOTICE id:20261124-000000-last\n");
+    commitAll(parent, "last notice");
+    git(fork, "fetch", "-q", "upstream");
+    git(fork, "merge", "-q", "--no-edit", "upstream/main");
+    recordLedger(fork, "20261124-000000-last");
+    commitAll(fork, "segment");
+    write(parent, "src/lib/crud/index.ts", "export const crud = 2;\n");
+    commitAll(parent, "tail: no notice");
+    const tail = git(parent, "rev-parse", "HEAD").trim();
+    git(fork, "fetch", "-q", "upstream");
+    git(fork, "merge", "-q", "--no-edit", "upstream/main");
+    const ledger = spawnSync(process.execPath, [LEDGER_CLI, "--upstream=upstream/main", "--tail"], { cwd: fork, env: ENV, encoding: "utf8" });
+    assert.equal(ledger.status, 0, ledger.stdout + ledger.stderr);
+    assert.match(readFileSync(join(fork, `.notices/applied/${FORK_ID}.md`), "utf8"), new RegExp(`^- id:tail-${tail.slice(0, 9)} \\|.*upstream:${tail} \\| relay:none`, "m"));
+    commitAll(fork, "tail segment");
+    const result = ran(runCheck(fork));
+    assert.equal(result.status, "pass", JSON.stringify(violationsOf(result)));
+    assert.equal(result.tier1.sha, tail);
+  });
+
   /** 下の Tier を作る: 親を clone、名前の宣言と、取り込んだ親の版を upstream: に書いた台帳 */
   const makeTier = (/** @type {string} */ upper, /** @type {string} */ name) => {
     const root = join(tmpRoot(), `${name}-${nextId()}`);
@@ -451,26 +499,26 @@ describe("pnpm workflow ownership check", () => {
   test("多段(D29/D34): 台帳の upstream: を .notices/applied/ の無い版までたどり、中間 Tier の物の書き換え・削除は合格(参考)", () => {
     const tier1 = makeParent();
     const tier2 = makeFork(tier1); // game.ts を足した中間 Tier(名前 child)
-    write(tier2, "src/features/game/rules.ts", "export const rules = 1;\n");
+    write(tier2, "src/domains/game/rules.ts", "export const rules = 1;\n");
     commitAll(tier2, "tier2 more");
     const tier1Sha = git(tier2, "rev-parse", "upstream/main").trim();
 
     const tier3 = makeTier(tier2, "grandchild");
-    write(tier3, "src/features/game/game.ts", "export const game = 3;\n"); // 中間 Tier の物の書き換え
-    git(tier3, "rm", "-q", "src/features/game/rules.ts"); // 中間 Tier の物の削除
+    write(tier3, "src/domains/game/game.ts", "export const game = 3;\n"); // 中間 Tier の物の書き換え
+    git(tier3, "rm", "-q", "src/domains/game/rules.ts"); // 中間 Tier の物の削除
     commitAll(tier3, "tier3");
     const ok = runCheck(tier3);
     assert.equal(ok.status, "pass", JSON.stringify(violationsOf(ok)));
     assert.equal(ok.tier1.sha, tier1Sha);
     assert.deepEqual(ok.tier1.chain.map((step) => step.name), [FORK_ID]);
-    assert.deepEqual(ok.middleTier.map((m) => `${m.was}:${m.path}`).sort(), ["deleted:src/features/game/rules.ts", "outside-intake:src/features/game/game.ts"]);
+    assert.deepEqual(ok.middleTier.map((m) => `${m.was}:${m.path}`).sort(), ["deleted:src/domains/game/rules.ts", "outside-intake:src/domains/game/game.ts"]);
 
     // Tier1 の物は今どおり厳密
-    write(tier3, "src/features/core/user/user.ts", "export const user = 3;\n");
+    write(tier3, "src/domains/core/user/user.ts", "export const user = 3;\n");
     commitAll(tier3, "tier1 file");
     const ng = runCheck(tier3);
     assert.equal(ng.status, "fail");
-    assert.equal(ng.entries.find((e) => e.path === "src/features/core/user/user.ts")?.reason, "outside-intake");
+    assert.equal(ng.entries.find((e) => e.path === "src/domains/core/user/user.ts")?.reason, "outside-intake");
   });
 
   test("多段: 中間 Tier が足した .claude/rules/service/ の物は下流で書き換え・削除できない(付け替えない、D117)、自分の service は足してよい", () => {
@@ -541,19 +589,19 @@ describe("pnpm workflow ownership check", () => {
     const tier1Sha = git(tier1, "rev-parse", "HEAD").trim();
     const tier2 = makeFork(tier1);
     const tier3 = makeTier(tier2, "third");
-    write(tier3, "src/features/shop/shop.ts", "export const shop = 1;\n");
+    write(tier3, "src/domains/shop/shop.ts", "export const shop = 1;\n");
     commitAll(tier3, "tier3 adds");
     const tier4 = makeTier(tier3, "fourth");
-    write(tier4, "src/features/game/game.ts", "export const game = 4;\n"); // Tier2 の物
-    git(tier4, "rm", "-q", "src/features/shop/shop.ts"); // Tier3 の物
+    write(tier4, "src/domains/game/game.ts", "export const game = 4;\n"); // Tier2 の物
+    git(tier4, "rm", "-q", "src/domains/shop/shop.ts"); // Tier3 の物
     commitAll(tier4, "tier4");
     const ok = runCheck(tier4);
     assert.equal(ok.status, "pass", JSON.stringify(violationsOf(ok)));
     assert.equal(ok.tier1.sha, tier1Sha);
     assert.deepEqual(ok.tier1.chain.map((step) => step.name), ["third", FORK_ID]);
-    assert.deepEqual(ok.middleTier.map((m) => m.path).sort(), ["src/features/game/game.ts", "src/features/shop/shop.ts"]);
+    assert.deepEqual(ok.middleTier.map((m) => m.path).sort(), ["src/domains/game/game.ts", "src/domains/shop/shop.ts"]);
 
-    write(tier4, "src/features/core/user/user.ts", "export const user = 4;\n");
+    write(tier4, "src/domains/core/user/user.ts", "export const user = 4;\n");
     commitAll(tier4, "tier1 file");
     assert.equal(runCheck(tier4).status, "fail");
   });
@@ -561,11 +609,11 @@ describe("pnpm workflow ownership check", () => {
   test("多段: 親の上書き(override)を下の Tier が消す・空にするのは合格(Tier1 は override を出荷しない = 中間 Tier の物、D34 K1)", () => {
     const tier2 = makeFork(makeParent());
     write(tier2, "src/app/api/cron/a/task.override.ts", "export const cronOverride = { disabled: true };\n");
-    write(tier2, "src/features/core/user/services/server/domainEntry.override.ts", "export const domainEntryOverrides = {};\n");
+    write(tier2, "src/domains/core/user/entities/user/entity.override.ts", "export const entityOverride = {};\n");
     commitAll(tier2, "tier2 overrides");
     const tier3 = makeTier(tier2, "grandchild");
     write(tier3, "src/app/api/cron/a/task.override.ts", "");
-    git(tier3, "rm", "-q", "src/features/core/user/services/server/domainEntry.override.ts");
+    git(tier3, "rm", "-q", "src/domains/core/user/entities/user/entity.override.ts");
     commitAll(tier3, "tier3 drops overrides");
     const result = runCheck(tier3);
     assert.equal(result.status, "pass", JSON.stringify(violationsOf(result)));
@@ -628,7 +676,7 @@ describe("pnpm workflow ownership check", () => {
     /** fork が一時許可を持つ状態(親の user.ts を外で変え、依頼 20261029-120000-user-hook の許可で通す) */
     const forkWithPermit = (/** @type {string} */ parent) => {
       const fork = makeFork(parent);
-      write(fork, "src/features/core/user/user.ts", "export const user = 2;\n");
+      write(fork, "src/domains/core/user/user.ts", "export const user = 2;\n");
       commitAll(fork, "outside");
       const draft = ran(runCheck(fork)).entries.find((entry) => entry.reason === "outside-intake")?.permitDraft ?? "";
       write(fork, `.fork-ownership/${FORK_ID}.permits.txt`, `${draft.replace("<依頼の番号>", "20261029-120000-user-hook").replace("<理由>", "待ち")}\n`);
@@ -672,7 +720,7 @@ describe("pnpm workflow ownership check", () => {
       commitAll(fork, "ledger");
       const result = runCheck(fork);
       assert.equal(result.status, "fail");
-      assert.equal(result.entries.find((entry) => entry.path === "src/features/core/user/user.ts")?.permit, "expired-resolved");
+      assert.equal(result.entries.find((entry) => entry.path === "src/domains/core/user/user.ts")?.permit, "expired-resolved");
     });
 
     test("改名した notice は新しい名前だけを数える(前の名前は台帳に要らない)", () => {
@@ -699,4 +747,15 @@ test("多段: 上流の単位の中への追加は、その単位のフォルダ
   const moved = reassignMiddleTier(entries, tier1Files);
   assert.deepEqual(entries.map((e) => e.reason), ["inside-unit-add", "middle-tier", "inside-unit-add", "middle-tier"]);
   assert.equal(moved.length, 2);
+});
+
+test("多段: 中間 Tier の既定(*.default.*)の削除・名前の変更は祖先の物として違反のまま(中間 Tier のほかのファイルは middle-tier)", () => {
+  const entries = [
+    { status: "D", path: "src/domains/mid/services/server/hook.default.ts", kind: null, reason: "deleted", verdict: "violation" },
+    { status: "R", path: "src/domains/mid/services/server/renamed.ts", from: "src/domains/mid/services/server/other.default.ts", kind: null, reason: "renamed", verdict: "violation" },
+    { status: "D", path: "src/domains/mid/services/server/plain.ts", kind: null, reason: "deleted", verdict: "violation" },
+  ];
+  const moved = reassignMiddleTier(entries, new Set());
+  assert.deepEqual(entries.map((e) => e.reason), ["deleted", "renamed", "middle-tier"]);
+  assert.equal(moved.length, 1);
 });

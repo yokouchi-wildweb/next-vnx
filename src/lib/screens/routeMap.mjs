@@ -7,8 +7,11 @@
 import {
   barrelTarget,
   checkAdminPageScreen,
+  checkScreenFile,
   checkScreenLoaderCall,
-  layoutCallsGuard,
+  layoutAwaitsGuard,
+  layoutRendersGuard,
+  layoutGuardsMetadata,
   parseGuardFile,
   parseLoaderGuard,
   parseSwitchLayout,
@@ -32,7 +35,7 @@ export const ROUTE_STATE_VERIFIED = "verified";
 /** guard.ts のファイル名(範囲の方針。layout の隣) */
 export const GUARD_FILE = "guard.ts";
 
-/** layout が直接呼んではいけない旧方式のガード(範囲の守りは隣の guard.ts の guard() だけ) */
+/** layout が直接呼んではいけない旧方式のガード(範囲の守りは隣の guard.ts の <Guard>{children}</Guard> だけ) */
 export const LEGACY_GUARD_CALLS = [
   "authGuard",
   "requireCurrentUser",
@@ -123,11 +126,29 @@ export function walkGuards(guardFile, fileSet, read) {
     if (!dirOf(file).startsWith(`${dirOf(parent)}/`)) problems.push(`${file}: extend の親 ${parent} が祖先の範囲でない`);
     file = parent;
   }
+  problems.push(...forbiddenEqualsLogin(stages));
   return { stages, problems };
 }
 
 /**
- * layout(とスイッチ先)の守りの検査: 旧ガードの直接呼び出しは不可、隣に public でない guard.ts があれば guard() を呼ぶ
+ * 範囲の鎖のどれかの段の forbiddenRedirectTo が、同じ鎖のどれかの段の redirectTo(未ログインの行き先 = ログイン)と同じ値か(D116)。
+ * ログイン済みで拒まれた人をログインの画面へ送ると、ログインの画面が戻す先へ戻して行き来する(/debug ↔ /login)。
+ * ログイン済みの拒否は notFound、別の画面へ送る時だけ別の値の forbiddenRedirectTo を書く
+ * @param {GuardStage[]} stages
+ * @returns {string[]}
+ */
+function forbiddenEqualsLogin(stages) {
+  const logins = new Set(stages.map((stage) => stage.policy.redirectTo).filter((to) => typeof to === "string"));
+  return stages
+    .filter((stage) => typeof stage.policy.forbiddenRedirectTo === "string" && logins.has(stage.policy.forbiddenRedirectTo))
+    .map(
+      (stage) =>
+        `${stage.file}: forbiddenRedirectTo(${stage.policy.forbiddenRedirectTo})が同じ鎖のログイン(redirectTo)と同じ値(ログイン済みで拒まれた人とログインの画面が行き来する。外せば notFound、別の画面へ送るなら別の値、D116)`,
+    );
+}
+
+/**
+ * layout(とスイッチ先)の守りの検査: 旧ガードの直接呼び出しは不可、隣に public でない guard.ts があれば <Guard> で中身を包む
  * @param {string} layoutFile
  * @param {Set<string>} fileSet
  * @param {ReadFile} read
@@ -148,7 +169,7 @@ function checkLayout(layoutFile, fileSet, read) {
     const code = stripComments(src);
     for (const name of LEGACY_GUARD_CALLS) {
       if (new RegExp(`\\b${name}\\s*\\(`).test(code)) {
-        problems.push(`${file}: layout が旧方式のガード ${name}() を直接呼んでいる(範囲の守りは隣の guard.ts の guard() の 1 行)`);
+        problems.push(`${file}: layout が旧方式のガード ${name}() を直接呼んでいる(範囲の守りは隣の guard.ts の Guard の境界)`);
       }
     }
   }
@@ -156,8 +177,18 @@ function checkLayout(layoutFile, fileSet, read) {
   if (fileSet.has(guardFile)) {
     const { policy } = parseGuardFile(read(guardFile));
     const needsCall = policy && policy.access !== "public";
-    if (needsCall && !sources.some(([, src]) => layoutCallsGuard(src))) {
-      problems.push(`${layoutFile}: 隣の guard.ts があるのに guard() を呼んでいない(await guard() の 1 行)`);
+    if (needsCall && !sources.some(([, src]) => layoutRendersGuard(src))) {
+      problems.push(`${layoutFile}: 隣の guard.ts があるのに守りの境界を描いていない(<Guard>{children}</Guard>)`);
+    }
+    for (const [file, src] of sources) {
+      if (layoutAwaitsGuard(src)) {
+        problems.push(`${file}: 範囲の守りを layout の頭で待っている(await guard() は境界の外で要求を待つ。<Guard> の内側で確かめる)`);
+      }
+    }
+    if (needsCall && !sources.some(([, src]) => layoutGuardsMetadata(src))) {
+      problems.push(
+        `${layoutFile}: 隣の guard.ts があるのに metadata を守りの後で出していない(export const generateMetadata = guardMetadata(…)、静的な metadata は書かない)`,
+      );
     }
   }
   return problems;
@@ -203,6 +234,8 @@ export function buildRouteMap({ files, read, gateRules = [] }) {
       if (route.dir === ADMIN_DIR || route.dir.startsWith(`${ADMIN_DIR}/`)) {
         for (const p of checkAdminPageScreen(read(screenFile))) rowProblems.push(`${screenFile}: ${p}`);
       }
+      // Screen は createScreen の呼び出しで、load = 同じルートの loader(本文と題名は load の後だけ、D110)
+      for (const p of checkScreenFile(read(screenFile), target.name)) rowProblems.push(`${screenFile}: ${p}`);
       const call = checkScreenLoaderCall(read(screenFile), target.name);
       for (const p of call.problems) rowProblems.push(`${screenFile}: ${p}`);
       const loaderFile = call.loaderImport ? resolveImportFile(screenFile, call.loaderImport, fileSet) : null;

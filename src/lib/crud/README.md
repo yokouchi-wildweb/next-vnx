@@ -25,6 +25,9 @@
 
 ```typescript
 createCrudService<TTable, TCreate>(table, {
+  // 登録の身元（必須、serviceRegistry の鍵 = 登録名。キャッシュタグと共有の読みの決まりはこの名前で引く）
+  registration: string,
+
   // ID生成
   idType?: "uuid" | "db" | "manual",        // デフォルト: "uuid"
 
@@ -70,8 +73,12 @@ createCrudService<TTable, TCreate>(table, {
   // ファイル台帳との連動（Drizzle のみ、`storageIntegration/README.md`）
   storage?: CrudStorageBinding,
 
-  // ドメイン集約（Drizzle のみ、`collections/README.md`）
+  // 登録どうしの集まり（Drizzle のみ、`collections/README.md`）
   collections?: CrudCollectionConfig[],
+
+  // 監査ログの自動記録（Drizzle のみ、`.claude/rules/core/audit.md`）。wrapperRecorded = 1 件の delete / hardDelete のうち
+  // ドメインの wrapper が理由つきで自分で記録する動詞（"deleted" / "hard_deleted"、crud はその行を書かない。bulk の削除は今どおり記録）
+  audit?: { enabled, targetType, actionPrefix, trackedFields?, bulkMode?, retentionDays?, strict?, wrapperRecorded?, recorder },
 })
 ```
 
@@ -102,6 +109,28 @@ createCrudService<TTable, TCreate>(table, {
   setting のグローバル設定）のみ。list / search はメモ化されない
 - 詳細・注意点: `src/lib/requestMemo/README.md`
 
+### キャッシュタグ（全部の書き込みが登録で積む）
+
+全部のサービスの書き込みのメソッド（requestMemo と同じ一覧）が、終わり（成功でも throw でも）に `registration` のキャッシュタグを積む（`src/lib/cacheTags`、option は無い）。積んだキャッシュタグは入口（routeFactory・cron）が要求の終わりに、宣言の表の `invalidated` に載る登録の物だけ消す。
+
+- id の分かる書き込み（create・upsert・duplicate は戻り値、update・systemUpdate・delete・restore・hardDelete は引数、`bulk*ByIds`・bulkUpdate・bulkUpsert は一括の id）= 登録 `<登録>` + 行 `<登録>:<id>`
+- id の分からない書き込み（`*ByQuery`・replaceByQuery・reorder・initializeSortOrder・searchForSorting・関係の一括・truncateAll）と、戻り値から id を取る書き込みの throw = 登録 + 登録の全部の行 `<登録>:*`（get の覚えが全部消える）
+- 外部キーの連鎖の子（宣言の表の `cascades`）の印も一緒に積まれる（`markCacheTags` が足す）
+- 書き込みの間は、その登録の表への db の入口の自動の積みを止める（行の id で積むので重ねない）。書き込みの中で書いた別の登録の表（結びの表など）は db の入口が自動で積む（`src/lib/drizzle/README.md`）
+- `createCrudService` を経由しない書き込み: 組み立て型（`db.insert` など）は db の入口が自動で積む。`execute` の書き込みは `executeWrite(相手, SQL, { registration, ids? })`（`@/lib/drizzle`）。`service.markCacheTags(ids?)` はそのどれも通らない書き込みの時だけ
+- 積むのはメソッドの return の時点、消すのは要求の終わり（ロールバックした分は余分に消すだけ）。範囲の外（pnpm task・seed）では消せず、記録の 1 行（`src/lib/cacheTags/README.md`）
+
+### cached（共有の読みの口）
+
+`service.cached` が要求をまたいで共有する読み（`"use cache: remote"`、芯は `@/lib/cacheTags/server` の `defineCachedRead`）。決まり（kind・life・readsFrom）は読みの持ち主の宣言（`src/domains/README.md`「cache」）で、コードには書かない。
+
+- 標準の読み: `cached.get(id)`・`cached.list(options?)`・`cached.search(params)`（limit 必須）・`cached.count(params?)`。決まりは登録の entity.json の `"cache"`。キャッシュタグは get = 行 + 登録の全部の行 + readsFrom の登録、ほか = 登録 + readsFrom の登録
+- 手書きの読み: `cached.define(名, 中身)` をモジュールの頭で 1 回。決まりは domain.json の `cache.reads.<名>`、名前は `"<ドメイン>.<名>"`。表を持たないドメインは `cachedReadsOf("<ドメイン>").define(名, 中身)`（`@/lib/crud/server`）
+- 引数は JSON にできる値だけ（`CacheArg`）。SQL を持つ search の引数（extraWhere・extraOrderBy）は書けないので、要る読みは define に書く
+- 宣言の無い読み・宣言の表がまだ渡っていない process では直に読み、開発の時だけ記録 1 行（`cached read without a declaration`、名前ごとに 1 回）
+- 決まりの表は結び目 `src/wiring/cacheRules.ts` が渡す（instrumentation・AppProviders・apiRoute・cronRoute・task と seed の入口が読む）。自前の process の入口（独自のサーバー・サービスを呼ぶ script）は `@/wiring/cacheRules` を読む（scripts は `await import`）。読まないと cached は直に読む
+- 決める道（抽選・購入・残高・在庫の確保・権限の確かめ）は cached を使わず base で最新を読む
+
 ### systemColumns と特権書き込み（systemUpdate / systemBulkUpdateByQuery）
 
 Create/Update Zod スキーマから意図的に除外したシステム管理カラム（`ended_at`,
@@ -109,7 +138,7 @@ Create/Update Zod スキーマから意図的に除外したシステム管理�
 strip される。`systemColumns` は、これらの列を audit 自動記録・requestMemo 自動 invalidate などの横断フックを通る正規経路で書くための宣言（Drizzle のみ）。
 
 ```typescript
-// 宣言（drizzleBase / domain.json）
+// 宣言（<登録名>Base / 登録の entity.json）
 createCrudService(GachaMachineTable, {
   ...,
   systemColumns: ["ended_at", "archived_at", "played_count", "sold_out_at"],
@@ -141,8 +170,8 @@ await base.systemBulkUpdateByQuery({ status: "active" }, { archived_at: new Date
   `update()` / `bulkUpdateByIds()` と同一挙動。追加クエリなし（ホットパス安全）
 - belongsToMany リレーション同期は対象外
 - サービス層限定の特権。汎用 HTTP ルート（`/api/[domain]/**`）には配線していない（core/services.md system_write）。HTTP 入力の安全網は従来どおり Zod strip
-- business ドメインは domain.json の `systemColumns` に宣言して `pnpm generate domain` で反映、
-  core ドメインは drizzleBase の `createCrudService` オプションに直接宣言する
+- business ドメインは登録の entity.json の `systemColumns` に宣言して `pnpm generate domain` で反映、
+  core ドメインは `<登録名>Base` の `createCrudService` オプションに直接宣言する
 
 ### hiddenColumns（秘匿カラム — サービス境界の外に出さない）
 
@@ -155,7 +184,7 @@ await base.systemBulkUpdateByQuery({ status: "active" }, { archived_at: new Date
 // entities/drizzle.ts（テーブル定義の直後）
 import { defineHiddenColumns } from "@/lib/crud/server";
 
-defineHiddenColumns(UserTable, ["localPassword"]);
+defineHiddenColumns(PairedDeviceTable, ["tokenHash"]);
 ```
 
 効果（すべて自動・個別ルート対応不要）:
@@ -175,7 +204,6 @@ defineHiddenColumns(UserTable, ["localPassword"]);
   型と実態が一致する
 - サーバー内部で秘匿値を読む正規経路は、`createCrudService` を経由しない専用
   ファインダー（`services/server/finders/` に直接 drizzle 読み取り）のみ。
-  例: `user/services/server/finders/findByIdWithSecrets.ts`。
   ファインダーの戻り値は HTTP レスポンスに乗せない（core/services.md hiddenColumns）
 - 未宣言のテーブルにはラッパー自体が適用されず、性能影響ゼロ
 - Firestore アダプタは対象外（FROZEN。ドクトリン上 Firestore に秘匿情報は置かない）
@@ -209,7 +237,7 @@ defineHiddenColumns(UserTable, ["localPassword"]);
 
 ### 一覧の列(presenters の buildDomainColumns)
 
-- `buildDomainColumns({ config, formatDate, truncate, presenters?, actionColumn?, sortableFields?, truncateLength? })`: `config` = domain の `domainDisplay`(または domain.json の設定)。`tableFields` の順に列を作り、`presenters` の無い列は `presenterFor`(`src/lib/domain/fields/presenterFor.mjs`)と同じ答えで描く
+- `buildDomainColumns({ config, formatDate, truncate, presenters?, actionColumn?, sortableFields?, truncateLength? })`: `config` = domain の `domainDisplay`(または登録の entity.json の設定)。`tableFields` の順に列を作り、`presenters` の無い列は `presenterFor`(`src/lib/domain/fields/presenterFor.mjs`)と同じ答えで描く
 - `formatDate`・`truncate` は必須: 日付の書き方と切り詰めはアプリのもので、lib は持たない。呼び手が `@/utils/date` の `formatDateJa` と `@/utils/string` の `truncateJapanese` を渡す(`buildDomainColumns<Sample>({ config: domainDisplay, formatDate: formatDateJa, truncate: truncateJapanese })`)。lib は日時・createdAt / updatedAt に `"YYYY/MM/DD HH:mm"`、日付に `"YYYY/MM/DD"` を、`fallback: null` と一緒に渡す
 - 読む項目のキーは `name`・`label`・`formInput`・`fieldType`・`options` だけ。型は lib/domain の `DomainField` から取る(crud に項目の型は持たない)。`name` 以外は省ける
 - 関連は `fieldName`・`label`(`DomainDisplayRelation` から、label は省ける)、`tableFields` は `DomainDisplay` の型
@@ -232,12 +260,17 @@ defineHiddenColumns(UserTable, ["localPassword"]);
 
 | メソッド | 引数 | 戻り値 | 備考 |
 |----------|------|--------|------|
-| `search(params?)` | SearchParams & WithOptions & ExtraWhereClause & ExtraOrderByClause | PaginatedResult | メインの検索メソッド |
-| `searchWithDeleted(params?)` | 同上 | PaginatedResult | 論理削除レコードも含む |
+| `search(params)` | BoundedSearchParams & WithOptions & ExtraWhereClause & ExtraOrderByClause | PaginatedResult | メインの検索メソッド。`limit` 必須(下) |
+| `searchWithDeleted(params)` | 同上 | PaginatedResult | 論理削除レコードも含む |
 | `count(params?)` | CountParams & ExtraWhereClause | CountResult | 件数のみ取得（レコード不要時に最適） |
 | `countWithDeleted(params?)` | 同上 | CountResult | 論理削除レコードも含めた件数 |
 | `query(baseQuery, options?, countQuery?)` | カスタム SELECT | PaginatedResult | サーバー専用。JOIN 等の自由なクエリ |
-| `searchForSorting(params?)` | SearchParams & ExtraWhereClause | PaginatedResult | sort_order NULL を自動初期化 |
+| `searchForSorting(params)` | BoundedSearchParams & ExtraWhereClause | PaginatedResult | sort_order NULL を自動初期化 |
+
+- search の `limit` は必須(`BoundedSearchParams = SearchParams & { limit: number }`)。省いた呼び出しは型で止まり、型を通らない呼び出し(any・登録表から引いたサービス)は実行時に 500。今までの既定 100 で黙って行が落ちることは無い
+- 外(HTTP の要求)から来る limit は `resolveSearchLimit(limit, { fallback?, max? })`(`@/lib/crud`、既定 100・上限 1000、上限を超えれば 400。切り詰めない)で解いてから渡す。汎用の search の route はそうしている
+- 1 件を見る読みは `limit: 1`、件数だけは `count`、行の全部が要る読みは明示の上限(例: 1 人 1 通貨 1 行の財布 = 通貨の数)と上限を超えた時の扱いを書く
+- client の `search`(HTTP)の `SearchParams` の limit は任意のまま(server が既定で解く)
 
 #### バルク操作
 
@@ -317,7 +350,7 @@ const inserted = await service.replaceByQuery(
 
 | メソッド | 備考 |
 |----------|------|
-| `truncateAll()` | TRUNCATE CASCADE（中間テーブル含む） |
+| `truncateAll()` | TRUNCATE CASCADE（中間テーブル含む、`executeWrite` で自分と中間の表の登録を名乗る） |
 | `getTruncateAffectedTables()` | 影響テーブル名のみ取得 |
 | `getTableName()` | テーブル名を返す |
 | `duplicateWithIdMap(id, options?, tx?)` | duplicate と同じ複製をし、集まりの旧→新の従属 id の対応表も返す（集まりが無ければ `idMaps` は `{}`。`collections/README.md`「複製（2 段）」） |
@@ -334,7 +367,7 @@ const inserted = await service.replaceByQuery(
 
 ### サービスの組み立て（drizzle/service/・firestore/）
 
-- `createCrudService` は共有の状態(context: 関係の設定・論理削除の列・特権書き込みの検査・リレーション展開・監査)を 1 つ作り、操作の群(read / write / bulk / upsert / table / sort)を 1 つのサービスにまとめてから、集まり → ストレージ連動 → 集まりの複製 → リクエストメモ → 秘匿カラムの順に包む
+- `createCrudService` は共有の状態(context: 関係の設定・論理削除の列・特権書き込みの検査・リレーション展開・監査)を 1 つ作り、操作の群(read / write / bulk / upsert / table / sort)を 1 つのサービスにまとめてから、集まり → ストレージ連動 → 集まりの複製 → リクエストメモ → キャッシュタグ → 読みの知らせ(共有の読みの本体の中で読んだ登録を芯に知らせる、開発の書き漏れの警告) → 秘匿カラムの順に包み、最後に `cached` を付ける(本体は秘匿カラムの包みの後を読む)
 - 自分の他のメソッドを `this` で呼ぶ物(duplicate・duplicateWithIdMap・searchForSorting)は組み立ての中に置く。`this` は呼ばれたサービス(包みの後)なので、複製の create もストレージ連動と集まりを通る
 - `createFirestoreCrudService` も同じ形(context + read / write / bulk、duplicate は組み立て)
 
@@ -381,7 +414,7 @@ PostgreSQL 制約違反を `DomainError` に変換:
 - `hooks/README.md`: 生成フックの使い方
 - `components/Buttons/README.md`: CRUD ボタン
 - `storageIntegration/README.md`: storage オプション（ファイル台帳との連動）
-- `collections/README.md`: ドメイン集約（collections オプション）、移行の手順は `collections/Usage.md`
+- `collections/README.md`: 登録どうしの集まり（collections オプション）、移行の手順は `collections/Usage.md`
 - `drizzle/query/README.md`: search() / count() の詳細仕様
 - `drizzle/relations/README.md`: belongsToMany と withRelations / withCount
 - `drizzle/fractionalSort/README.md`: 並び替え（Fractional Indexing）

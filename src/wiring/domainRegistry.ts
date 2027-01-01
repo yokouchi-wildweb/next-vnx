@@ -1,5 +1,5 @@
 // src/wiring/domainRegistry.ts
-// 登録表（src/registry/serviceRegistry.ts）と domain.json の一覧（domainConfigRegistry）を lib/domain の汎用関数に結んだ、
+// 登録表（src/registry/serviceRegistry.ts）と登録の entity.json の一覧（domainConfigRegistry）を lib/domain の汎用関数に結んだ、
 // サーバー用の getService 系（印なし = server 用。lib は登録表を import しないので、結ぶのはここ）。
 //
 // import してよい場所: src/app/**（API ルート・Screen・loader。cron のフォルダでは task.ts だけ）・src/proxies/**・src/proxy.ts。
@@ -27,10 +27,10 @@ import {
 import type { DomainTable } from "@/lib/domain/server";
 import type { DomainInfo, DomainService, DomainServiceLookup } from "@/lib/domain";
 import type { DomainApiAccessConfig } from "@/lib/domainAccess";
-import { domainConfigMap } from "@/registry/domainConfigRegistry";
+import { coreRegistrations, domainConfigMap } from "@/registry/domainConfigRegistry";
 import { serviceRegistry } from "@/registry/serviceRegistry";
 
-/** 中間表の名前（snake_case）から表を引く。表の定義は呼ばれたときに読む（このファイルの import を軽く保つ） */
+/** 多対多の結びの表を物理の表の名前（sample_to_sample_tag）で引く。表の定義は呼ばれたときに読む（このファイルの import を軽く保つ） */
 export const getJunctionTable = async (tableName: string): Promise<PgTable | undefined> =>
   getJunctionTableFrom(await import("@/registry/schemaRegistry"), tableName);
 
@@ -62,10 +62,10 @@ export const getDomainAccess = (key: string): DomainApiAccessConfig | undefined 
   hasServiceFrom(serviceRegistry, key) ? serviceRegistry[key].access : undefined;
 
 /** 全件削除できるドメインの一覧（truncateAll 対応のものだけ。access の評価は呼び手が行う） */
-export const getDomainList = () => getDomainListFrom(serviceRegistry, domainConfigMap);
+export const getDomainList = () => getDomainListFrom(serviceRegistry, domainConfigMap, coreRegistrations);
 
 /** 全件削除できるドメインの一覧（レコード数付き） */
-export const getDomainListWithCount = () => getDomainListWithCountFrom(serviceRegistry, domainConfigMap);
+export const getDomainListWithCount = () => getDomainListWithCountFrom(serviceRegistry, domainConfigMap, coreRegistrations);
 
 /** ドメイン一覧にレコード数を付ける（access で絞った後に使う） */
 export const withRecordCounts = (domains: readonly DomainInfo[]) => withRecordCountsFrom(serviceRegistry, domains);

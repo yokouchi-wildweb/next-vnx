@@ -3,12 +3,12 @@
 import type { DomainDisplayRelation, DomainField } from "@/lib/domain";
 import { formDefaultFor, isTimestampFieldType } from "@/lib/domain";
 
-// 受け取るのは写し(entities/display.ts)の形か domain.json。読むキーだけを DomainField から取る。fieldType は無いこともある
+// 受け取るのは写し(entities/display.ts)の形か entity.json。読むキーだけを DomainField から取る。fieldType は無いこともある
 type DefaultValueField = Readonly<Pick<DomainField, "name" | "formInput" | "defaultValue" | "options">> & {
   readonly fieldType?: DomainField["fieldType"];
 };
 
-type DefaultValueRelation = Pick<DomainDisplayRelation, "relationType" | "fieldName" | "includeRelationTable">;
+type DefaultValueRelation = Pick<DomainDisplayRelation, "relationType" | "fieldName" | "through">;
 
 type DomainConfig = {
   fields?: readonly DefaultValueField[];
@@ -53,7 +53,7 @@ export function buildFormDefaultValues<T extends Record<string, unknown>>(
     if (rel.relationType === "belongsTo") {
       result[rel.fieldName] = entity?.[rel.fieldName] ?? "";
     }
-    if (rel.relationType === "belongsToMany" && rel.includeRelationTable !== false) {
+    if (rel.relationType === "belongsToMany" && rel.through !== undefined) {
       result[rel.fieldName] = entity?.[rel.fieldName] ?? [];
     }
   }

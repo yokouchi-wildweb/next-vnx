@@ -19,9 +19,9 @@ import { z } from "zod";
 
 import { createApiRoute } from "@/wiring/apiRoute";
 import { storageMediaValueSchema } from "@/lib/storage";
-import { bankTransferReviewService } from "@/features/bankTransferReview/services/server/bankTransferReviewService";
-import { purchaseRequestService } from "@/features/purchaseRequest/services/server/purchaseRequestService";
-import { getSlugByWalletType, type WalletType } from "@/features/core/wallet";
+import { bankTransferReviewService } from "@/domains/bankTransferReview/services/server/bankTransferReviewService";
+import { purchaseRequestService } from "@/domains/purchaseRequest/services/server/purchaseRequestService";
+import { getSlugByWalletType, type WalletType } from "@/domains/core/wallet";
 
 type Params = { id: string };
 
@@ -69,6 +69,8 @@ function buildRedirectUrl(
 export const POST = createApiRoute<Params, unknown, "authenticated">(
   {
     operation: "POST /api/wallet/purchase/[id]/bank-transfer/confirm",
+    // 自社銀行振込の完了の唯一の入口なので止めない: 厳しい段でも通す（振込済みの人が申告できなくなる。D24）
+    maintenance: "always",
     operationType: "write",
     access: "authenticated",
   },

@@ -1,9 +1,9 @@
-// entities/drizzle.ts の列定義（id と fields）。belongsTo の外部キー列は foreignKeys.mjs、中間テーブルは junction.mjs。
+// entities/drizzle.ts の列定義（id と fields）。belongsTo の外部キー列は foreignKeys.mjs、多対多の中間の表は結びの登録(D354)が自分の表として書く。
 // 型 → 列関数と第 2 引数の対応は spec/fieldTypes.mjs の表（配列・enum だけここで形を変える）
 
 import { toSnakeCase } from "../../../../../../src/lib/stringCase/index.mjs";
 import { enumNames } from "../../../domain/names.mjs";
-import { columnFunction, columnOptionsLiteral, isArrayFieldType, isCollectionFieldType, isEnumFieldType } from "../../../spec/fieldTypes.mjs";
+import { FIELD_TYPES, columnFunction, columnOptionsLiteral, isArrayFieldType, isCollectionFieldType, isEnumFieldType } from "../../../spec/fieldTypes.mjs";
 
 /** 列関数の呼び出し。第 2 引数は型の表の columnOptions（mode・precision / scale・withTimezone） */
 export function buildColumn(typeFn, columnName, fieldType) {
@@ -13,7 +13,9 @@ export function buildColumn(typeFn, columnName, fieldType) {
 }
 
 export function formatValue(v) {
-  return typeof v === "string" ? `"${v}"` : v;
+  if (typeof v === "string") return `"${v}"`;
+  // オブジェクト・配列の既定(jsonb の {} など)は JSON の字面で(そのまま埋めると [object Object] になる)
+  return v !== null && typeof v === "object" ? JSON.stringify(v) : v;
 }
 
 /** id 列。idType に応じて uuid / text / integer */
@@ -41,20 +43,28 @@ function arrayColumn(name, required) {
 
 /**
  * fields の列定義。
+ * @param {(field: object, enumDefs: string[]) => { line: string, uniqueColumnName: string | null }} [shapedColumn]
+ *   列の形 column を持つ項目の行(./shape.mjs の shapedFieldColumn を呼び手が結ぶ。column の無い項目はここの今の形)
  * @returns {{ lines: string[], enumDefs: string[], uniqueFields: { name: string, columnName: string }[] }}
  *   uniqueFields = ソフトデリート時に部分インデックスへ変換する単一ユニーク列（.unique() を付けない）
  */
-export function fieldColumns(ctx, imports) {
+export function fieldColumns(ctx, imports, shapedColumn) {
   const { config, camel, pascal } = ctx;
   const lines = [];
   const enumDefs = [];
-  // 単一フィールドのユニーク制約 (f.unique) は生成だけ実装済み（質問フローは無く、domain.json に "unique": true を手で書く）。
-  // 複合ユニーク制約 (compositeUniques) は質問フロー込み
+  // 単一フィールドのユニーク制約 (f.unique) は生成だけ実装済み（質問フローは無く、entity.json に "unique": true を手で書く）。
+  // 複数の列のユニークは indexes[] の unique: true で書く(indexes.mjs)
   const uniqueFields = [];
 
   (config.fields || []).forEach((f) => {
     // 主の集まりの項目は列を持たない（従属の行。collections オプションで読み書きする）
     if (isCollectionFieldType(f.fieldType)) return;
+    if (f.column !== undefined && shapedColumn) {
+      const shaped = shapedColumn(f, enumDefs);
+      lines.push(shaped.line);
+      if (shaped.uniqueColumnName) uniqueFields.push({ name: f.name, columnName: shaped.uniqueColumnName });
+      return;
+    }
     const defaultSuffix = f.defaultValue !== undefined ? `.default(${formatValue(f.defaultValue)})` : "";
 
     if (isEnumFieldType(f.fieldType)) {
@@ -68,6 +78,10 @@ export function fieldColumns(ctx, imports) {
       imports.add("text");
       lines.push(arrayColumn(f.name, f.required));
     } else {
+      // 型の表に無い fieldType は列関数を決められない(型名をそのまま import に書くと壊れた TS になる)
+      if (!Object.hasOwn(FIELD_TYPES, f.fieldType)) {
+        throw new Error(`エラー: fields "${f.name}" の fieldType "${f.fieldType}" は型の表(src/lib/domain/fields/fieldTypes.mjs)に無い。表の型にするか、entity.json の column.type で列の型を書く`);
+      }
       const typeFn = columnFunction(f.fieldType);
       imports.add(typeFn);
       const columnName = toSnakeCase(f.name);

@@ -1,11 +1,11 @@
 // scripts/workflow/notices/safePoint.mjs
 // セーフポイント = 全部の検査(pnpm test 全体・pnpm check・pnpm typecheck・pnpm lint・ビルド)が通って push された先端に付ける
-// ビルドは next build と build の後の門(check --gate=build:post)。pnpm build の頭の門(check --gate=build)は直前の pnpm check が
-// 全部回すので重ねない(普段の pnpm build — デプロイ・人の手 — は頭の門を持ったまま)
+// ビルドは next build と build の後の段階(check --phase=build:post)。pnpm build の頭の段階(check --phase=build)は直前の pnpm check が
+// 全部回すので重ねない(普段の pnpm build — デプロイ・人の手 — は頭の段階を持ったまま)
 // 注釈つきの tag `safe/<fork_id>/<YYYYMMDD>-<n>`(fork_id = 付けたリポの repo.json の repo_id、n = その fork_id と日の次の空き番号)。
 // 名前に fork_id が入るので親子の tag は重ならず、見るのは直接の親の `safe/<親の fork_id>/*` だけ。
-// 仕様 = .notices/README.md「区切り(checkpoint)と区間適用」のセーフポイント。使う所: /ship --safe(push → check → tag)、/flux の区間の報告(where)、
-// 本番のデプロイの止め(deployVerdict。scripts/operations/deploy/lib.ts の guardSafePoint)。
+// 仕様 = .notices/README.md「区切り(checkpoint)と区間適用」のセーフポイント。使う所: /sluice --safe(push → check → tag)、/flux の区間の報告(where)、
+// 本番のデプロイの知らせ(deployPosition。scripts/operations/deploy/lib.ts の reportSafePoint、止めない)。
 //
 // 実行: pnpm workflow notices safePoint <動作>
 //   check [--check=<cmd> ...]   作業ツリー = HEAD を確かめ、全部の検査を順に回す。全部通れば HEAD を「検査済み」と記録する
@@ -19,18 +19,16 @@
 //   status [--remote=origin] [--commits=80] [--days=3] [--now=<unix 秒>]
 //                               自分の safe/<own>/* のうち HEAD の祖先で一番新しいものから、HEAD まで何 commit(--first-parent)・何日か。
 //                               値 = commits ÷ --commits + 日数 ÷ --days。1 以上(tag が無く commit が 1 つ以上も)なら 2 行目に propose。
-//                               /ship のふつうの出荷の報告が使う(セーフポイントを作るかの提案)
+//                               /sluice のふつうの出荷の報告が使う(セーフポイントを作るかの提案)
 //   quickFiles                  HEAD から --first-parent でさかのぼり、`Ship: quick` の trailer がある commit が続く間(手元の自分の
 //                               safe tag の commit で止まる)を集め、1 行目に `<N> quick commits unchecked`、続けて変わったファイルを 1 行ずつ。
-//                               `Ship:` も `downstream-notice:` も無い merge(cargo が残す作業の合流など)では止まらず数に入れて辿る
+//                               `Ship:` も `downstream-notice:` も無い merge(線にあるギルドの作業票の合流など)では止まらず数に入れて辿る
 //                               (ファイルは起点からの diff なので合流の 2 番目の親の側も入る)。/flux の取り込み(downstream-notice:)では止まる
-//                               /ship のふつうの出荷が、まだ検査していない quick の分を範囲に足すのに使う。quickChecked で記録した commit でも止まる
+//                               /sluice のふつうの出荷が、まだ検査していない quick の分を範囲に足すのに使う
 //   quickFiles --through=<ref>  COMMITTED RANGE のふつうの出荷: <ref>(push 先)の祖先でない commit(= 出す範囲、道具が積んだ印の無い
 //                               commit を含む)は印に関係なく通り抜け(数えない・止まらない)、<ref> から下を同じ規則で歩く。範囲の先頭の
 //                               印の無い commit で止まると、push 済みで範囲の下にある他のセッションの quick の分が検査に入らず、出荷の後は
 //                               その先端が検査した起点に見えて後の出荷でも歩かれない(注文 195 の note、計画書 33 S2)
-//   quickChecked                HEAD を「quick の分まで検査した」と記録する(<git common dir>/quick-checked。worktree をまたいで共有)。
-//                               commit の無いふつうの出荷が、push 済みの quick の先端を検査した後に使う
 //   exit 0 = 通った | 1 = 検査が落ちた・tag を付けられない | 2 = 回せない・確かめられない(理由を出す)
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -44,12 +42,10 @@ export const FULL_CHECKS = [
   "pnpm check",
   "pnpm typecheck",
   "pnpm lint",
-  "pnpm exec next build && pnpm check --gate=build:post",
+  "pnpm exec next build && pnpm check --phase=build:post",
 ];
 export const PASS_FILE = "safe-point-pass";
 
-const UNSAFE_SUFFIX = "(どうしても出すなら --allow-unsafe=<理由>)";
-const VERDICT_HEAD = "本番に出せません: ";
 
 /** git を回して stdout(末尾の改行を落とす)。失敗は throw(stderr は Error の stderr に残る) */
 const git = (repo, args) => execFileSync("git", args, { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).replace(/\n$/, "");
@@ -152,22 +148,22 @@ export function describe(c) {
   return "no safe point yet";
 }
 
-/** target を真の祖先に持つ最初の tag(古い順)。無ければ null(デプロイの止めの案内に使う) */
+/** target を真の祖先に持つ最初の tag(古い順)。無ければ null(デプロイの知らせの案内に使う) */
 export function nextAhead(repo, target, tags) {
   return tags.find((t) => t.commit !== target && hasCommit(repo, t.commit) && isAncestor(repo, target, t.commit)) ?? null;
 }
 
-const refuse = (reason) => ({ ok: false, line: "", message: `${VERDICT_HEAD}${reason}${UNSAFE_SUFFIX}` });
-const refuseUnchecked = (reason) => refuse(`セーフポイントを確かめられません — ${reason}`);
+const off = (reason) => ({ ok: false, line: "", message: reason });
+const unchecked = (reason) => off(`セーフポイントを確かめられません — ${reason}`);
 
 /**
- * 本番のデプロイに出してよいか: fork = 台帳の最後の upstream:<sha> が直接の親の safe/<親の fork_id>/* ちょうど、
- * Tier1 = HEAD が safe/<自分の fork_id>/* ちょうど
+ * 本番のデプロイの位置がセーフポイントの上か(知らせるだけ、止めない): fork = 台帳の最後の upstream:<sha> が直接の親の
+ * safe/<親の fork_id>/* ちょうど、Tier1 = HEAD が safe/<自分の fork_id>/* ちょうど
  * @returns {{ ok: boolean, line: string, message: string }}
  */
-export function deployVerdict(repo, { readTags = readSafeTags, readParentId = parentForkId } = {}) {
+export function deployPosition(repo, { readTags = readSafeTags, readParentId = parentForkId } = {}) {
   const identity = readForkIdentity(repo);
-  if (identity.errors.length > 0) return refuseUnchecked(identity.errors.join("、"));
+  if (identity.errors.length > 0) return unchecked(identity.errors.join("、"));
   let remote;
   let forkId;
   let target;
@@ -175,48 +171,48 @@ export function deployVerdict(repo, { readTags = readSafeTags, readParentId = pa
     remote = "origin";
     forkId = identity.own;
     target = tryGit(repo, ["rev-parse", "HEAD"]);
-    if (!target) return refuseUnchecked("HEAD が読めない");
+    if (!target) return unchecked("HEAD が読めない");
   } else {
     const ledgerPath = join(repo, ".notices/applied", `${identity.own}.md`);
     const sha = existsSync(ledgerPath) ? lastUpstreamSha(readFileSync(ledgerPath, "utf8")) : null;
-    if (!sha) return refuseUnchecked(`台帳 .notices/applied/${identity.own}.md に upstream:<sha> が無い(/flux で取り込んでから)`);
+    if (!sha) return unchecked(`台帳 .notices/applied/${identity.own}.md に upstream:<sha> が無い(/flux で取り込んでから)`);
     const parent = resolveParentRemote(repo);
-    if (parent.error) return refuseUnchecked(parent.error);
+    if (parent.error) return unchecked(parent.error);
     remote = parent.remote;
     try {
       forkId = readParentId(repo, remote);
     } catch (error) {
-      return refuseUnchecked(error.message);
+      return unchecked(error.message);
     }
     target = tryGit(repo, ["rev-parse", "--verify", `${sha}^{commit}`]);
-    if (!target) return refuseUnchecked(`upstream:${short(sha)} が履歴に無い(git fetch ${remote} の後でもう一度)`);
+    if (!target) return unchecked(`upstream:${short(sha)} が履歴に無い(git fetch ${remote} の後でもう一度)`);
   }
   let tags;
   try {
     tags = readTags(repo, remote, forkId);
   } catch (error) {
-    return refuseUnchecked(error.message);
+    return unchecked(error.message);
   }
   const c = classify(repo, target, tags);
   const line = describe(c);
   if (c.kind === "at") return { ok: true, line, message: `セーフポイント ${c.tag} の上にいます` };
   if (identity.isTier1) {
-    return { ...refuse(`HEAD ${short(target)} はセーフポイントではありません(${line})。/ship --safe で先端にセーフポイントを付けてから出してください`), line };
+    return { ...off(`HEAD ${short(target)} はセーフポイントではありません(${line})。全部の検査が通った印が欲しければ /sluice --safe`), line };
   }
   const ahead = nextAhead(repo, target, tags);
   if (ahead) {
     return {
-      ...refuse(`取り込んだ上流の位置 ${short(target)} は直接の親(${remote})のセーフポイントではありません(${line})。次のセーフポイント ${ahead.tag} まで /flux で進めてください(/flux to ${short(ahead.commit)})`),
+      ...off(`取り込んだ上流の位置 ${short(target)} は直接の親(${remote})のセーフポイントではありません(${line})。次のセーフポイントは ${ahead.tag}(/flux to ${short(ahead.commit)})`),
       line,
     };
   }
   if (c.kind === "past") {
     return {
-      ...refuse(`取り込んだ上流の位置 ${short(target)} は直接の親(${remote})のセーフポイント ${c.tag} から ${c.unverified} commits 先です。親の次のセーフポイントを待ち、/flux でそこまで進めてください`),
+      ...off(`取り込んだ上流の位置 ${short(target)} は直接の親(${remote})のセーフポイント ${c.tag} から ${c.unverified} commits 先です(まだ検査の印の無い所)`),
       line,
     };
   }
-  return { ...refuse(`直接の親(${remote}、${forkId})にまだセーフポイントがありません`), line };
+  return { ...off(`直接の親(${remote}、${forkId})にまだセーフポイントがありません`), line };
 }
 
 /** --name=value の値(最後のもの)。無ければ null */
@@ -233,6 +229,13 @@ function runCheck(repo, argv, log) {
   }
   const passFile = passFilePath(repo);
   rmSync(passFile, { force: true });
+  // 開発サーバーの古い型(.next/dev/types: 消した route を指す validator.ts)は消してから回す: tsconfig の include に Next が入れた道で、
+  // next build の型検査は tsconfig の選ぶ全部を見るので、古いキャッシュで TS2307 / TS2344 に落ちた(Comet線)。次の next dev が作り直す
+  const devTypes = join(repo, ".next", "dev", "types");
+  if (existsSync(devTypes)) {
+    rmSync(devTypes, { recursive: true, force: true });
+    log("safe-point: 開発サーバーの古い型 .next/dev/types を消しました(next build が tsconfig の include ごと型を見るため)");
+  }
   for (const cmd of checks.length > 0 ? checks : FULL_CHECKS) {
     const r = spawnSync(cmd, { cwd: repo, shell: true, stdio: "inherit" });
     if (r.status !== 0) {
@@ -354,27 +357,6 @@ export const PROPOSE_COMMITS = 80;
 export const PROPOSE_DAYS = 3;
 export const QUICK_TRAILER = "Ship: quick";
 const QUICK_WALK_LIMIT = 1000;
-export const QUICK_CHECKED_FILE = "quick-checked";
-
-const quickCheckedPath = (repo) => resolve(repo, git(repo, ["rev-parse", "--git-common-dir"]), QUICK_CHECKED_FILE);
-
-/** quickChecked で記録した commit(無ければ null) */
-const readQuickChecked = (repo) => {
-  const path = quickCheckedPath(repo);
-  return existsSync(path) ? readFileSync(path, "utf8").trim() || null : null;
-};
-
-function runQuickChecked(repo, log) {
-  try {
-    const head = git(repo, ["rev-parse", "HEAD"]);
-    writeFileSync(quickCheckedPath(repo), `${head}\n`);
-    log(`quick-checked: ${short(head)} まで検査済みと記録した`);
-    return 0;
-  } catch (error) {
-    log(`safe-point: ${error.message}`);
-    return 2;
-  }
-}
 
 /** セーフポイントを作る提案の値: commits ÷ perCommits + days ÷ perDays(小数 2 桁) */
 export function proposeScore(commits, days, perCommits = PROPOSE_COMMITS, perDays = PROPOSE_DAYS) {
@@ -428,7 +410,6 @@ function runQuickFiles(repo, log, argv = []) {
   try {
     const throughRef = argv.find((a) => a.startsWith("--through="))?.slice("--through=".length);
     const through = throughRef ? git(repo, ["rev-parse", "--verify", `${throughRef}^{commit}`]) : null;
-    const checked = readQuickChecked(repo);
     const identity = readForkIdentity(repo);
     const own = identity.own;
     const safeCommits = new Set(
@@ -456,7 +437,7 @@ function runQuickFiles(repo, log, argv = []) {
       const toolMerge = parents.trim().split(" ").length > 1 && ship.trim() === "" && notice.trim() === "";
       // --through: 出す範囲(<ref> の祖先でない commit)は印に関係なく通り抜け、<ref> から下を歩く
       if (through && !isAncestor(repo, sha, through)) continue;
-      if (safeCommits.has(sha) || sha === checked || (!values.includes("quick") && !toolMerge)) {
+      if (safeCommits.has(sha) || (!values.includes("quick") && !toolMerge)) {
         base = sha;
         break;
       }
@@ -489,9 +470,8 @@ export function run(repo, argv, { log = console.log } = {}) {
   if (action === "where") return runWhere(repo, rest, log);
   if (action === "status") return runStatus(repo, rest, log);
   if (action === "quickFiles") return runQuickFiles(repo, log, rest);
-  if (action === "quickChecked") return runQuickChecked(repo, log);
   log(
-    "使い方: pnpm workflow notices safePoint check [--check=<cmd> ...] | tag [--remote=origin] [--branch=<b>] [--date=YYYYMMDD] | where [--remote=<name>] [--at=<sha>] [--id=<fork_id>] | status [--remote=origin] [--commits=80] [--days=3] [--now=<unix 秒>] | quickFiles [--through=<ref>] | quickChecked",
+    "使い方: pnpm workflow notices safePoint check [--check=<cmd> ...] | tag [--remote=origin] [--branch=<b>] [--date=YYYYMMDD] | where [--remote=<name>] [--at=<sha>] [--id=<fork_id>] | status [--remote=origin] [--commits=80] [--days=3] [--now=<unix 秒>] | quickFiles [--through=<ref>]",
   );
   return 2;
 }

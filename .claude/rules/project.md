@@ -20,7 +20,7 @@ browser: Notification, Visibility, localStorage
 
 ## architecture
 ```
-features/ (DDD 8-layer)  |  engine/ (outside DDD)
+domains/ (DDD 8-layer)   |  engine/ (outside DDD)
 ─────────────────────────|────────────────────────
 DB, auth, API, CRUD      |  pure renderer, no DB/API
 project/, scenario/,     |  renderer/, audio/,
@@ -33,7 +33,7 @@ engine_scope: game execution only (receives data, renders)
 ## directory
 - src/app/lab/: experiment mocks (hardcoded OK)
 - src/engine/: VN engine (outside DDD)
-- src/features/: studio features (DDD)
+- src/domains/: studio features (DDD)
 - public/game/: sample game data (config, characters, scenes, assets)
 
 ## dev_approach
@@ -49,7 +49,7 @@ rule: no pre-designed schema, evolve through prototyping
 
 ## data_boundary
 ```
-features/ (data layer)      │  engine/ (view layer)
+domains/ (data layer)       │  engine/ (view layer)
 ────────────────────────────│────────────────────────────
 save/, scenario/            │  stores/playState, stores/scenario
 project/, asset/            │  SceneLoader, SceneComposer, Executor
@@ -58,13 +58,13 @@ DB / Storage                │  pure rendering (no DB)
 ```
 
 data_flow:
-  load: features/save → API → DB → playState → engine/stores → SceneLoader
-  save: engine/stores → playState → features/save → API → DB
+  load: domains/save → API → DB → playState → engine/stores → SceneLoader
+  save: engine/stores → playState → domains/save → API → DB
 
 why_engine_no_db:
   - purity: same input = same output (testable)
   - reusability: engine portable to other projects
-  - separation: features/ = persistence, engine/ = display
+  - separation: domains/ = persistence, engine/ = display
   - offline: works with local mock data
   - flexibility: change DB without touching engine
 

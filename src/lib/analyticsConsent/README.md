@@ -8,7 +8,7 @@
 - 同意の条件 = `consent: "notRequired"`、または同意の状態が `"granted"`
 - 既定は `enabled: false` / `consent: "required"`(何も送らない。計測はオプトイン)
 - どの計測サービスに送るかは env で決まる(今は Firebase Analytics = `NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID`。`src/lib/firebase/README.md`「Firebase Analytics」)
-- 管理画面の DAU などサーバー側の集計(`features/core/analytics`)はこの門の対象外
+- 管理画面の DAU などサーバー側の集計(`domains/core/analytics`)はこの門の対象外
 - 今この門を通るのは Firebase Analytics だけ。`src/lib/googleTag` / `src/lib/clarity` は env の設定だけで動き、この門を見ない
 
 ## Usage
@@ -19,7 +19,7 @@
 
 ```tsx
 "use client";
-// 例: fork の同意バナー。全ページに出すなら src/app/_providers/ForkProviders.replace.tsx（fork の口。スイッチ ForkProviders.tsx をそちらへ向ける）で children の隣に描く
+// 例: fork の同意バナー。全ページに出すなら自分のドメインの plugs/rootProviders/<名前>.tsx(根の枠の点 rootProviders、段 project)の Provider で children の隣に描く
 import { useEffect } from "react";
 import { setAnalyticsConsent, useAnalyticsConsent } from "@/lib/analyticsConsent";
 import { useLocalStorage } from "@/lib/browserStorage";

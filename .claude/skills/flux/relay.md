@@ -13,25 +13,26 @@ read when the condition of SKILL.md ATTACHED FILES hits | the rules here act **i
   - no field (old ledger) → note in the plan `<直上 upstream> からの中継 notice なし。required_actions は中間 Tier の状態を前提に書かれている`, read `notes:` of that id's line in the middle Tier's ledger and map onto this fork's reality
   - `relay:<id>` but that relay notice has not arrived yet → normally impossible, since a relay notice ships in the same commit as the ledger record | if it happens, include it in the report and treat it like the no-field case
 
-## ADDITIONS TO UNAPPLIED JUDGMENT
+## COVERED IDS IN THE UNAPPLIED SET (incoming.mjs computes it; the rule explained)
 - a covered-side id is applied when its covers-side notice is applied | covers side unapplied → stays unapplied and is absorbed into the covers side's segment (never applied alone)
 
-## ADDITIONS TO BUILDING SEGMENTS (numbers match SKILL.md's section of the same name)
-- 2: a grandparent notice's checkpoint point is not the normal adding commit but the "grandparent notice's checkpoint point" above (the middle Tier's ledger-record commit)
-- 3: drop covered-side notices (ids in the covers index) from the incoming order and put them in the covers-side notice's segment (no checkpoint point)
-  - covers side already applied → covered side treated as applied too (ADDITIONS TO UNAPPLIED JUDGMENT above) | a grandparent notice whose covers side has not arrived yet cannot be known as covered → treat it as a normal grandparent notice (checkpoint point = the middle Tier's ledger-record commit)
-- 5: in the covers-side notice's segment, also list the ids it covers as `covered`
-- 6: in the segment's notice list, mark covered ids and grandparent notices as such
+## GRANDPARENT AND COVERED NOTICES IN SEGMENTS (incoming.mjs builds them; the rules explained)
+- checkpoint point: a grandparent notice's checkpoint point is not the normal adding commit but the "grandparent notice's checkpoint point" above (the middle Tier's ledger-record commit)
+- covered side: drop covered-side notices (ids in the covers index) from the incoming order and put them in the covers-side notice's segment (no checkpoint point)
+  - covers side already applied → covered side treated as applied too (COVERED IDS IN THE UNAPPLIED SET above) | a grandparent notice whose covers side has not arrived yet cannot be known as covered → treat it as a normal grandparent notice (checkpoint point = the middle Tier's ledger-record commit)
+- covers side: in the covers-side notice's segment, also list the ids it covers as `covered`
+- marks: in the segment's notice list, mark covered ids and grandparent notices as such
 - for `moved:` target pairs, combine the `moved:` of both covers side and covered side (`moved.md` step 0)
 
 ## HOTFIX (SKILL.md HOTFIX)
 - original commit of a grandparent notice's `hotfix:` = the commit the direct Tier picked (`commit:` of that id's line in `git show <upstream>/<branch>:.notices/applied/<中間 Tier の名前>.md`) | never take the Tier1 commit directly
 - the direct Tier's ledger has no line (not picked yet) → one line in the overview that it cannot be taken, and go on to the normal segments
-- the pick is the same tool (`pnpm workflow notices hotfixApply <the direct Tier's commit> --upstream=<upstream>/<branch>`): "never changed by the fork" and "the upstream's version" are read against the direct parent (its merge-base, its commit), never Tier1
+- the pick is the same tool, the upstream tip's version (`node $TIP/scripts/workflow/notices/hotfixApply.mjs <the direct Tier's commit> --upstream=<upstream>/<branch>`, SKILL.md TIP TOOLS): "never changed by the fork" and "the upstream's version" are read against the direct parent (its merge-base, its commit), never Tier1
+- relay judgment of a pick (forks with downstream): judged once at the pick, with the pick's own reference points (RELAY JUDGMENT, case "hotfix pick") → `node .claude/skills/flux/relay-check.mjs --pick <original commit>` | the ledger line of the pick carries its `relay:` | the notice's own segment later finds the id in the ledger and does not judge it again
 - pick-clean fixes (SKILL.md FIXES `pick: clean`) are taken only for notices the direct parent issued | never read a grandparent notice's `pick:` (that mark was tried on Tier1's tree, not the direct Tier's) | when the direct Tier took it ahead, that pick arrives in normal segments in the order of the direct Tier's ledger
 
 ## LEDGER ADDITIONS (SKILL.md step 7a)
-- after recording a covers-side notice, record each of its covered ids on its own line too (`notes:covered by <covers 側 id>`; never duplicate an id already in the ledger)
+- after recording a covers-side notice, record each of its covered ids on its own line too, with the same ledger tool (SKILL.md step 7a: `--id=<covered id> --notes=covered by <covers 側 id>`; it refuses an id already in the ledger)
 - the `relay:` field is written only by forks with downstream (the result of RELAY JUDGMENT below; covered ids get the same value as the covers side) | leaf forks omit the whole field
 
 ## STATUS --CHAIN
@@ -41,14 +42,19 @@ read when the condition of SKILL.md ATTACHED FILES hits | the rules here act **i
 - no middle Tier (the direct upstream is the top) → print only `祖父 notice なし`
 
 ## RELAY JUDGMENT (forks with downstream only)
-as a middle Tier, decide mechanically **by git diffs only** whether applied upstream notices must be relayed downstream (never judge by interpreting the text)
+as a middle Tier, decide whether applied upstream notices must be relayed downstream **from git diffs**: ① ② are relay-check.mjs's hunk and file comparisons, ③ is what the session that applied the notice knows of its own deviations (the notice's text is not the ground)
 - **target forks**: forks with `tier` root / middle in `repo.json` (read as SKILL.md OWN FORK IDENTITY AND LEDGER 5; only reader `forkIds.mjs`) | `tier` leaf = a leaf fork, does nothing | declaration missing / wrong → never guess from the text; STOP (same item of SKILL.md)
 - **target notices**: notices applied in the segment whose `from:` is not your origin (grandparent notices and upstream relay notices included) | a covered id is judged as one with its covers side
-- **judgment** (after verify of the segment's step 6, before step 7; per notice | any one of ①-③ hits → relay needed; none hits → `relay:none`):
+  - a hotfix pick (SKILL.md HOTFIX) is judged at the pick, not in a segment (case "hotfix pick" below) | an id already in the ledger is not applied by a later segment, so it is never judged twice
+- **judgment** (after applying the segment in step 6, before its commit in step 7; per notice | any one of ①-③ hits → relay needed; none hits → `relay:none`):
   - reference points:
-    - `Q` = that notice's checkpoint point (the checkpoint point of BUILDING SEGMENTS = `point` of `incoming.mjs`'s output; segment 0 → the adding commit; grandparent notice → the middle Tier's ledger-record commit)
+    - `Q` = that notice's checkpoint point (the checkpoint point = `point` of `incoming.mjs`'s output; segment 0 → the adding commit; grandparent notice → the middle Tier's ledger-record commit)
     - `P` = the checkpoint point of the notice right before it in upstream's history (the previous notice's `point`; none → the fork founding point = the output's `forkPoint`)
     - `A` = HEAD right after this segment's step 5 (the merge commit; fast-forward → where it arrived; segment 0 → HEAD at the segment start)
+  - **case "hotfix pick"** (when: once, after the pick's required_actions and verify, before the commit of its follow-up changes and ledger, SKILL.md HOTFIX execute 3):
+    - `P` = the original commit's parent | `Q` = the original commit = the commit hotfixApply took (Tier1's adding commit; a grandparent notice → the direct Tier's pick commit, HOTFIX above) | `A` = the fork's pick commit (HEAD right after hotfixApply)
+    - so the upstream-changed range = the fix's own diff only (the upstream commits between the fork's base and the fix never count)
+    - command: `node .claude/skills/flux/relay-check.mjs --pick <original commit>` (P / Q from it, A = HEAD unless `--applied-from`) | ①-③ and the exclusions as below | write `relay:` on the pick's ledger line
   - ①② come from the script (never compare hunks by hand): `node .claude/skills/flux/relay-check.mjs --p <P> --q <Q> --applied-from <A>` | exit 0 = neither ① nor ② | 1 = hit (`overlap:` / `outside:` lines are the grounds) | 2 = error (stop as a stop condition)
   - **① hunk overlap**: the line ranges upstream changed P→Q and the line ranges where the work tree differs from Q overlap or touch in the same file
     - touching counts too, to match the standard that git's 3-way merge treats as a conflict | files upstream added / deleted and binaries count as whole-file ranges
@@ -56,7 +62,9 @@ as a middle Tier, decide mechanically **by git diffs only** whether applied upst
   - **② changes outside upstream-changed files in the application work**: files changed from `A` to the work tree (untracked included) that upstream did not change P→Q (this segment's sweep, renames, etc.) | every notice of the segment counts as a ② hit (a segment is normally 1 notice)
   - **③ deviation from required_actions**: in this segment, some required_action of that notice was not run, or was run changed (exactly the deviation written in the ledger `notes:` in step 7a) | regardless of diffs
     - why: without deviation, downstream gets by with the upstream notice's work; with one, downstream would run upstream's steps as they are | `covered by` and push-failure records do not count as deviations
-  - excluded: `.notices/`, lock files (`pnpm-lock.yaml` etc.; derived from package.json), per-fork convention files (`.claude/rules/project.md`, `behavior.md`; each fork keeps its own version, never reaching downstream) do not count in ①② | marker files (`shortcuts.md`, `term-aliases.md`) share the part above the marker with upstream, so they count
+  - excluded (do not count in ①②): `.notices/`, lock files (`pnpm-lock.yaml` etc.; derived from package.json)
+    - per-repo own files (type 5 self = `SELF_FILES` of `src/lib/forkOwnership`: `.claude/rules/project.md`, `behavior.md`, `shortcuts.md`, `repo.json`, the root code configs `next.config.ts` / `eslint.config.mjs` / `playwright.config.ts`, and `vercel.json` / `backend-selection.json` when held; each repo keeps its own version, never reaching downstream)
+    - per-repo temporary permits (`.fork-ownership/<repo_id>.permits.txt`; each repo reads only its own, a line goes each time its order ships as resolves:)
 - **drafting the relay notice** (one or more notices in the segment need relay): one per segment, written to `.notices/<ts>-relay-<slug>.md`
   - composition rules = RELAY NOTICE COMPOSITION below (`covers:` = the ids needing relay in this segment and their covered ids)
   - also put the judgment grounds as they are in `notes:`: ① the script's `overlap:` lines (files and line ranges), ② the `outside:` lines, ③ the deviation written in the ledger `notes:`
@@ -70,15 +78,19 @@ as a middle Tier, decide mechanically **by git diffs only** whether applied upst
   - shapes where fork lines sit right next to upstream's change, like marker files, are caught by ①'s touching | changes depending on each other semantically with distant line ranges are not caught
 - **unjudged** (old ledger lines from before this mechanism):
   - ids of your ledger with no `relay:` field, whose `from:` is not your origin, and in no `covers:` of notices from your origin (inherited ids and ids with no notice in the history excluded)
+  - count them (no tool counts them yet):
+    1. candidates = `grep -v -e 'relay:' -e '^#' .notices/applied/<名前>.md`
+    2. drop the ids in `covers:` of your origin's notices: `git grep -h '^covers:' -- $(git grep -l "^from: $(git remote get-url origin)" -- '.notices/*.md')`
+    3. drop inherited ids (`git ls-tree --name-only <fork 成立点> .notices/`), ids whose body has no history (`git log --format=%h -1 -- .notices/<id>.md` empty) and ids whose body's `from:` is your origin | the rest = N
   - one or more → one line in the report:
     ```
-    中継未判定の旧 notice が N 件あります: <id>, ...。`/flux relay` で中継 notice を下書きします
+    中継未判定の旧 notice が N 件あります: <id>, ...。次のコミットで covers: に入れた中継 notice を下書きします
     ```
-  - **while unjudged is not 0, flux is not done** (a reason to stop, not advice; CLAUDE.md REPO_LINK relay): close it by running `/flux relay` in the same sortie, or else never report completion | 0 → print nothing
+  - **while unjudged is not 0, flux is not done** (a reason to stop, not advice; CLAUDE.md REPO_LINK relay): close it in the same sortie by the relay-forgotten step below (a relay notice whose `covers:` = the unjudged ids, by RELAY NOTICE COMPOSITION; their reference points are old, so cover them all, those without follow-up work included), or else never report completion | 0 → print nothing
 - **relay forgotten** (the segment's commit lacked the relay draft / the judgment was skipped) noticed → in the next commit, put the relay judgment and draft before any other work
 
 ## RELAY NOTICE COMPOSITION
-- rules shared by drafting in RELAY JUDGMENT and RELAY MODE below | schema and general writing rules: `.claude/skills/ship/SKILL.md` NOTICE COMPOSITION (English, machine-to-machine file, written out without asking first)
+- rules for drafting in RELAY JUDGMENT and for closing unjudged ids | schema and general writing rules: `.claude/skills/sluice/notice.md` NOTICE COMPOSITION (English, machine-to-machine file, written out without asking first)
 - never guess the material; collect it from:
   - the upstream notice body (change / required_actions / moved / verify)
   - `notes:` of that id's line in your ledger (deviations, ported moves, resolved conflicts, added hooks, etc.)
@@ -86,7 +98,7 @@ as a middle Tier, decide mechanically **by git diffs only** whether applied upst
   - your edits to upstream files that hit files that notice touched: `git diff --stat <upstream>/<branch> HEAD -- <notice が触ったファイル>` (spots where downstream receives this fork's version)
 
 composition:
-- `covers:` = ids passed from RELAY JUDGMENT (relay mode: every unjudged id, in history order)
+- `covers:` = ids passed from RELAY JUDGMENT (closing unjudged ids: every unjudged id, in history order)
 - `moved:` = every covered one's `moved:` + the moves you made in the relayed work (check with ledger notes and `git diff -M --name-status`)
 - `fixes:` = the covered side's `fixes:`, if any, included (so downstream /flux can read fix relations ahead)
 - `change:` = `<自分> applied N <上流> notices: <id> in <sha>, ...` + your side's diffs that affect downstream (port destinations, your own moves, new extension points)
@@ -101,13 +113,6 @@ composition:
 - `checkpoint:` = a label is required (a relay notice is one resting point for downstream)
 - `refs:` = the covered upstream notice paths, the ledger-record commit, your ledger path
 - after writing, pass `pnpm check notices`
-
-## RELAY MODE (`/flux relay`)
-close **unjudged** old notices applied before relay judgment existed by bundling them into a relay notice (their reference points are old, so no diff judgment is possible) | no merge, no application
-1. no own fork ledger (SKILL.md OWN FORK IDENTITY AND LEDGER) → report `中継対象なし` and end
-2. compute the unjudged ids (unjudged of RELAY JUDGMENT above) | 0 → report `未判定の notice はありません` and end (write nothing)
-3. write them out as one relay notice by RELAY NOTICE COMPOSITION above | old notices cannot be judged mechanically, so cover them all, those without follow-up work included
-4. report: the written path and the covered ids, with `中身は台帳 notes と commit から組み立てた下書きなので、確認・編集してからコミットしてください(コミットは /ship)` | ids put in covers drop out of unjudged (the ledger is not rewritten)
 
 ## EDGE CASES
 - an id in `covers:` is in no notice of the upstream tip's history list: include that id in the report (never skip silently) | applying the covers-side notice itself goes on; that id is not recorded in the ledger

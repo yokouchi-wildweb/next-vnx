@@ -1,0 +1,69 @@
+// src/domains/auth/entities/schema.ts
+
+import { UserNameSchema } from "@/domains/core/user/entities/userName";
+import { passwordRuleSchema } from "@/lib/passwordHash";
+import { z } from "zod";
+
+const IdTokenSchema = z
+  .string({ required_error: "認証トークンが不足しています" })
+  .trim()
+  .min(1, { message: "認証トークンが不足しています" });
+
+const EmailSchema = z
+  .string()
+  .trim()
+  .email({ message: "メールアドレスの形式が不正です" });
+
+const OptionalEmailSchema = EmailSchema.optional();
+
+// Firebase の ID トークンでのログインの要求(POST /api/auth/firebase/login)。身元は照合したトークンの iss と uid だけで決める
+// (身元は ID トークンから決める。クライアントの申告は受けない、D105)
+export const FirebaseSessionRequestSchema = z.object({
+  idToken: IdTokenSchema,
+});
+
+// 古い本登録の形(サーバーの道は 02-6 で退役。画面の部品が名前の規則 .shape.name を読む)
+// 本登録用のスキーマ
+export const RegistrationSchema = z.object({
+  email: EmailSchema,
+  name: UserNameSchema,
+  idToken: IdTokenSchema,
+  password: passwordRuleSchema.optional(),
+  /** ロール（指定がない場合は authConfig の defaultRole を使用） */
+  role: z.string().optional(),
+  /** ロール別プロフィールデータ（hasProfile: true のロールの場合） */
+  profileData: z.record(z.unknown()).optional(),
+  /** 招待コード（任意） */
+  inviteCode: z.string().trim().optional(),
+});
+
+
+/**
+ * 本登録フォームの送信(POST /api/auth/signup/submit、auth.signupFlow)。誰かとメールは登録の券(httpOnly の Cookie)が持ち、フォームは送らない(D76)
+ * - password: メールで登録する時(券に外部の身元が無い時)だけ必須。外部ログインで登録する人は持たない(D89)
+ * - agreeToTerms: 規約(利用規約・プライバシーポリシー)への同意。true だけ通す(同意の記録は legal、D109)
+ * - consents: 増設点 signupConsents の項目への値(鍵 = 項目の name。label を持ち今記録する項目だけ上流のフォームがチェックを 1 つ出す(既定は外れ・規約とは別)。形は項目が確かめる、D110)
+ * - inviteCode: 省略 = 券の招待の印、"" = 招待を使わない
+ */
+export const SignupSubmitSchema = z.object({
+  name: UserNameSchema,
+  password: passwordRuleSchema.optional(),
+  agreeToTerms: z.literal(true, { errorMap: () => ({ message: "利用規約とプライバシーポリシーへの同意が必要です" }) }),
+  consents: z.record(z.unknown()).optional(),
+  /** ロール(指定がない場合は authConfig の defaultRole を使用) */
+  role: z.string().optional(),
+  /** ロール別プロフィールデータ(hasProfile: true のロールの場合) */
+  profileData: z.record(z.unknown()).optional(),
+  inviteCode: z.string().trim().optional(),
+});
+
+export type SignupSubmitInput = z.infer<typeof SignupSubmitSchema>;
+
+/**
+ * パスワードの再設定(POST /api/auth/password/reset、auth.reset)。token = 再設定のリンクの値(『続ける』の後の画面が送る)、
+ * password = 新しいパスワード(本登録と同じ決まり)
+ */
+export const PasswordResetSchema = z.object({
+  token: z.string().min(1, { message: "リンクが不正です" }).max(512, { message: "リンクが不正です" }),
+  password: passwordRuleSchema,
+});

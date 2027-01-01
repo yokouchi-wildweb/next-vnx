@@ -12,12 +12,13 @@
 // - bulkUpdate* / bulkUpsert: メディア列を変える呼び出しは DomainError（行ごとの差分計算は初版の範囲外）
 // - storageFields: binding の列の宣言をそのまま読み取り専用で出す（dataMigration がメディア列を知る正本）
 // - 呼び出し元が tx を渡さなければ内部で TX を張り、commit 後に afterCommit で実物を片付ける。
-//   tx を渡された場合は外側の TX がまだ commit されていないので片付けず、掃除 cron に任せる
+//   tx を渡された場合は外側の TX がまだ commit されていないので片付けない: 一番外の取引が確定の後の待ち行列
+//   (withAfterCommit、@/lib/drizzle)の範囲ならそこへ積み(一番外の確定の後に走る)、範囲の外なら掃除 cron に任せる
 
 import { eq, getTableColumns, inArray, and, type SQL } from "drizzle-orm";
 import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
 
-import { db } from "@/lib/drizzle";
+import { afterCommitScopeActive, db, queueAfterCommit } from "@/lib/drizzle";
 import { DomainError } from "@/lib/errors";
 import type { DuplicateOptions, ReplaceByQueryOptions, UpsertOptions, WhereExpr } from "../types";
 
@@ -92,7 +93,11 @@ export function applyStorageBinding<TService extends StorageAwareService>(
     tx: DbTransaction | undefined,
     work: (executor: DbTransaction) => Promise<{ result: T; cleanups: CrudStorageCleanup[] }>,
   ): Promise<T> => {
-    if (tx) return (await work(tx)).result;
+    if (tx) {
+      const { result, cleanups } = await work(tx);
+      if (afterCommitScopeActive()) queueAfterCommit({ label: "crud storage cleanup", run: () => binding.afterCommit(cleanups) });
+      return result;
+    }
     const { result, cleanups } = await db.transaction((innerTx) => work(innerTx));
     await binding.afterCommit(cleanups);
     return result;

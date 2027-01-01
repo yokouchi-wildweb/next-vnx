@@ -1,0 +1,11 @@
+{
+  "exports": {
+    ".": "./index.ts"
+  },
+  "libs": [
+    "authBackend",
+    "defineConfig",
+    "oidcVerify",
+    "setup"
+  ]
+}

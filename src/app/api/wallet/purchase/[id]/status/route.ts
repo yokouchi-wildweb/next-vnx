@@ -3,13 +3,15 @@
 import { NextResponse } from "next/server";
 
 import { createApiRoute } from "@/wiring/apiRoute";
-import { purchaseRequestService } from "@/features/core/purchaseRequest/services/server/purchaseRequestService";
+import { purchaseRequestService } from "@/domains/core/purchaseRequest/services/server/purchaseRequestService";
 
 type Params = { id: string };
 
 export const GET = createApiRoute<Params, unknown, "authenticated">(
   {
     operation: "GET /api/wallet/purchase/[id]/status",
+    // 提供元に問い合わせて購入を完了・失敗にする。止めると進行中の支払いを取りこぼすので厳しい段でも通す
+    maintenance: "always",
     operationType: "read",
     access: "authenticated",
   },

@@ -1,5 +1,5 @@
-// domain.json のメディア項目 → ファイル用途のエントリ（`<domain>.<field>`: { visibility, maxBytes, contentTypes, metadata, image, upload, read }）。
-// 導出の規則: src/features/README.md「ファイルの保存（storage）」。ファイルには触れない
+// 登録の entity.json のメディア項目 → ファイル用途のエントリ（`<domain>.<field>`: { visibility, maxBytes, contentTypes, metadata, image, upload, read }）。
+// 導出の規則: src/domains/README.md「ファイルの保存（storage）」。ファイルには触れない
 
 import { MEDIA_FIELD_TYPES } from "../../../spec/fieldTypes.mjs";
 import { allowsGeneralUser, isValidRule, resolveOperationRule, serializeRule, serializeStringArray, unionUploadRules } from "./rules.mjs";
@@ -25,7 +25,7 @@ function resolveMaxBytes(id, field, warnings) {
   if (Number.isInteger(declaredMax) && declaredMax > 0) return String(declaredMax);
   const preset = PRESETS.has(field.mediaTypePreset) ? field.mediaTypePreset : "all";
   const maxBytes = `storageObjectConfig.defaultMaxBytesByPreset.${preset}`;
-  warnings.push(`${id}: validationRule.maxSizeBytes が無いため、既定の上限 ${maxBytes}（src/features/core/storageObject/config.ts）を使います`);
+  warnings.push(`${id}: validationRule.maxSizeBytes が無いため、既定の上限 ${maxBytes}（src/domains/core/storageObject/config.ts）を使います`);
   return maxBytes;
 }
 
@@ -129,7 +129,7 @@ export function buildStoragePurposeEntries({ camel, config, roleCategories = new
     let visibility = storage.visibility;
     if (!visibility) {
       if (allowsGeneralUser(uploadAllow, roleCategories)) {
-        errors.push(`${id}: 一般利用者がアップロードできる項目です。domain.json の storage.visibility（"public" / "private"）を明示してください`);
+        errors.push(`${id}: 一般利用者がアップロードできる項目です。entity.json の storage.visibility（"public" / "private"）を明示してください`);
         continue;
       }
       visibility = readRule === "public" ? "public" : "private";

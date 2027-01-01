@@ -9,7 +9,7 @@
 
 ## Usage
 
-置き場はドメイン直下 `src/features/<ドメイン>/seed.ts`(core は `src/features/core/<ドメイン>/seed.ts`)。一覧ファイルは無く、ランナーが走査する。`pnpm generate domain` が無ければ雛形を書く(write-once、Firestore のドメインは除く)。
+置き場はドメイン直下 `src/domains/<ドメイン>/seed.ts`(core は `src/domains/core/<ドメイン>/seed.ts`)。一覧ファイルは無く、ランナーが走査する。`pnpm generate domain` が無ければ雛形を書く(write-once、Firestore のドメインは除く)。
 
 ```ts
 import "server-only";
@@ -34,7 +34,7 @@ export const seed = defineSeed({
 
 - `tables` のキー = DB の表名、行の列 = 表の定義(drizzle)の列のキー(サービスの create が受ける名前)
 - 入れるのはその表のドメインのサービス: `seedCreate` があればそれ、無ければ `create`(サービスの無い表は止める)。例: user の `seedCreate` はデモの利用者だけを作る
-- `$unique` の行はその列で `search` してから入れる(2 回目は使い回し、行が増えない)。`$unique` の無い行は打つたびに入る
+- `$unique` の行はその列で `searchWithDeleted`(サービスに無ければ `search`)で探してから入れる(2 回目は使い回し、行が増えない)。削除済みの行も探すのは、削除済みの行と同じ値で create すると一意の制約で落ちるため。`$unique` の無い行は打つたびに入る
 - fork の行から上流の行は `ref("user", "demoUser")` のように指せる
 
 ## API
@@ -47,7 +47,7 @@ export const seed = defineSeed({
 止める・飛ばす(`planSeeds`):
 
 - 止める(何も入れない): `after` の知らないドメイン・`after` の循環・`after` に無いドメインへの `ref`・無い `$key` への `ref`・閉じたドメインを `after` に持つ開いたシード
-- 飛ばす: 閉じた機能のドメイン(そのフォルダを `features` に持つ規則が閉じている)。名前を出す
+- 飛ばす: 閉じた機能のドメイン(そのフォルダを `domains` に持つ規則が閉じている)。名前を出す
 - 選んだドメインが `after` で指すドメインは自動で足す
 - `defineSeed` が止める: `$key` の形・ドメインの中の `$key` の重複・`$unique` の列が行に無い
 

@@ -1,5 +1,5 @@
 // src/app/api/admin/messaging/dispatches/operations.test.mts
-// 回の操作の口の検査(Factory・messaging の service は偽物): DELETE [id](削除、D88)・bulk-delete・delete-summary・[id]/resend。
+// 送信の操作の口の検査(Factory・messaging の service は偽物): DELETE [id](削除、D88)・bulk-delete・delete-summary・[id]/resend。
 // 取り消し・取り下げの口(cancel / retract)は削除に置き換わって無い。
 // [] のフォルダの中のテストは pnpm test が拾わないので、ここに置く。
 // - 宣言: 操作の口が access { roleCategories: ["admin"] }(門 messagingDispatches は住所の前方一致で proxy が閉じる)
@@ -37,7 +37,7 @@ const record = (name: string) => async (...args: unknown[]) => {
   if (refuse) throw new DomainError("送り直す失敗の配達がありません", { status: 409, code: "no_failed" });
   return { ok: name };
 };
-mock.module("@/features/core/messaging/services/server/messagingService", {
+mock.module("@/domains/core/messaging/services/server/messagingService", {
   namedExports: {
     messagingService: Object.fromEntries(
       ["findDispatch", "adminDeleteDispatch", "adminBulkDeleteDispatches", "adminDispatchDeleteSummary", "adminResendFailed"].map(
@@ -60,10 +60,11 @@ beforeEach(() => {
   refuse = false;
 });
 
-test("宣言: 1 件の GET・DELETE・bulk-delete・delete-summary・resend の 5 つが管理者だけ", () => {
+test("宣言: 1 件の GET・DELETE・PATCH(予約の直し)・bulk-delete・delete-summary・resend の 6 つが管理者だけ", () => {
   assert.deepEqual(declared.map((entry) => entry.operation).sort(), [
     "DELETE /api/admin/messaging/dispatches/[id]",
     "GET /api/admin/messaging/dispatches/[id]",
+    "PATCH /api/admin/messaging/dispatches/[id]",
     "POST /api/admin/messaging/dispatches/[id]/resend",
     "POST /api/admin/messaging/dispatches/bulk-delete",
     "POST /api/admin/messaging/dispatches/delete-summary",

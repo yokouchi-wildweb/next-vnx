@@ -90,7 +90,7 @@ export type BulkAuditMode = "aggregate" | "detail" | "off";
 /**
  * createCrudService に渡す監査ログ設定。
  *
- * 実体の recorder（auditLogger）は features/core/auditLog 側にあるため、
+ * 実体の recorder（auditLogger）は domains/core/auditLog 側にあるため、
  * 呼び出し側が DI で渡す（lib→features 違反を回避するため）。
  *
  * - enabled: false の場合は audit hook を一切呼び出さない（性能影響ゼロ）
@@ -100,7 +100,11 @@ export type BulkAuditMode = "aggregate" | "detail" | "off";
  * - bulkMode: bulk 操作の記録モード（既定: aggregate）
  * - retentionDays: ログ保持日数（省略時は recorder 既定）
  * - strict:    true（既定）で失敗時 throw、false で dead-letter 退避（best-effort）
+ * - wrapperRecorded: 1 件の delete / hardDelete のうち、ドメインの wrapper が自分で記録する動詞(crud はその行を書かない。
+ *   同じ操作の監査を 2 行にしない。bulk の削除は今どおり記録する)。Drizzle だけ(Firestore の crud に監査は無い)
  */
+export type CrudAuditWrapperVerb = "deleted" | "hard_deleted";
+
 export type AuditConfig = {
   enabled: boolean;
   targetType: string;
@@ -109,10 +113,17 @@ export type AuditConfig = {
   bulkMode?: BulkAuditMode;
   retentionDays?: number;
   strict?: boolean;
+  wrapperRecorded?: readonly CrudAuditWrapperVerb[];
   recorder: AuditRecorder;
 };
 
 export type CrudServiceOptions<TData extends Record<string, any>> = CrudServiceBaseOptions<TData> & {
+  /**
+   * このサービスの登録の身元 = 登録名(登録表 src/registry/serviceRegistry.ts の鍵、entities/<登録名>/ のフォルダ名。
+   * 表 1 つのドメインは登録名 = ドメイン名)。必須(D127): 共有の読みの決まり(宣言の表)とキャッシュタグはこの名前で引く。
+   * 生成する土台は pnpm generate domain が書き、手書きの土台は自分で書く。空は投げる
+   */
+  registration: string;
   belongsToManyRelations?: Array<BelongsToManyRelationConfig<TData>>;
   /**
    * withRelations オプション用: belongsTo リレーション設定。
@@ -141,11 +152,11 @@ export type CrudServiceOptions<TData extends Record<string, any>> = CrudServiceB
   sortOrderColumn?: AnyPgColumn;
   /**
    * 監査ログ設定。指定すると CRUD 操作が自動的に audit_logs に記録される。
-   * recorder は features/core/auditLog の `auditLogger` を渡す。
+   * recorder は domains/core/auditLog の `auditLogger` を渡す。
    */
   audit?: AuditConfig;
   /**
-   * ファイル台帳との連動（storage:// の ref を持つメディア列）。features/core/storageObject の
+   * ファイル台帳との連動（storage:// の ref を持つメディア列）。domains/core/storageObject の
    * storageBindingFor(...) を渡す。指定すると、create / update / upsert / 物理削除 / duplicate で
    * 業務行の書き込みと同じ TX の中で台帳に紐付け・解除し、bulkUpdate* / bulkUpsert でメディア列を
    * 変える呼び出しを拒否する。指定しないサービスの挙動は変わらない。
@@ -153,7 +164,7 @@ export type CrudServiceOptions<TData extends Record<string, any>> = CrudServiceB
    */
   storage?: CrudStorageBinding;
   /**
-   * ドメイン集約（主の 1 行に属する従属ドメインの行の集まり）。項目ごとに従属のサービス・主への参照列・
+   * 登録どうしの集まり（主の 1 行に属する従属の登録の行の集まり）。項目ごとに従属のサービス・主への参照列・
    * ref 列・並びの列・最大件数・最小件数を宣言する。指定すると、create / update / upsert で項目の配列（ref の並び）を
    * 主の行の書き込みと同じ TX の中で従属のサービスを通して差分同期し（省略 = 維持、[] = 全部消す、
    * 重複・最大件数の超過・最小件数の不足は 400。minItems の項目は create の省略を [] とみなし、upsert の省略は

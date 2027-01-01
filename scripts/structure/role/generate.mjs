@@ -1,33 +1,24 @@
 #!/usr/bin/env node
 // scripts/structure/role/generate.mjs
-// ロール設定からファイルを生成するスクリプト
+// ロール設定からファイルを生成するスクリプト(ロールの一覧と、プロフィールの登録から書くプロフィールの一覧だけ。
+// プロフィールの表の一式とサービスの土台は登録 entities/<ロール ID>Profile/entity.json からドメインの生成器が書く、D376)
 // 使い方: node generate.mjs <roleId> | node generate.mjs --all（coreRoles/・roles/ の全 *.role.json）
+// 一覧の並び = 設定 user の roleOrder → 今の一覧 → 新しいロールは末尾（roleOrder.mjs）
 // 書く前に checks/ の検査を通す（問題は全件並べて止める。警告は表示して進む）
 
 import fs from "fs";
 import path, { dirname } from "path";
 import { fileURLToPath } from "url";
-import { addRoleToList, registeredRoleIds, writeProfileLists } from "./generator/writeLists.mjs";
-import { cleanupProfile } from "./generator/cleanupProfile.mjs";
+import { registeredRoleIds, writeProfileLists, writeRoleList } from "./generator/writeLists.mjs";
 import { cleanupRole } from "./generator/cleanupRole.mjs";
-// 新しいジェネレーター
-import { generateProfileDrizzle } from "./generator/generateProfileDrizzle.mjs";
-import { generateProfileSchema } from "./generator/generateProfileSchema.mjs";
-import { generateProfileForm } from "./generator/generateProfileForm.mjs";
-import { generateProfileModel } from "./generator/generateProfileModel.mjs";
-import { generateProfileFieldConstants } from "./generator/generateProfileFieldConstants.mjs";
-import { generateProfileFieldTypes } from "./generator/generateProfileFieldTypes.mjs";
-import { generateProfilePresenters } from "./generator/generateProfilePresenters.mjs";
-import { generateProfileIndex } from "./generator/generateProfileIndex.mjs";
-import { readRegisteredFormInputs } from "../domain/domain/formInputNames.mjs";
-import { createWorkspace } from "../domain/domain/workspace.mjs";
 import { assertRoleConfig, orphanProfileIssues, roleConfigIssues, roleConfigWarnings, roleFolderIssues } from "./checks/index.mjs";
-import { readProfileOverride, readRoleOverride } from "./overrides.mjs";
+import { readRoleOverride } from "./overrides.mjs";
+import { findProfileRegistration, readProfileRegistrations } from "./profileRegistrations.mjs";
+import { orderRoles, readRoleOrderSetting } from "./roleOrder.mjs";
 import { addedRoleFileNames, coreRoleFileNames, findRoleFile, listRoleFiles, roleFileOf } from "./rolePaths.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, "../../..");
-const PROFILES_DIR = path.join(ROOT_DIR, "src/features/core/userProfile/profiles");
 
 /**
  * ロール設定JSONを読み込む（隣の上書きを重ねる）
@@ -42,71 +33,14 @@ function loadRoleConfig(roleId) {
   return { fileName: file.fileName, role: { ...JSON.parse(fs.readFileSync(file.filePath, "utf-8")), ...override }, problems };
 }
 
-/**
- * プロフィール設定JSONを読み込む（隣の上書きを重ねる）
- * @returns {{ profile: object | null, problems: string[] }}
- */
-function loadProfileConfig(roleId) {
-  const fileName = `${roleId}.profile.json`;
-  const profilePath = path.join(PROFILES_DIR, fileName);
-
-  if (!fs.existsSync(profilePath)) {
-    return { profile: null, problems: [] };
-  }
-
-  const { override, problems } = readProfileOverride(PROFILES_DIR, fileName);
-  return { profile: { ...JSON.parse(fs.readFileSync(profilePath, "utf-8")), ...override }, problems };
-}
-
-/** 検査の入力（ロール設定のファイル名・上書き後の中身とプロフィール設定、上書きの問題） */
+/** 検査の入力（ロール設定のファイル名・上書き後の中身、プロフィールの登録があるか、上書きの問題） */
 function loadCheckInput(roleId) {
-  const { fileName, role, problems: roleProblems } = loadRoleConfig(roleId);
-  const { profile, problems: profileProblems } = loadProfileConfig(role.id ?? roleId);
-  return { fileName, role, profile, overrideProblems: [...roleProblems, ...profileProblems], registeredInputs: readRegisteredFormInputs(createWorkspace(ROOT_DIR)) };
+  const { fileName, role, problems } = loadRoleConfig(roleId);
+  return { fileName, role, profileExists: findProfileRegistration(role.id ?? roleId) !== null, overrideProblems: problems };
 }
 
 function printWarnings(warnings) {
   for (const warning of warnings) console.warn(`⚠ ${warning}`);
-}
-
-/**
- * tagsマッピングからフィールドにtagsを付与
- * 新形式: { fields: [...], tags: { registration: ["field1"], ... } }
- * 旧形式: { fields: [{ ..., tags: ["registration"] }] }
- * @param {Object} profileConfig - プロフィール設定
- * @returns {Object} tagsが各フィールドに付与されたプロフィール設定
- */
-function resolveTagsMapping(profileConfig) {
-  const { fields, tags } = profileConfig;
-
-  // 旧形式（フィールドに直接tagsがある場合）はそのまま返す
-  if (!tags || fields.some((f) => Array.isArray(f.tags))) {
-    return profileConfig;
-  }
-
-  // 新形式: tagsマッピングからフィールドにtagsを付与
-  const fieldTagsMap = new Map();
-
-  // タグマッピングを反転してフィールド -> タグの配列に変換
-  for (const [tagName, fieldNames] of Object.entries(tags)) {
-    for (const fieldName of fieldNames) {
-      if (!fieldTagsMap.has(fieldName)) {
-        fieldTagsMap.set(fieldName, []);
-      }
-      fieldTagsMap.get(fieldName).push(tagName);
-    }
-  }
-
-  // フィールドにtagsを付与
-  const resolvedFields = fields.map((field) => ({
-    ...field,
-    tags: fieldTagsMap.get(field.name) || [],
-  }));
-
-  return {
-    ...profileConfig,
-    fields: resolvedFields,
-  };
 }
 
 /**
@@ -131,70 +65,21 @@ export default async function generate(roleId, options = {}) {
 
   // ロール登録（profileOnly でない場合のみ）
   if (!profileOnly) {
-    // クリーンアップ（冪等性のため、既存エントリを削除してから追加）
-    console.log("\n[1/4] 既存エントリをクリーンアップ中...");
-    // hasProfile: false でもプロフィール設定が残っているロールは、プロフィールの生成物を消さない（警告だけ）。
-    // 消すと一覧が消えたファイルを読み続けて型検査が壊れる。プロフィールを消すのは pnpm generate role -- --delete / pnpm generate role -- --delete-profile
-    const keepProfile = !roleConfig.hasProfile && checkInput.profile !== null;
-    cleanupRole(roleId, { includeProfile: !keepProfile, deleteEntity: true, updateHasProfile: false, silent: true });
+    // クリーンアップ（冪等性のため。一覧の行は外さない: 場所 = enum user_role の並び。プロフィールの登録は宣言なので消さない）
+    console.log("\n[1/2] 既存エントリをクリーンアップ中...");
+    cleanupRole(roleId, { includeProfile: false, deleteEntity: false, updateHasProfile: false, silent: true, keepInList: true });
     console.log("✓ クリーンアップ完了");
 
-    // 2. ロールの一覧を更新
-    console.log("\n[2/4] user/extensions/roles.ts を更新中...");
-    addRoleToList(roleConfig);
+    console.log("\n[2/2] user/extensions/roles.ts を更新中...");
+    writeRoleList(roleListOrder([...new Set([...registeredRoleIds(), roleConfig.id])]));
     console.log("✓ user/extensions/roles.ts を更新しました");
   } else {
-    console.log("\n[1/4] user/extensions/roles.ts の更新をスキップ（プロフィールのみモード）");
+    console.log("\n[1/2] user/extensions/roles.ts の更新をスキップ（プロフィールのみモード）");
   }
 
-  // hasProfile: true の場合のみプロフィール関連を生成
-  if (roleConfig.hasProfile) {
-    // tagsマッピングを解決（新形式 -> 旧形式互換）。プロフィール設定があることは検査で確かめた
-    const profileConfig = resolveTagsMapping(checkInput.profile);
-
-    // profileOnly モードの場合のみクリーンアップ（フルモードは cleanupRole で実行済み）
-    if (profileOnly) {
-      console.log("\n[2/4] 既存エントリをクリーンアップ中...");
-      cleanupProfile(roleId, { deleteEntity: true, updateHasProfile: false, silent: true });
-      console.log("✓ クリーンアップ完了");
-    }
-
-    // entities/profiles/{roleId}/ 配下のファイルを生成
-    console.log("\n[3/4] entities/profiles/{roleId}/ を生成中...");
-    generateProfileDrizzle(roleConfig, profileConfig);
-    console.log("  ✓ drizzle.ts");
-    generateProfileSchema(roleConfig, profileConfig);
-    console.log("  ✓ schema.ts");
-    generateProfileForm(roleConfig, profileConfig);
-    console.log("  ✓ form.ts");
-    generateProfileModel(roleConfig, profileConfig);
-    console.log("  ✓ model.ts");
-    generateProfilePresenters(roleConfig, profileConfig);
-    console.log("  ✓ presenters.ts");
-
-    const hasFieldConstants = generateProfileFieldConstants(roleConfig, profileConfig);
-    if (hasFieldConstants) {
-      console.log("  ✓ fieldConstants.ts");
-    }
-
-    const hasFieldTypes = generateProfileFieldTypes(roleConfig, profileConfig);
-    if (hasFieldTypes) {
-      console.log("  ✓ fieldTypes.ts");
-    }
-
-    generateProfileIndex(roleConfig, profileConfig, hasFieldConstants, hasFieldTypes);
-    console.log("  ✓ index.ts");
-
-    // プロフィールの一覧を丸ごと書く
-    console.log("\n[4/4] userProfile/extensions/ を更新中...");
-    writeProfileLists();
-    console.log("✓ userProfile/extensions/ を更新しました");
-  } else {
-    console.log("\n[3-4] hasProfile: false のためプロフィール関連はスキップ");
-  }
-
-  // hasProfile: false でプロフィールを残したロールがあるので、毎回一覧を合わせる
+  // プロフィールの一覧は登録から毎回丸ごと書く（表の一式は pnpm generate domain が登録から書く）
   writeProfileLists();
+  if (checkInput.profileExists) console.log("✓ userProfile/extensions/ のプロフィールの一覧を更新しました（表の一式: pnpm generate domain -- userProfile）");
 
   console.log(`\n=== 生成完了 ===\n`);
   console.log("次のステップ:");
@@ -204,10 +89,7 @@ export default async function generate(roleId, options = {}) {
 /** ファイルの置き場の問題（core ロールの置き場）。隣に対象の無い上書きは pnpm check extensions の孤立の検査（scripts/structure/extensions/orphans.mjs） */
 const placementIssues = () => roleFolderIssues({ coreFileNames: coreRoleFileNames(), addedFileNames: addedRoleFileNames() });
 
-const profileIds = () =>
-  fs.existsSync(PROFILES_DIR)
-    ? fs.readdirSync(PROFILES_DIR).filter((name) => name.endsWith(".profile.json")).map((name) => name.slice(0, -".profile.json".length)).sort()
-    : [];
+const profileIds = () => readProfileRegistrations().map((row) => row.roleId);
 const roleIdsOnDisk = () => listRoleFiles().map((file) => file.id).sort();
 
 /**
@@ -219,30 +101,39 @@ export function checkAllRoles(roleIds = roleIdsOnDisk()) {
   const placement = placementIssues();
   // 置き場が違うと読めないので、先にそれだけ返す
   if (placement.length > 0) return placement;
+  const setting = readRoleOrderSetting(ROOT_DIR);
+  const orderIssues = setting.problem !== undefined ? [setting.problem] : orderRoles({ setting: setting.order, listed: [], ids: roleIds, isCore: () => false }).problems;
   return [
+    ...orderIssues,
     ...roleIds.flatMap((roleId) => roleConfigIssues(loadCheckInput(roleId))),
     ...orphanProfileIssues(roleIds, profileIds()),
   ];
 }
 
 /**
+ * 一覧に載せるロールの並び(設定 user の roleOrder → 今の一覧 → 末尾)。設定の誤りは投げる、設定にあってロールの無い ID は 1 行で知らせて飛ばす
+ * @param {string[]} ids 載せるロール
+ */
+function roleListOrder(ids) {
+  const setting = readRoleOrderSetting(ROOT_DIR);
+  if (setting.problem !== undefined) throw new Error(setting.problem);
+  const { order, problems, skipped } = orderRoles({ setting: setting.order, listed: registeredRoleIds(), ids, isCore: (id) => roleFileOf(id).isCore });
+  if (problems.length > 0) throw new Error(problems.join("\n"));
+  if (skipped.length > 0) console.warn(`⚠ 設定の roleOrder の ${skipped.join(", ")} はロールが無いので飛ばしました（消したロールなら roleOrder からも外す）`);
+  return order;
+}
+
+/**
  * 全ロールを生成する。先に全ロールを検査し、どれか 1 つでも問題があれば何も書かずに止める。
- * 順は user/extensions/roles.ts の今の並び → 未登録のロール（ID 順）
+ * 順 = 設定 user の roleOrder → 今の一覧 → 未登録のロール（コア先・ID 順）。一覧は先に 1 回その並びで書く
  */
 export async function generateAll() {
   const placement = placementIssues();
   if (placement.length > 0) throw new Error(placement.join("\n"));
-  const fileIds = roleIdsOnDisk();
-  const order = registeredRoleIds();
-  const rank = (id) => {
-    const index = order.indexOf(id);
-    return index === -1 ? order.length : index;
-  };
-  // 一覧に無いロールはコアロールを先に（一覧が無い初回でも _admin・_user が先頭）
-  const coreFirst = (id) => (roleFileOf(id).isCore ? 0 : 1);
-  const roleIds = [...fileIds].sort((a, b) => rank(a) - rank(b) || coreFirst(a) - coreFirst(b) || a.localeCompare(b));
+  const roleIds = roleListOrder(roleIdsOnDisk());
   const issues = checkAllRoles(roleIds);
   if (issues.length > 0) throw new Error(issues.join("\n"));
+  writeRoleList(roleIds);
   for (const roleId of roleIds) await generate(roleId);
   console.log(`=== 全 ${roleIds.length} ロールの生成完了 ===`);
 }
@@ -257,8 +148,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     process.exit(1);
   }
 
-  (arg === "--all" ? generateAll() : generate(arg)).catch((err) => {
+  const run = arg === "--all" ? generateAll() : generate(arg);
+  run.catch((err) => {
     console.error("エラー:", err.message);
-    process.exit(1);
+    process.exit(err.exitCode ?? 1);
   });
 }

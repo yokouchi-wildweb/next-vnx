@@ -1,14 +1,14 @@
 # patterns (merge patterns: the framework's named ways to take in upstream)
-role: the one definition of the 4 merge patterns (name, when it applies, what to do, the one line in plans and reports) | read by /flux at BUILDING SEGMENTS and in every segment plan | a tool that runs /flux unattended automates the same patterns and reports the same line; it never redefines them | a change to a pattern = this file, shipped with a notice
+role: the one definition of the 3 merge patterns (name, when it applies, what to do, the one line in plans and reports) | read by /flux at the overview and in every segment plan | a tool that runs /flux unattended automates the same patterns and reports the same line; it never redefines them | a change to a pattern = this file, shipped with a notice
 
 ## COMMON
 - a pattern is named in the plan where it applies, one line per case in the form of LINES below | /flux run by a person: the plan shows it and takes the usual approval (a pattern never skips an approval here)
-- an unattended run: a case that meets every condition goes on without asking and is reported once, one line per case, at the next report point (a stop report first when there is one); a case that misses a condition is asked as before
+- an unattended run: a case that meets every condition goes on without asking (a HANDOFF case files its order; a person's run leaves filing to the human, SKILL.md FINDINGS FOR UPSTREAM) and is reported once, one line per case, at the next report point (a stop report first when there is one); a case that misses a condition is asked as before
 - records: the fork's ledger and commits keep plain facts (what was aligned, which check was deferred and why, which fix cleared it); never the pattern name
 - the conditions below are all required (AND) | `mechanical` = a tool can check it | `reading` = needs the reader's judgment
 
 ## BACKPORT (a check fails on an upstream mistake whose fix comes later on this line)
-applies (mechanical): a check of this segment fails | the cause is in upstream files (the fork's own files are not involved) | a later segment of the same line carries the fix (its notice `fixes:` names this segment's notice or commit, or a later commit edits the same lines)
+applies (mechanical): a check of PRE-PUSH CHECKS (SKILL.md) fails on this segment's change | the cause is in upstream files (the fork's own files are not involved) | a later segment of the same line carries the fix (its notice `fixes:` names this segment's notice or commit, or a later commit edits the same lines)
 do:
 1. try the fix commit on this segment (cherry-pick in a scratch state) | no conflict → take it ahead and pass the real check
 2. conflict → drop the try, close the failed check as deferred (the record names the fix it waits for) and go on | the fork writes nothing into upstream files | the same deferral applies to the check after merging several segments
@@ -29,18 +29,9 @@ do: file the order to the upstream's inbox (/order <upstream>) and go on | an ev
 - the order's text and its from: name no tool or role of the sender (the inbox is generic)
 - reported at the next segment report point, not when filed
 
-## REJOIN (upstream history split into lines that merge again, two or more with checkpoints)
-applies (mechanical, incoming.mjs): within one repo's own notices (all the split's rows have the same owner, no grandparent rows), lines from one fork point, two or more carrying a checkpoint, meet in one merge commit on upstream's first-parent line
-do: only lines with something left count (a line the fork already took in whole is not a line here; one left = the usual order) | take the line with the most checkpoints first, one segment per checkpoint (targets on that line)
-- every other line left is not split into segments: its notices ride in one segment whose target is the merge commit (merging it brings those lines whole) | segments after the merge go on as before
-- counted over the whole merge: the checkpoints a fork already took in (its ledger, its tree) count for their line too — a fork that took part of the longer line goes on with that line | the same number: upstream's first-parent line first | three or more lines (an octopus, or merges that overlap: what an earlier merge ordered stays) are decided the same way (D378)
-- not decided (marked `rejoin: undecided` with the reason, order left as history gives it; stop and ask) only when a notice on one line names a notice on another (`fixes:` / `covers:` / `uses:` / `skip_checkpoint:`), so the order is bound (a fix shipped beside the point it fixes goes the Backport way)
-- incoming.mjs --json: each segment of a decided split has `pattern: "Rejoin"`, the joining segment also `rejoinMerge: <merge sha>`; an undecided one `rejoin: { undecided, why, merge }`
-
 ## LINES (the one line per case, in plans and reports)
 ```
 Backport パターン: <check> を <修正の区間> の直しで先取り | 見送り（<修正の区間> で本物の検査） — 区間 <n>
 Refine パターン: <何を> を上流の <仕組み> に揃えた — 区間 <n>
 Handoff パターン: <依頼の題> — 区間 <n>（依頼 <order id>）
-Rejoin パターン: 多い側の線（区切り <k> 個）を先に 1 つずつ、少ない側（<j> 個）は合流 <merge> で — 区間 <n>-<m>
 ```

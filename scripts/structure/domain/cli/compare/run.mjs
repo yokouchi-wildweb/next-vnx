@@ -1,12 +1,13 @@
 // pnpm check domain -- --compare: fork がドメインごとに generate を true / false に決めるための 3 通りの比較（読み取りだけ）。
 // 今のファイル ／ base（fork の merge-base）の生成器の出力 ／ 今の生成器の出力 を並べ、ファイルごとに分類する（classify.mjs）。
-// 古い generateFiles のままの domain.json も読む（写しの中で「全部生成する」形に書き換える）。fork のリポには何も書かない
+// 古い generateFiles のままの登録の entity.json も読む（写しの中で「全部生成する」形に書き換える）。fork のリポには何も書かない
 
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { createDomainContext } from "../../domain/context.mjs";
+import { DOMAIN_DECLARATION_FILE, ENTITY_DECLARATION_FILE } from "../../../../../src/lib/domain/node.mjs";
 import { createWorkspace } from "../../domain/workspace.mjs";
 import { classifyFile, summarizeDomain } from "./classify.mjs";
 import { domainDirIn, extractGeneratorAt } from "./refGenerator.mjs";
@@ -58,6 +59,24 @@ const listFiles = (dir, base = dir, out = []) => {
   return out;
 };
 
+/** 宣言のファイル(domain.json・entities/<登録名>/entity.json)。生成物でも fork の手のファイルでもない */
+const isDeclarationFile = (file) => file.endsWith(`/${DOMAIN_DECLARATION_FILE}`) || file.endsWith(`/${ENTITY_DECLARATION_FILE}`);
+
+/**
+ * 写しの木で「全部生成する」形に書き換える宣言: 各ドメインの全ての登録の entity.json(主でない手で持つ登録も比べる、D338)。
+ * 宣言の形でないドメインは主の登録の道
+ * @param {import("../../domain/workspace.mjs").Workspace} workspace
+ * @param {string[]} names ドメインのフォルダ名
+ * @returns {{ name: string, configPath: string }[]}
+ */
+export function compareConfigsOf(workspace, names) {
+  return names.flatMap((name) => {
+    const registrations = workspace.registrationsOf(name).filter((registration) => registration.config !== null);
+    if (registrations.length === 0) return [{ name, configPath: workspace.configPath(name) }];
+    return registrations.map((registration) => ({ name, configPath: workspace.registrationConfigPath(name, registration.name) }));
+  });
+}
+
 /** @param {string[]} argv getCliArgs の結果 */
 export async function runCompare(argv, { repoRoot = process.cwd(), io = console } = {}) {
   const value = (name) => {
@@ -70,8 +89,8 @@ export async function runCompare(argv, { repoRoot = process.cwd(), io = console 
   const workspace = createWorkspace(repoRoot);
   const all = workspace.listDomains().filter((name) => workspace.locateDomain(name).kind === "business");
   const domains = named.length ? all.filter((name) => named.includes(name)) : all;
-  if (named.length && domains.length !== named.length) throw new Error(`domain.json の無いドメイン: ${named.filter((n) => !all.includes(n)).join(", ")}`);
-  const configs = all.map((name) => ({ name, configPath: workspace.configPath(name) }));
+  if (named.length && domains.length !== named.length) throw new Error(`宣言(domain.json と主の登録)の無いドメイン: ${named.filter((n) => !all.includes(n)).join(", ")}`);
+  const configs = compareConfigsOf(workspace, all);
 
   const ref = await extractGeneratorAt(repoRoot, base, "dc-compare-ref-");
   const { GENERATE_CATEGORIES } = await import(pathToFileURL(path.join(ref.scripts, domainDirIn(ref.scripts), "spec", "categories.mjs")).href);
@@ -105,7 +124,7 @@ export async function runCompare(argv, { repoRoot = process.cwd(), io = console 
     const results = domains.map((name) => {
       const listed = new Set([...baseRun.actions.keys(), ...nowRun.actions.keys()]);
       const dir = workspace.locateDomain(name).rel;
-      const own = listFiles(path.join(repoRoot, dir)).map((f) => `${dir}/${f}`).filter((f) => !listed.has(f) && !f.endsWith("/domain.json"));
+      const own = listFiles(path.join(repoRoot, dir)).map((f) => `${dir}/${f}`).filter((f) => !listed.has(f) && !isDeclarationFile(f));
       const files = byDomain.get(name).sort((a, b) => a.path.localeCompare(b.path));
       return {
         name,

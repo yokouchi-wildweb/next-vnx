@@ -9,9 +9,8 @@ Next.js App Router のルートディレクトリ。Route Group を活用して�
 | `(user)/` | ユーザー向けフロントエンド |
 | `(marketing)/` | ランディングページ等。`(user)/` の枠(ヘッダー・フッター)の外の兄弟の枝。枠は `_layout/MarketingLayout`(既定は素通し、`_layout/README.md`) |
 | `admin/` | 管理者向け画面(守られた範囲 `(protected)/` の layout は noindex) |
-| `debug/` | デバッグ用画面（管理者カテゴリ + デバッガーロール限定。範囲は `debug/guard.ts`、layout は `await guard()` と noindex） |
+| `debug/` | デバッグ用画面（管理者カテゴリ + デバッガーロール限定。範囲は `debug/guard.ts`、layout は中身を `<Guard>` で包み(守りは境界の内側)、守りの後の metadata `guardMetadata`(noindex)。断られた応答の索引避けは proxy の `X-Robots-Tag`） |
 | `api/` | API ルート |
-| `_mounts/` | root layout が 1 度だけ描く、子を包まない部品(SDK を包む lib を読むので棚 src/components に置けない物。`_mounts/README.md`) |
 
 ### (user)/ の構造
 
@@ -55,7 +54,7 @@ Next.js App Router のルートディレクトリ。Route Group を活用して�
 
 ```
 src/app/(user)/(protected)/wallet/[slug]/
-├── page.tsx          1 行スイッチ(下流所有)。export { WalletBalanceScreen as default } from "./_screen/WalletBalanceScreen";
+├── page.tsx          1 行スイッチ(下流所有)。export { WalletBalanceScreen as default, generateMetadata } from "./_screen/WalletBalanceScreen";
 ├── _screen/          既定画面と loader.ts(上流所有。下流は編集・削除しない)
 └── _components/      任意。下流の差し替え画面(<Name>Screen.tsx)、page 専用の部品
 ```
@@ -87,9 +86,9 @@ src/app/(user)/(protected)/wallet/[slug]/
 
 - layout を置く範囲が URL フォルダの配下と一致するなら URL フォルダの layout、ずれるときだけ group にする(例: `(user)` は共通の URL の先頭が無いので group、`admin` は全ページが `/admin` なので URL フォルダ)
 - 方針(ログイン要否など)の違うページで枠を共有するなら、枠をガードの外に置く。その方針専用の枠ならガードと同居してよい
-- 枠を出したくないページは、枠の外の兄弟の枝に置く(例: `(marketing)/` は `(user)/` の枠の外)。元の group の `loading` / `error` / `not-found` も外れるので、要るなら兄弟側に置く。枠の一部を隠すだけならルートの隣の枠の宣言 `frame.ts` / `frame.override.ts`(`src/app/(user)/_layout/README.md`「枠の部位を隠す・fill(枠の宣言)」)
+- 枠を出したくないページは、枠の外の兄弟の枝に置く(例: `(marketing)/` は `(user)/` の枠の外)。元の group の `error` / `not-found` も外れるので、要るなら兄弟側に置く。枠の一部を隠すだけならルートの隣の枠の宣言 `frame.ts` / `frame.override.ts`(`src/app/(user)/_layout/README.md`「枠の部位を隠す・fill(枠の宣言)」)
 - group の名前は今の語彙を使う: `(protected)` ログインが要る / `(public)` 公開 / `(auth)` ログイン・登録の流れ / `(legal)` 法的ページ / `(marketing)` 枠の外のランディング
-- root の `lang` は事業の素性(`@/business` の `htmlLang`、`src/lib/business/README.md`)、`viewport` は root の枠の設定(`src/app/_layout/config.ts`、上書き `src/config/layout/root.config.ts`)の値。fork が全ページに足す client 部品(バナーなど)と Provider は `src/app/_providers/ForkProviders.replace.tsx` の中に描く(スイッチ `ForkProviders.tsx` をそちらへ向ける、`src/app/_providers/README.md`)(`/entry` などの枠の外のページにも届く)。`layout.tsx` は編集しない
+- root の `lang` は事業の素性(`@/business` の `htmlLang`、`src/lib/business/README.md`)、`viewport` とアプリ内ブラウザの帯 `inAppBrowserBanner`(入切 既定 false と文言、部品 `_layout/InAppBrowserBanner.tsx` を `RootMounts` が描く、D133)は root の枠の設定(`src/app/_layout/config.ts`、上書き `src/config/layout/root.config.ts`)の値。全ページに 1 度だけ描く、子を包まない client 部品(バナー・SDK の置き場など)は自分のドメインの `plugs/rootMounts/<名前>.tsx`(根の枠の点 rootMounts の項目、`export const mount`。段は無い)、子を包む Provider は `plugs/rootProviders/<名前>.tsx`(点 rootProviders、`export const provider` と `export const stage`。fork は `"project"`)に書く(宣言 `src/app/_layout/extensionPoints.ts`。`/entry` などの枠の外のページにも届き、閉じたドメインの物は門番が外す)。上流の lib の常駐(SiteThemeSync・GlobalToast・FirebaseAnalytics・MicrosoftClarity など)は根の layout が手で描く。`layout.tsx` は編集しない
 - root layout は 1 つ(`src/app/layout.tsx`)。複数にすると root layout をまたぐ遷移が full reload になる
 
 自由: 段の数、名前、group か URL フォルダか、入れ子の順序、枠と認証の混在、ラベルだけの group(どれも禁止しない)。
@@ -105,9 +104,9 @@ src/app/(user)/(protected)/wallet/[slug]/
 
 ```
 src/app/(user)/.../<route>/
-├── page.tsx                     export { XScreen as default } from "./_screen/XScreen";(metadata もここ。dynamic 等のセグメント設定は書かない: src/lib/screens/README.md)
+├── page.tsx                     export { XScreen as default, generateMetadata } from "./_screen/XScreen";(題名は Screen の createScreen の metadata。dynamic 等のセグメント設定は書かない: src/lib/screens/README.md)
 └── _screen/
-    ├── XScreen.tsx              Server Component。load<X>Screen(props) を await してセクションコンテナを描く
+    ├── XScreen.tsx              Server Component。createScreen({ load: load<X>Screen, render: (data) => セクションコンテナ })(@/wiring/screen)
     └── loader.ts                最寄りの guard.ts の createLoader({ access, key?, load })。redirect / notFound / 取得(データが無くても access だけの loader を置く)
 ```
 
@@ -125,7 +124,7 @@ loader はドメインの features ではなくルートの中に置く（複数
 
 - ルートセグメント: `kebab-case`
 - Route Group: `(lowercase)`
-- ファイル: `page.tsx`, `layout.tsx`, `loading.tsx`, `error.tsx`
+- ファイル: `page.tsx`, `layout.tsx`, `error.tsx`(上流は `loading.tsx` を置かない: 待つ間は画面の createScreen と範囲の Guard の既定 = ScreenWait、画面ごとの指定は無い)
 
 ### レイアウト継承
 
@@ -137,7 +136,7 @@ src/app/
 │   ├── layout.tsx          ← ユーザー側の枠(1 行スイッチ → _layout/)
 │   ├── (protected)/
 │   │   ├── guard.ts        ← 範囲の方針(ログイン必須・status 別の行き先)。root の src/app/guard.ts を extend
-│   │   └── layout.tsx      ← await guard() の 1 行。枠はガードの外 = (user)/layout.tsx
+│   │   └── layout.tsx      ← <Guard> で子の入口を包む(守りは境界の内側)+ generateMetadata = guardMetadata()。枠はガードの外 = (user)/layout.tsx。ページの中身と題名は createScreen が止める
 │   ├── (public)/ (auth)/ (legal)/   ← layout なし。(user) の枠をそのまま継ぐ
 │   └── demo/ maintenance/
 ├── (marketing)/
@@ -146,10 +145,10 @@ src/app/
 ├── admin/                  ← URL フォルダの layout(枠 = 1 行スイッチ → _layout/。ガードは (protected)/ の layout)
 └── debug/
     ├── guard.ts            ← 管理者カテゴリ + デバッガーの範囲
-    └── layout.tsx          ← await guard() の 1 行
+    └── layout.tsx          ← <Guard> で子の入口を包む + generateMetadata = guardMetadata()
 ```
 
-- layout はサーバー側でデータを取らない（services/server・DB・loader を import しない。認可は authorization の関数だけ）。取得は loader で行う。lint `page-authz`、詳細: [auth README「置き場所の検査」](../features/core/auth/README.md)
+- layout はサーバー側でデータを取らない（services/server・DB・loader を import しない。認可は authorization の関数だけ）。取得は loader で行う。lint `page-authz`、詳細: [auth Internals「置き場所の検査」](../domains/core/auth/Internals.md)
 
 ### API ルート追加
 

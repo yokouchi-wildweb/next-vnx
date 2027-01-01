@@ -1,7 +1,7 @@
 // scripts/workflow/devcheck/devcheck.test.ts — pnpm test scripts/workflow/devcheck
 //
 // 読むだけの層: 種類の表(スキーマの push・本番が無い)・方針の重ね・fork の項目の走査・文脈ファイル(無い / 良い / 壊れた / 知らない版)・
-// 生きている dev-tab の数・計画(片付けが最後・手での種類)と、一時のリポで plan / status を実際に動かした出力。
+// 生きている dev-tab の数・計画(片付けが最後・手での種類)と、一時のリポで plan を実際に動かした出力。
 
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -78,66 +78,68 @@ test("方針: repo.json の agent.* から。無い鍵は既定(全部 manual、
   assert.equal(policyOfValues({ "agent.deploy": "yes" }).deploy, "off");
 });
 
-test("方針の入口: 危険な 3 つの入口の既定(db_push = pnpm db:push、deploy = pnpm live と本番の DB の反映、env_production = なし)、fork が差し替える", async () => {
+test("方針の入口: 危険な 3 つの入口の既定(db_push = pnpm db:push、deploy = pnpm live と本番の DB の反映、env_production = pnpm ops setup env-production)、fork が差し替える", async () => {
   const dir = temp("devcheck-policy-");
   assert.deepEqual(await loadPolicy(dir), policyOfValues({}));
   const { entries } = await readAgentPolicy(dir);
   assert.deepEqual(entries, {
     db_push: { entry: "pnpm db:push" },
-    env_production: { entry: "-" },
+    env_production: { entry: "pnpm ops setup env-production <名前>..." },
     deploy: { entry: "pnpm live", db_entry: "pnpm db:push -- --env production" },
   });
-  writeFileSync(path.join(dir, "repo.json"), '{"repo_id": "x", "agent.deploy": "manual", "agent.deploy.entry": "pnpm deploy:vercel"}\n');
+  writeFileSync(path.join(dir, "repo.json"), '{"repo_id": "x", "agent": {"deploy": "manual", "entries": {"deploy": "pnpm deploy:vercel"}}}\n');
   const custom = await readAgentPolicy(dir);
   assert.equal(custom.policy.deploy, "manual");
   assert.equal(custom.entries.deploy.entry, "pnpm deploy:vercel");
-  writeFileSync(path.join(dir, "repo.json"), '{"repo_id": "x", "agent.deploy.entry": ""}\n');
-  await assert.rejects(readAgentPolicy(dir), /agent\.deploy\.entry は命令の文字列/);
+  writeFileSync(path.join(dir, "repo.json"), '{"repo_id": "x", "agent": {"entries": {"deploy": ""}}}\n');
+  await assert.rejects(readAgentPolicy(dir), /agent\.entries\.deploy は命令の文字列/);
   writeFileSync(path.join(dir, "repo.json"), "{nope");
   await assert.rejects(loadPolicy(dir), /repo\.json: JSON として読めない/);
   // このリポの repo.json = 自分の方針(自動にできる種類は全部 auto、危険な 3 つは manual、D265)
   const own = await loadPolicy(path.join(import.meta.dirname, "../../.."));
   for (const k of [...KIND_NAMES, "peer"] as (keyof Policy)[]) assert.equal(own[k], "auto", k);
   for (const d of DANGER_NAMES) assert.equal(own[d], "manual", d);
-  assert.ok(declaredAgentKeys().includes("agent.deploy.db_entry"));
+  assert.equal(own.intervene, "manual");
+  assert.ok(declaredAgentKeys().includes("agent.intervene"));
+  assert.ok(declaredAgentKeys().includes("agent.entries.deploy_db"));
+  assert.ok(declaredAgentKeys().includes("agent.entries.db_push"));
   assert.equal(policyKeyOf("db-write"), "agent.db_write");
 });
 
-test("fork の項目: このリポの入口だけを候補にし、知らない種類・外のコマンド・シェルの記号・本番の指定は理由つきで断る", () => {
+test("fork の項目: 打てる形の項目は command を問わず候補にし、JSON でない・名前・種類・command なし・シェルの記号だけ理由つきで断る(本番の指定は入口の守りが守る)", () => {
   const repo = temp("devcheck-items-");
-  mkdirSync(path.join(repo, "scripts/workflow/orders"), { recursive: true });
-  writeFileSync(path.join(repo, "scripts/workflow/orders/smoke.ts"), "");
   const items = path.join(repo, "items");
   mkdirSync(items);
   const put = (file: string, data: unknown) => writeFileSync(path.join(items, file), typeof data === "string" ? data : JSON.stringify(data));
-  put("a-ok-script.json", { name: "orders-seed", kind: "db-write", command: "pnpm seed src/features/order", what: "注文の確かめのデータ" });
+  put("a-ok-script.json", { name: "orders-seed", kind: "db-write", command: "pnpm seed src/domains/order", what: "注文の確かめのデータ" });
   put("b-ok-workflow.json", { name: "orders-smoke", kind: "login", command: "pnpm workflow orders smoke" });
   put("c-kind.json", { name: "x", kind: "deploy", command: "pnpm test" });
-  put("d-foreign.json", { name: "x", kind: "login", command: "npx vitest" });
+  put("d-foreign.json", { name: "orders-vitest", kind: "login", command: "npx vitest" });
   put("e-shell.json", { name: "x", kind: "login", command: "pnpm test && rm -rf /" });
   put("f-pipe.json", { name: "x", kind: "login", command: "pnpm test | tee out" });
-  put("g-prod.json", { name: "x", kind: "db-write", command: "pnpm ops db inspect query --env production" });
-  put("h-missing-action.json", { name: "x", kind: "check", command: "pnpm workflow orders nope" });
+  put("g-prod.json", { name: "orders-smoke-prod", kind: "login", command: "pnpm workflow orders smoke --env production" });
+  put("h-no-command.json", { name: "x", kind: "login", command: " " });
   put("i-broken.json", "{ not json");
   put("j-name.json", { name: "Bad Name", kind: "test", command: "pnpm test" });
   put("k-test-kind.json", { name: "x", kind: "test", command: "pnpm workflow orders smoke" });
-  put("l-check-command.json", { name: "x", kind: "db-write", command: "pnpm test src/features/order" });
-  const scanned = scanItems(items, repo, { test: "node run.mjs", seed: "node seed.mjs" });
+  put("l-check-command.json", { name: "orders-test", kind: "db-write", command: "pnpm test src/domains/order" });
+  const scanned = scanItems(items);
   assert.deepEqual(
     scanned.items.map((i) => [i.name, i.kind, i.command]),
     [
-      ["orders-seed", "db-write", "pnpm seed src/features/order"],
+      ["orders-seed", "db-write", "pnpm seed src/domains/order"],
       ["orders-smoke", "login", "pnpm workflow orders smoke"],
+      ["orders-vitest", "login", "npx vitest"],
+      ["orders-smoke-prod", "login", "pnpm workflow orders smoke --env production"],
+      ["orders-test", "db-write", "pnpm test src/domains/order"],
     ],
   );
   assert.deepEqual(
     scanned.rejected.map((r) => r.file),
-    ["c-kind.json", "d-foreign.json", "e-shell.json", "f-pipe.json", "g-prod.json", "h-missing-action.json", "i-broken.json", "j-name.json", "k-test-kind.json", "l-check-command.json"],
+    ["c-kind.json", "e-shell.json", "f-pipe.json", "h-no-command.json", "i-broken.json", "j-name.json", "k-test-kind.json"],
   );
   assert.match(scanned.rejected.find((r) => r.file === "e-shell.json")?.reason ?? "", /シェルの記号/);
-  assert.match(scanned.rejected.find((r) => r.file === "l-check-command.json")?.reason ?? "", /検査は出荷の道具の中だけ/);
-  assert.match(scanned.rejected.find((r) => r.file === "g-prod.json")?.reason ?? "", /本番の指定/);
-  assert.deepEqual(scanItems(path.join(repo, "none"), repo, {}), { items: [], rejected: [] });
+  assert.deepEqual(scanItems(path.join(repo, "none")), { items: [], rejected: [] });
 });
 
 test("文脈: 変数が無い = 単体。版つき key=value を読み、無い・知らない版・知らない鍵・悪い値は止める(チームの語の鍵は無い)", () => {
@@ -180,7 +182,7 @@ test("方針の全体のスイッチ agent.enabled(D103): false = 全部の種�
   assert.match(policyRefusal(allOff.server, true, "server") ?? "", /方針で off/);
   assert.match(formatPlan(plan), /危険: db_push=off env_production=off deploy=off/);
   const dir = temp("devcheck-policy-switch-");
-  writeFileSync(path.join(dir, "repo.json"), '{"repo_id": "x", "agent.enabled": false}\n');
+  writeFileSync(path.join(dir, "repo.json"), '{"repo_id": "x", "agent": {"enabled": false}}\n');
   assert.equal((await loadPolicy(dir)).peer, "off");
 });
 
@@ -198,7 +200,7 @@ test("計画: 上流の種類 + fork の項目、最後はいつも片付け。�
     checkout: "/repo",
     context: { ...STANDALONE, file: "/ctx", server: "background" as const, devMax: 2 },
     policy: { ...ALL_AUTO, "env-add": "off" as const, "db-write": "manual" as const },
-    items: [{ name: "orders-test", kind: "db-write" as const, command: "pnpm seed src/features/order", what: "", file: "a.json" }],
+    items: [{ name: "orders-test", kind: "db-write" as const, command: "pnpm seed src/domains/order", what: "", file: "a.json" }],
     rejected: [{ file: "e.json", reason: "シェルの記号" }],
     state: { server: null, liveServers: 1, admin: { present: false } },
   };
@@ -215,7 +217,7 @@ test("計画: 上流の種類 + fork の項目、最後はいつも片付け。�
   assert.equal(buildPlan({ ...facts, context: STANDALONE }).candidates.find((c) => c.name === "server")?.command, "pnpm workflow dev-tab run");
 });
 
-test("通し: 一時のリポで plan / status を動かす(単体・文脈あり・壊れた文脈は exit 2 で 1 行)", () => {
+test("通し: 一時のリポで plan を動かす(単体・文脈あり・壊れた文脈は exit 2 で 1 行)", () => {
   const repo = temp("devcheck-run-");
   execFileSync("git", ["init", "-q"], { cwd: repo });
   writeFileSync(path.join(repo, "package.json"), JSON.stringify({ name: "devcheck-run", private: true, scripts: { test: "node t.js" } }));
@@ -236,7 +238,7 @@ test("通し: 一時のリポで plan / status を動かす(単体・文脈あ�
   assert.equal(json.candidates.at(-1).name, "cleanup");
   const ctx = path.join(repo, "ctx");
   writeFileSync(ctx, "v=1\nserver=background\ndev_max=2\n");
-  const withCtx = run("status", { DEVCHECK_CONTEXT: ctx });
+  const withCtx = run("plan", { DEVCHECK_CONTEXT: ctx });
   assert.equal(withCtx.status, 0, withCtx.stderr);
   assert.match(withCtx.stdout, /動いている dev-tab: 0 \/ 上限 2/);
   writeFileSync(ctx, "v=9\n");

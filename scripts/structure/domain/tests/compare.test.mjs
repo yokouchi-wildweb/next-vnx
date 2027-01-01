@@ -9,13 +9,32 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { classifyFile, diffStats, summarizeDomain } from "../cli/compare/classify.mjs";
 import { generateAllConfig } from "../cli/compare/trees.mjs";
-import { runCompare } from "../cli/compare/run.mjs";
-import { repoRoot } from "./helpers.mjs";
+import { compareConfigsOf, runCompare } from "../cli/compare/run.mjs";
+import { createWorkspace } from "../domain/workspace.mjs";
+import { entityDeclarationPath, repoRoot, writeDeclaration } from "./helpers.mjs";
 import { copyByImports } from "../../../runner/test/lib.copyByImports.mjs";
 
 const cleanup = [];
 after(() => cleanup.forEach((dir) => fs.rmSync(dir, { recursive: true, force: true })));
 const SILENT = { log: () => {}, warn: () => {} };
+
+test("compareConfigsOf: 登録が 2 つのドメインは両方の entity.json を全部生成する形に書き換える(主でない手で持つ登録も比べる、D338)", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "dc-compare-configs-"));
+  try {
+    const write = (rel, value) => {
+      fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+      fs.writeFileSync(path.join(root, rel), JSON.stringify(value));
+    };
+    write("src/domains/shop/domain.json", { domainConfigVersion: "2.0", label: "店" });
+    write("src/domains/shop/entities/shop/entity.json", { singular: "shop", dbEngine: "Neon", fields: [] });
+    write("src/domains/shop/entities/shopItem/entity.json", { singular: "shop_item", dbEngine: "Neon", generate: false, fields: [] });
+    const configs = compareConfigsOf(createWorkspace(root), ["shop"]);
+    assert.deepEqual(configs.map((c) => path.relative(root, c.configPath).split(path.sep).join("/")).sort(), ["src/domains/shop/entities/shop/entity.json", "src/domains/shop/entities/shopItem/entity.json"]);
+    assert.ok(configs.every((c) => c.name === "shop"));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
 
 test("diffStats: 足した・消した行、かたまりの数、挿しただけのかたまり", () => {
   assert.deepEqual(diffStats("a\nb\nc", "a\nb\nc"), { added: 0, removed: 0, hunks: 0, insertOnly: 0 });
@@ -25,7 +44,7 @@ test("diffStats: 足した・消した行、かたまりの数、挿しただけ
 });
 
 test("classifyFile: 未改変・手の変更（挿した行）・古い生成物（消した・置き換えただけ）・新しく作られる・write-once・表の書き直し", () => {
-  const f = (over) => ({ path: "src/features/x/components/A.tsx", current: "a\nb", base: "a\nb", now: "a\nb", baseListed: true, nowListed: true, ...over });
+  const f = (over) => ({ path: "src/domains/x/components/A.tsx", current: "a\nb", base: "a\nb", now: "a\nb", baseListed: true, nowListed: true, ...over });
   assert.equal(classifyFile(f({})).kind, "untouched");
   assert.equal(classifyFile(f({ now: "a\nb\nc" })).upstreamChanges, true);
   assert.equal(classifyFile(f({ current: "a\nmine\nb" })).kind, "hand");
@@ -34,7 +53,7 @@ test("classifyFile: 未改変・手の変更（挿した行）・古い生成物
   assert.equal(classifyFile(f({ current: "a\nmine\nb", nowAction: "保持" })).kind, "keep");
   const created = classifyFile(f({ path: "src/app/admin/(protected)/xs/page.tsx", current: null }));
   assert.deepEqual([created.kind, created.entry], ["new", true]);
-  assert.equal(classifyFile(f({ path: "src/features/x/entities/drizzle.ts", now: "a\nb\nc" })).tableRewrite, true);
+  assert.equal(classifyFile(f({ path: "src/domains/x/entities/drizzle.ts", now: "a\nb\nc" })).tableRewrite, true);
   // base が扱わないファイルは今の出力と比べる
   assert.equal(classifyFile(f({ baseListed: false, base: null, current: "a\nb" })).kind, "untouched");
 });
@@ -49,7 +68,7 @@ test("summarizeDomain: 見込み（止まる > 手の変更 > 入口・表・古
   assert.equal(verdict([file("untouched")], { nowError: "止まる" }), "直してから");
 });
 
-test("generateAllConfig: 写しの domain.json を「全部生成する」形に（generateFiles の生成器 / generate の旗の生成器、集まりの従属）", () => {
+test("generateAllConfig: 写しの entity.json を「全部生成する」形に（generateFiles の生成器 / generate の旗の生成器、集まりの従属）", () => {
   const legacy = { legacy: true, categories: ["entities", "components"] };
   assert.deepEqual(generateAllConfig({ singular: "x", generateFiles: { entities: false } }, legacy).generateFiles, { entities: true, components: true });
   const child = { singular: "c", generateFiles: { components: false, hooks: false } };
@@ -59,7 +78,6 @@ test("generateAllConfig: 写しの domain.json を「全部生成する」形に
 
 const sh = (cwd, cmd, args) => execFileSync(cmd, args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 const MEMO = {
-  domainConfigVersion: "1.3",
   singular: "memo",
   plural: "memos",
   label: "メモ",
@@ -71,15 +89,14 @@ const MEMO = {
   tableFields: ["title"],
 };
 
-test("実地: base で生成 → fork が手を入れる → 分類。generateFiles の残る domain.json を読み、fork のリポには書かない", { timeout: 240_000 }, async () => {
+test("実地: base で生成 → fork が手を入れる → 分類。generateFiles の残る entity.json を読み、fork のリポには書かない", { timeout: 240_000 }, async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "dc-compare-test-"));
   cleanup.push(root);
   // 生成器のコードは入口から import で求める。src(生成の入力と出力の木)と tsconfig(@/ の paths)はデータ
   await copyByImports({ from: repoRoot, to: root, entries: ["scripts/structure/domain/index.mjs"], data: ["src", "tsconfig.json"], nodeModules: true });
   fs.writeFileSync(path.join(root, ".gitignore"), "node_modules\n");
-  const memoDir = path.join(root, "src/features/memo");
-  fs.mkdirSync(memoDir, { recursive: true });
-  fs.writeFileSync(path.join(memoDir, "domain.json"), JSON.stringify(MEMO, null, 2));
+  const memoDir = path.join(root, "src/domains/memo");
+  writeDeclaration(root, "memo", MEMO);
   sh(root, "node", ["scripts/structure/domain/index.mjs", "--generate", "memo"]);
   sh(root, "git", ["init", "-q"]);
   sh(root, "git", ["add", "-A"]);
@@ -87,7 +104,7 @@ test("実地: base で生成 → fork が手を入れる → 分類。generateFi
   const base = sh(root, "git", ["rev-parse", "HEAD"]).trim();
 
   // fork の変更: 古い区分のキー、手の変更（挿した行）、古い生成物（消した行）、fork のファイル、消した hook と管理画面の Screen
-  fs.writeFileSync(path.join(memoDir, "domain.json"), JSON.stringify({ ...MEMO, generateFiles: { components: false } }, null, 2));
+  fs.writeFileSync(entityDeclarationPath(root, "memo"), JSON.stringify({ ...MEMO, generateFiles: { components: false } }, null, 2));
   const form = path.join(memoDir, "components/common/MemoForm.tsx");
   fs.writeFileSync(form, fs.readFileSync(form, "utf8").replace("\n", "\n// fork の手の変更\n"));
   const header = path.join(memoDir, "components/AdminMemoList/Header.tsx");
@@ -99,11 +116,12 @@ test("実地: base で生成 → fork が手を入れる → 分類。generateFi
 
   const [memo] = await runCompare(["memo", "--base", base], { repoRoot: root, io: SILENT });
   const kindOf = (rel) => memo.files.find((f) => f.path === rel)?.result.kind;
-  assert.equal(kindOf("src/features/memo/components/common/MemoForm.tsx"), "hand");
-  assert.equal(kindOf("src/features/memo/components/AdminMemoList/Header.tsx"), "stale");
-  assert.equal(kindOf("src/features/memo/hooks/useMemo.ts"), "new");
-  assert.equal(kindOf("src/features/memo/entities/schema.ts"), "untouched");
-  assert.deepEqual(memo.forkFiles, ["src/features/memo/components/MemoExtra.tsx"]);
+  assert.equal(kindOf("src/domains/memo/components/common/MemoForm.tsx"), "hand");
+  assert.equal(kindOf("src/domains/memo/components/AdminMemoList/Header.tsx"), "stale");
+  assert.equal(kindOf("src/domains/memo/hooks/useMemo.ts"), "new");
+  // 表のファイルは登録のフォルダ(entities/schema.ts は pnpm generate registry の集める入口で、ドメインの生成器の比べに出ない)
+  assert.equal(kindOf("src/domains/memo/entities/memo/schema.ts"), "untouched");
+  assert.deepEqual(memo.forkFiles, ["src/domains/memo/components/MemoExtra.tsx"]);
   assert.ok(memo.summary.newEntries.some((p) => p.includes("/memos/_screen/")));
   assert.equal(memo.summary.verdict, "wrappers へ移すか false");
   assert.equal(sh(root, "git", ["status", "--short"]), before);

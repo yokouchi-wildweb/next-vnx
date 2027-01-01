@@ -9,12 +9,12 @@
 import "server-only";
 import { notFound } from "next/navigation";
 
-import type { WalletType } from "@/features/wallet/config";
+import type { WalletType } from "@/domains/wallet/config";
 import type { ScreenProps } from "@/lib/screens";
-import { requireUserRecord } from "@/features/core/user/services/server/userService";
-import type { Wallet } from "@/features/core/wallet/entities";
-import { walletService } from "@/features/core/wallet/services/server/walletService";
-import { getCurrencyConfigBySlug } from "@/features/core/wallet/utils/currency";
+import { requireUserRecord } from "@/domains/core/user/services/server/userService";
+import type { Wallet } from "@/domains/core/wallet/entities";
+import { walletService } from "@/domains/core/wallet/services/server/walletService";
+import { VALID_WALLET_TYPES, getCurrencyConfigBySlug } from "@/domains/core/wallet/utils/currency";
 import { createLoader } from "@/app/(user)/(protected)/guard";
 
 export type WalletBalanceScreenParams = { slug: string };
@@ -39,13 +39,18 @@ export type WalletBalanceScreenData = {
 export const loadWalletBalanceScreen = createLoader({
   access: "authenticated",
   key: async (props: ScreenProps<WalletBalanceScreenParams>): Promise<[string]> => [(await props.params).slug],
-  load: async ({ user }, slug): Promise<WalletBalanceScreenData> => {
+  load: async ({ getUser }, slug): Promise<WalletBalanceScreenData> => {
+    const user = await getUser();
     const config = getCurrencyConfigBySlug(slug);
     if (!config) {
       notFound();
     }
     const record = await requireUserRecord(user, "/login");
-    const balances = await walletService.search({ where: { field: "user_id", op: "eq", value: record.id } });
+    // 1 人 1 通貨 1 行(wallets_user_type_idx、type の enum は設定の通貨)なので、行は通貨の数まで
+    const balances = await walletService.search({
+      where: { field: "user_id", op: "eq", value: record.id },
+      limit: VALID_WALLET_TYPES.length,
+    });
     return {
       slug,
       walletType: config.walletType,

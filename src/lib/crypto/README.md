@@ -73,6 +73,10 @@ v1:iv:authTag:ciphertext
 - `authTag`: 認証タグ(16バイト、hex)— データの改ざん検知
 - `ciphertext`: 暗号化データ(hex)
 
+## Extension
+
+- 外部サービスのセットアップ定義(lib setup の増設点 `setupServices`): `plugs/setupServices/encryption.ts`。字面だけ、一覧は生成物 `src/wiring/setup.ts`
+
 ## Internals
 
 - AES-256-GCM: 認証付き暗号化(機密性 + 完全性を保証)
@@ -82,6 +86,6 @@ v1:iv:authTag:ciphertext
 
 ## Related
 
-- `src/features/core/userXProfile/` — X OAuth トークンの暗号化保存
-- `src/features/core/pairedDevice/` — 端末トークン・ペアリングコード(secretToken.ts)
+- `src/domains/core/auth/` — 提供元の鍵(auth_provider_keys)の暗号化保存
+- `src/domains/core/pairedDevice/` — 端末トークン・ペアリングコード(secretToken.ts)
 - `src/utils/hash.ts` — パスワードの不可逆ハッシュ(scrypt)

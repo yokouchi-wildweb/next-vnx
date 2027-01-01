@@ -5,24 +5,23 @@
 
 import AdminPage from "@/app/admin/_layout/AdminPage";
 import { Section } from "@/components/Layout/Section";
-import type { ScreenProps } from "@/lib/screens";
-import { AdminMessagingSectionTabs } from "@/features/core/messaging/components/AdminMessagingSectionTabs";
-import { AdminMessageTemplateList } from "@/features/core/messaging/components/AdminMessageTemplateList";
+import { AdminMailSettingsButton } from "@/domains/core/messaging/components/AdminMailSettings";
+import { AdminMessagingSectionTabs } from "@/domains/core/messaging/components/AdminMessagingSectionTabs";
+import { AdminMessageTemplateList } from "@/domains/core/messaging/components/AdminMessageTemplateList";
+import { createScreen } from "@/wiring/screen";
 
 import { loadAdminMessagingTemplateListScreen } from "./loader";
 
-export const metadata = {
-  title: "テンプレート",
-};
-
-export async function AdminMessagingTemplateListScreen(props: ScreenProps) {
-  await loadAdminMessagingTemplateListScreen(props);
-
-  return (
-    <AdminPage title="テンプレート" center={<AdminMessagingSectionTabs variant="header" />}>
+export const { Screen: AdminMessagingTemplateListScreen, generateMetadata } = createScreen({
+  load: loadAdminMessagingTemplateListScreen,
+  render: () => (
+    <AdminPage title="テンプレート" center={<AdminMessagingSectionTabs variant="header" />} actions={<AdminMailSettingsButton />}>
       <Section>
         <AdminMessageTemplateList />
       </Section>
     </AdminPage>
-  );
-}
+  ),
+  metadata: {
+    title: "テンプレート",
+  },
+});
