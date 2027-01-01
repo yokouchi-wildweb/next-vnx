@@ -1,4 +1,4 @@
 {
-  "auth": "firebase",
+  "auth": "local",
   "mail": "resend"
 }
