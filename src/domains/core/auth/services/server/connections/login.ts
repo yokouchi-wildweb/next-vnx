@@ -71,7 +71,6 @@ export async function completeConnectionLogin(input: ConnectionLoginInput): Prom
     bound = await bindVerifiedIdentity({
       accountId: verified.subject,
       email: verified.email,
-      phoneNumber: null,
       authTime: verified.authTime ?? input.exchangedAt,
       issuer: verified.issuer,
       method: "oauth",
@@ -108,7 +107,8 @@ export async function completeConnectionLogin(input: ConnectionLoginInput): Prom
  * - 退会者: 1 か所の判断(refuse = withdrawn)。新しい身元のメールが管理者の削除した利用者のもの = email_unavailable(D122)
  * - 提供元がメールを返さない → email_required(D75: フォームでメールを入れさせない)
  * - メールが本登録済みの利用者のもの → already_registered(クエリ means・provider = 当たった人の手段、D86)。提供元の身元と届いた情報を
- *   登録の券(入口 login)に残して Cookie を置く: ログインした後に POST /api/me/connections/claim-ticket がその身元を結ぶ(D91 (c)、提供元の画面は通り直さない)
+ *   登録の券(入口 login)に残して Cookie を置く: ログインした後に POST /api/me/connections/claim-ticket がその身元を結ぶ(D91 (c)、提供元の画面は通り直さない)。
+ *   退会者・古い仮の行の身元だった時(D185)は、身元がその行の物のままなので結べない(409 held_by_other)。ログインはできる
  * - 券: 確かめたメール・入口 signup・身元と届いた情報(提供元の表示名は name として、フォームの初期値 D42)・行き先 = 開始の redirect_after
  */
 async function handToSignup(input: ConnectionLoginInput, status: string | null): Promise<string> {
@@ -134,7 +134,7 @@ async function handToSignup(input: ConnectionLoginInput, status: string | null):
     keys: sealConnectionKeys(verified.keys),
   };
   try {
-    await resolveSignupTarget({ email, identity: identityKey, providers: input.providers });
+    await resolveSignupTarget({ email, identity: identityKey, providers: input.providers, ticketOpenedAt: null });
   } catch (error) {
     if (error instanceof AlreadyRegisteredError) {
       const { token, ticket } = await openTicket({

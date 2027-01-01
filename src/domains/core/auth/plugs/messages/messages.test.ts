@@ -1,5 +1,5 @@
 // auth のシステムの連絡(messages/<名前>.ts、レイアウト simple)の検査:
-// - 件名と見える文面が前のテンプレート(createMailTemplate の auth/mail/*Email.tsx)と同じ(文面は前のテンプレートを描いて写した値)
+// - 件名と見える文面が前のテンプレート(createMailTemplate の auth/mail/*Email.tsx)と同じ(文面は前のテンプレートを描いて写した値。passwordReset だけは後で決めた文)
 // - トークン入りのリンクは秘密の印(secretVar)、認証の流れが依る 4 本は required
 // - 送る口と同じくレイアウトのメールの描き方(layoutEmails)で描く
 // 実行: pnpm test src/domains/core/auth/messages
@@ -18,6 +18,7 @@ import { message as earlyRegistration } from "./earlyRegistration";
 import { message as emailChange } from "./emailChange";
 import { message as emailChanged } from "./emailChanged";
 import { message as loginAdded } from "./loginAdded";
+import { message as loginLocked } from "./loginLocked";
 import { message as passwordChanged } from "./passwordChanged";
 import { message as passwordReset } from "./passwordReset";
 import { message as verification } from "./verification";
@@ -93,12 +94,12 @@ test("earlyRegistration: 件名と文面が前のテンプレートと同じ", t
   );
 });
 
-test("passwordReset: 件名と文面が前のテンプレートと同じ", tier1Only, async () => {
+test("passwordReset: 件名と文面", tier1Only, async () => {
   const drawn = await draw(passwordReset, { resetUrl: "https://x.test/r?oob=1" });
-  assert.equal(drawn.subject, "パスワードのリセット");
+  assert.equal(drawn.subject, "パスワードの再設定");
   assert.equal(
     drawn.text,
-    `パスワードのリセット パスワードリセットのリクエストを受け付けました。 以下のボタンをクリックして、新しいパスワードを設定してください。 このメールに心当たりがない場合は、無視してください。 パスワードは変更されません。 パスワードをリセットする ${BUTTON_TAIL} https://x.test/r?oob=1`,
+    `パスワードの再設定 パスワードの再設定を受け付けました。 以下のボタンをクリックして、新しいパスワードを設定してください。 このメールに心当たりがない場合は、無視してください。 パスワードは変更されません。 パスワードを再設定する ${BUTTON_TAIL} https://x.test/r?oob=1`,
   );
 });
 
@@ -117,6 +118,15 @@ test("accountLocked: 件名と文面(アクセス元 IP の行・心当たりが
   assert.equal(
     drawn.text,
     "アカウントがセキュリティロックされました ご利用のアカウントで連続したログイン失敗が検知されたため、安全のためアカウントを一時的にロックしました。 お心当たりがない場合: 第三者によるログイン試行の可能性があります。サポートまでご連絡のうえ、パスワード変更をご検討ください。 発生時刻 2026/11/11 9:00:00",
+  );
+});
+
+test("loginLocked: 件名と文面。時刻・長さ・終わりを表に出し、再設定の道を書く", tier1Only, async () => {
+  const drawn = await draw(loginLocked, { lockedAt: "2026/12/31 9:00:00", minutes: "1", lockedUntil: "2026/12/31 9:01:00" });
+  assert.equal(drawn.subject, "【重要】ログインを一時的に制限しました");
+  assert.equal(
+    drawn.text,
+    "ログインを一時的に制限しました パスワードの間違いが続いたため、安全のためログインを一時的に制限しました。制限は下の「制限の終わり」までです。このメールが届いた時には、もう終わっていることがあります。 パスワードをお忘れの場合は、ログイン画面からパスワードを再設定できます。再設定すると、制限中でもログインできるようになります。 お心当たりがない場合: 第三者がログインを試みた可能性があります。パスワードの再設定をおすすめします。 制限した時刻 2026/12/31 9:00:00 制限の長さ 1分間 制限の終わり 2026/12/31 9:01:00",
   );
 });
 
@@ -153,6 +163,8 @@ test("秘密の印・required・記録・カテゴリー: リンクの 4 本は 
   assert.equal(accountLocked.required, undefined);
   assert.equal(accountLocked.record, "meta");
   assert.equal(accountLocked.category, "accountLocked");
+  assert.equal(loginLocked.required, undefined);
+  assert.equal(loginLocked.category, "accountLocked");
   assert.equal(categories.accountLocked.kind, "security");
   assert.deepEqual(categories.accountLocked.channels, ["email"]);
   // 出来事の粒のカテゴリー(D79): 1 本ずつ別のカテゴリー
@@ -162,14 +174,14 @@ test("秘密の印・required・記録・カテゴリー: リンクの 4 本は 
   );
 });
 
-test("レイアウト: 8 本ともシンプル(D241)", () => {
-  for (const definition of [verification, earlyRegistration, passwordReset, emailChange, accountLocked, loginAdded, passwordChanged, emailChanged]) {
+test("レイアウト: 9 本ともシンプル(D241)", () => {
+  for (const definition of [verification, earlyRegistration, passwordReset, emailChange, accountLocked, loginLocked, loginAdded, passwordChanged, emailChanged]) {
     assert.equal(definition.layout, "simple", definition.key);
   }
 });
 
 test("説明(D247): どれもいつ送られるかの説明(description)を持つ(管理画面のシステム通知の一覧に出す)", () => {
-  for (const definition of [accountLocked, earlyRegistration, emailChange, emailChanged, loginAdded, passwordChanged, passwordReset, verification]) {
+  for (const definition of [accountLocked, earlyRegistration, emailChange, emailChanged, loginAdded, loginLocked, passwordChanged, passwordReset, verification]) {
     assert.ok(typeof definition.description === "string" && definition.description.trim() !== "", definition.key);
   }
 });

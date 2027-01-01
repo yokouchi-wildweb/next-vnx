@@ -23,7 +23,7 @@ README があるものはリンク先が一次資料。README が無いものは
 | [pairedDevice](pairedDevice/README.md) | 共有端末（店舗タブレット・キオスク）をユーザーとは別の認証主体として登録し、端末トークンで動かす（createDeviceRoute / deviceGuard） |
 | [userLoginEvent](userLoginEvent/README.md) | ログイン・サインアップ・ログアウトの記録（IP 軸の突き合わせ） |
 | [accountLifecycle](accountLifecycle/README.md) | 休会・退会・休会からの復帰（本人の手続き）。表なし、状態は user の列。機能 pause・withdraw が住所を閉じ、復帰は常に開 |
-| [phoneVerification](phoneVerification/README.md) | SMS 認証（電話番号の認証、Firebase Phone Auth）。表なし、認証済みの印は user の列。機能 phoneVerification（上流の既定 閉） |
+| [phoneVerification](phoneVerification/README.md) | SMS 認証（電話番号の認証。送信と照合は口 phoneVerification の選んだ実装）。認証済みの印は user の列、表はサーバーが照合するコードの phone_verification_codes だけ。機能 phoneVerification（上流の既定 閉） |
 | [userAcquisition](userAcquisition/README.md) | サインアップまでの流入経路（UTM・広告 ID・リファラー） |
 | [referral](referral/README.md) | 招待コードと紹介関係 |
 | [referralReward](referralReward/README.md) | 紹介成立時の報酬配布の状態管理 |
@@ -73,7 +73,7 @@ README があるものはリンク先が一次資料。README が無いものは
 | [storageObject](storageObject/README.md) | ファイル台帳（アップロード権の発行・commit・取り消し・非公開ファイルの都度認可の読み取り・業務行への紐付け） |
 | [batchJob](batchJob/README.md) | 大量データのチャンク分割処理 |
 | [cronCheckpoint](cronCheckpoint/README.md) | 差分 cron / 再開可能バッチのチェックポイント |
-| [outbox](outbox/README.md) | 送り箱: 外への副作用を業務の更新と同じ取引で積み、コミットの後に押し、定期処理 outbox-dispatch が再試行・隔離・監視つきで届ける(上流の既定は開、機能 outbox。上流の処理の項目は auth.deleteAccount・auth.revokeSessions・auth.disableAccount) |
+| [outbox](outbox/README.md) | 送り箱: 外への副作用を業務の更新と同じ取引で積み、コミットの後に押し、定期処理 outbox-dispatch が再試行・隔離・監視つきで届ける(上流の既定は開、機能 outbox。上流の処理の項目は auth.deleteAccount・auth.deleteFormerAccount・auth.deleteCustomTokenAccount・auth.revokeSessions・auth.disableAccount・auth.revokeProviderKey・auth.notifyLoginLocked) |
 | [providerEvent](providerEvent/README.md) | 提供元の出来事の受け取りの記録(webhook の署名の後に記録 → 処理 → 処理済みの印、重複を消す、常設) |
 | [taskRun](taskRun/README.md) | pnpm task の実行の記録（止める鍵・結果不明、HTTP なし） |
 | [incrementalRefresh](incrementalRefresh/README.md) | 派生テーブル（read-model）の差分再計算 |

@@ -4,9 +4,10 @@
 // 順:
 // 1. 登録の券(Cookie)を読む(無い・期限切れ → 400 ticket_invalid)→ メールの券はスイッチ userEmailPassword(切 → 403 email_password_closed、
 //    ../emailPassword.ts。設定による断りなので監査の失敗に数えない)→ フォームの形(SignupSubmitSchema)→ ロール
-// 2. 相手をもう一度決める(./target.ts: 本登録済み → 409 already_registered / 退会者は 1 か所の判断 / 戻す・新規)
-// 3. メールで登録する時だけパスワード(D89): 取引の外で提供元のアカウントを用意(資格の操作の ①②)
-// 4. 1 つの節目の取引: 券を消す(同じ券の 2 回目 → 400)→ 利用者を作る・戻す + 身元 + login の許可(+ 意図を閉じる)→
+// 2. 相手をもう一度決める(./target.ts: 本登録済み → 409 already_registered / 退会者は 1 か所の判断 / 戻す・新規。
+//    戻す人の退会(失効の境目)より前に開いた券 → 400 ticket_invalid、何も書かず提供元も呼ばない)
+// 3. メールで登録する時だけパスワード(D89): 取引の外で提供元のアカウントを用意(資格の操作の ①②。自前で戻る人はハッシュだけ)
+// 4. 1 つの節目の取引: 券を消す(同じ券の 2 回目 → 400)→ Gmail は箱の錠を取って相手を決め直す(./mailboxLock.ts、変わっていれば 409)→ 利用者を作る・戻す + 身元 + login の許可(+ 意図を閉じる)→
 //    外部の身元は登録の認証で頼んだ用途の全部(D149)の許可・鍵・情報の入れ物と新しい許可の granted(./externalGrants.ts) → 規約の同意の行(legal、D109)→ 同意の差し込み(増設点 signupConsents、D110)
 // 5. コミットの後(失敗しても登録は止めない): プロフィール・流入の記録・招待のコード・節目 user_registered・登録完了のメール
 // 6. 確かめた身元 → 利用者の 1 関数(bindVerifiedIdentity、認証時刻 = 券を開いた時刻)→ establishSession → 行き先
@@ -38,7 +39,6 @@ import { findIdentity } from "../connections/store";
 import { EmailPasswordClosedError, emailSignupOpen } from "../emailPassword";
 import { bindVerifiedIdentity, createWithIdentity } from "../identity";
 import { discardSignupAccount, prepareSignupAccount, type PreparedSignupAccount } from "../identity/createWithIdentity";
-import { assertSwitchDone } from "../identity/switchGate";
 import { runPostRegistrationMilestones } from "../postRegistrationMilestones";
 import { closeTicket, readTicket, type RegistrationTicket } from "../registrationTicket";
 import { establishSession } from "../session/establishSession";
@@ -47,6 +47,7 @@ import { methodOfTicket, sessionMethodOf } from "./entries";
 import { recordExternalLogin } from "./externalGrants";
 import { AlreadyRegisteredError, TicketInvalidError } from "./errors";
 import { resolveSignupTarget } from "./bound";
+import { lockGmailMailbox } from "./mailboxLock";
 import { activeSignupConsents } from "./consentSlots";
 
 /** 流入経路(API ルートが cookie から復元して渡す。クライアントの申告値ではない) */
@@ -78,8 +79,6 @@ export type SubmitSignupResult = {
 };
 
 export async function submitSignup(input: SubmitSignupInput): Promise<SubmitSignupResult> {
-  // 切り替えを待つ間は何も書かない(D103: 503 auth_switch_pending)
-  await assertSwitchDone();
   const ticket = await readTicket(input.token);
   if (!ticket) {
     await recordSignupFailure({ flow: "register", reason: "not_pre_registered", email: null });
@@ -111,11 +110,13 @@ export async function submitSignup(input: SubmitSignupInput): Promise<SubmitSign
     throw await fail("password_missing", new DomainError("パスワードを入力してください", { status: 400 }));
   }
 
+  const targetInput = { email, identity: ticket.identity, providers: input.providers, ticketOpenedAt: ticket.createdAt };
   let target: Awaited<ReturnType<typeof resolveSignupTarget>>;
   try {
-    target = await resolveSignupTarget({ email, identity: ticket.identity, providers: input.providers });
+    target = await resolveSignupTarget(targetInput);
   } catch (error) {
-    throw error instanceof AlreadyRegisteredError ? await fail("already_registered", error) : error;
+    if (error instanceof AlreadyRegisteredError) throw await fail("already_registered", error);
+    throw error instanceof TicketInvalidError ? await fail("session_invalidated", error) : error;
   }
   const existingUserId = target.kind === "return" ? target.userId : null;
   const signup = { entry: ticket.entry, method: methodOfTicket(ticket, input.providers) };
@@ -135,6 +136,11 @@ export async function submitSignup(input: SubmitSignupInput): Promise<SubmitSign
   try {
     created = await withAfterCommit(undefined, async (tx) => {
       if (!(await closeTicket(ticket.id, tx))) throw new TicketInvalidError();
+      // Gmail の点違いは一意 users_email_uq にぶつからない: 同じ箱の送信を 1 つずつにし、先に済んだ登録を見て決め直す
+      if (await lockGmailMailbox(email, tx)) {
+        const now = await resolveSignupTarget({ ...targetInput, tx });
+        if ((now.kind === "return" ? now.userId : null) !== existingUserId) throw new AlreadyRegisteredError({ means: "none", providers: [] });
+      }
       const external = ticket.identity && ticket.identity.issuer !== LOCAL_AUTH_ISSUER ? ticket.identity : null;
       const existedBefore = external ? await findIdentity(external, tx) : null;
       const common = { email, name: form.name, role, existingUserId, signup, ip: input.ip, tx };
@@ -148,7 +154,7 @@ export async function submitSignup(input: SubmitSignupInput): Promise<SubmitSign
     });
   } catch (error) {
     if (prepared) await discardSignupAccount(prepared);
-    throw error;
+    throw error instanceof AlreadyRegisteredError ? await fail("already_registered", error) : error;
   }
 
   // 5. コミットの後(失敗しても登録は止めない)
@@ -159,7 +165,6 @@ export async function submitSignup(input: SubmitSignupInput): Promise<SubmitSign
     accountId: created.identity.subject,
     issuer: created.identity.issuer,
     email,
-    phoneNumber: null,
     authTime: Math.floor(ticket.createdAt.getTime() / 1000),
     method: sessionMethodOf(ticket),
   });

@@ -17,10 +17,10 @@ import { userService } from "@/domains/core/user/services/server/userService";
 import type { ConnectionIdentity, ConnectionProvider } from "@/lib/authBackend/points";
 
 import { message as loginAddedMessage } from "../../../plugs/messages/loginAdded";
+import { noticeTime } from "../lockout/notice";
 import { runWithOutbox } from "../outboxScope";
 import { securityNoticeContact } from "../securityNoticeContact";
 import type { ConnectionPair } from "./catalog";
-import { assertSwitchDone } from "../identity/switchGate";
 import { ConnectionFlowError } from "./flow/errors";
 import {
   countUseGrantsOfUser,
@@ -52,8 +52,6 @@ export type AddConnectionUsesResult = {
 
 /** 頼んだ用途の許可を足す。失敗は ConnectionFlowError(held_by_other・limit_reached)か各誤り(1 つでも断れば何も書かない) */
 export async function addConnectionUses(input: AddConnectionUsesInput): Promise<AddConnectionUsesResult> {
-  // 切り替えを待つ間は身元・許可を書かない(D103: 503 auth_switch_pending)
-  await assertSwitchDone();
   const { userId, provider, pairs, verified } = input;
   const key = { issuer: verified.issuer, subject: verified.subject };
 
@@ -133,7 +131,7 @@ function notifyLoginAdded(userId: string, providerLabel: string): void {
     if (!user?.email) return;
     await messagingService.sendMessage(loginAddedMessage, {
       recipient: { userId },
-      vars: { provider: providerLabel, occurredAt: new Date().toLocaleString("ja-JP"), contactEmail: securityNoticeContact() },
+      vars: { provider: providerLabel, occurredAt: noticeTime(new Date()), contactEmail: securityNoticeContact() },
     });
   })().catch((error) => console.warn("[connections] failed to send the login-added notice", error));
 }

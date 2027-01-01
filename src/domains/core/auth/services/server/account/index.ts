@@ -1,17 +1,18 @@
 // src/domains/core/auth/services/server/account/index.ts
 // アカウントの口(auth.account)の本物の束。メールアドレスの変更・登録 = ./emailChange.ts、本人のパスワード = ./password.ts(保存先 ./attachPassword.ts)、
 // 連携サービス = ./connections.ts、ログインして連携する = ./claimTicket.ts
-// 本物: 利用者の読み書き = user の userService・listByNormalizedEmail、リンク = ../verificationLinks、知らせ = messaging(auth.emailChanged・
+// 本物: 利用者の読み書き = user の userService・listBySameMailbox、リンク = ../verificationLinks、知らせ = messaging(auth.emailChanged・
 // auth.loginAdded・auth.passwordChanged)、パスワードを持つ人 = ../reset の holderOfUser、提供元の読み手は呼び手(route)が渡す
 
 import type { ResponseCookies } from "next/dist/compiled/@edge-runtime/cookies";
 
 import { messagingService } from "@/domains/core/messaging/services/server";
-import { listByNormalizedEmail } from "@/domains/core/user/services/server/finders/listByNormalizedEmail";
+import { listBySameMailbox } from "@/domains/core/user/services/server/finders/listBySameMailbox";
 import { userService } from "@/domains/core/user/services/server/userService";
 import type { ConnectionProviderRegistry } from "@/lib/authBackend/server";
 
 import { authConfig } from "../../../config";
+import { connectionUses } from "../../../extensions/connectionUses";
 import { message as emailChangedMessage } from "../../../plugs/messages/emailChanged";
 import { message as loginAddedMessage } from "../../../plugs/messages/loginAdded";
 import { message as passwordChangedMessage } from "../../../plugs/messages/passwordChanged";
@@ -20,6 +21,7 @@ import { removeConnection } from "../connections/removeUse";
 import { findIdentityOfUser, listGrantsOfUser, listIdentitiesOfUser, listInfosOfUser, loginIdentityIdsOfUser } from "../connections/store";
 import { emailPasswordOpenForUser } from "../emailPassword";
 import { bindVerifiedIdentity } from "../identity";
+import { noticeTime } from "../lockout/notice";
 import { passwordIdTokenOrNull } from "../passwordIdToken";
 import { holderOfUser } from "../reset";
 import { establishSession } from "../session/establishSession";
@@ -37,8 +39,8 @@ export const { requestEmailChange, confirmEmailChange } = createEmailChange({
     const user = await userService.get(userId);
     return user ? (user.email ?? null) : undefined;
   },
-  // 論理削除の行も持ち主(users_email_uq が数える行の全部。送る時に 409、使う時の一意のぶつかりにしない)
-  holdersOf: async (email) => (await listByNormalizedEmail(email)).map((user) => user.id),
+  // 論理削除の行も持ち主(users_email_uq が数える行の全部。送る時に 409、使う時の一意のぶつかりにしない)。Gmail の点違いの行も持ち主(D178)
+  holdersOf: async (email) => (await listBySameMailbox(email)).map((user) => user.id),
   issueLink: (input) => issueLink(input),
   consumeLink: (token, kind) => consumeLink(token, kind),
   writeEmail: async (userId, email) => {
@@ -48,7 +50,7 @@ export const { requestEmailChange, confirmEmailChange } = createEmailChange({
     messagingService
       .sendMessage(emailChangedMessage, {
         recipient: { channel: "email", address: oldEmail },
-        vars: { occurredAt: new Date().toLocaleString("ja-JP"), contactEmail: securityNoticeContact() },
+        vars: { occurredAt: noticeTime(new Date()), contactEmail: securityNoticeContact() },
       })
       .catch((error: unknown) => console.warn("[emailChange] failed to send the old-address notice", error));
   },
@@ -77,7 +79,6 @@ export const { setOwnPassword, changeOwnPassword } = createOwnPassword<ResponseC
       accountId: holder.identity.subject,
       issuer: holder.identity.issuer,
       email,
-      phoneNumber: null,
       authTime: Math.floor(Date.now() / 1000),
       method: "pwd",
     });
@@ -89,14 +90,14 @@ export const { setOwnPassword, changeOwnPassword } = createOwnPassword<ResponseC
       if (!user?.email) return;
       await messagingService.sendMessage(loginAddedMessage, {
         recipient: { userId },
-        vars: { provider: "メールアドレスとパスワード", occurredAt: new Date().toLocaleString("ja-JP"), contactEmail: securityNoticeContact() },
+        vars: { provider: "メールアドレスとパスワード", occurredAt: noticeTime(new Date()), contactEmail: securityNoticeContact() },
       });
     }),
   notifyPasswordChanged: (userId) =>
     sendQuietly("the password-changed notice", () =>
       messagingService.sendMessage(passwordChangedMessage, {
         recipient: { userId },
-        vars: { occurredAt: new Date().toLocaleString("ja-JP"), contactEmail: securityNoticeContact() },
+        vars: { occurredAt: noticeTime(new Date()), contactEmail: securityNoticeContact() },
       }),
     ),
 });
@@ -105,6 +106,7 @@ export const { setOwnPassword, changeOwnPassword } = createOwnPassword<ResponseC
 export function accountConnectionsOf(providers: ConnectionProviderRegistry) {
   return createAccountConnections({
     openProviders: () => openConnectionProvidersOf(providers),
+    labelOfUse,
     listIdentities: (userId) => listIdentitiesOfUser(userId),
     listGrants: (userId) => listGrantsOfUser(userId),
     listNames: (userId) => listInfosOfUser(userId, CONNECTION_NAME_INFO),
@@ -116,7 +118,12 @@ export function accountConnectionsOf(providers: ConnectionProviderRegistry) {
   });
 }
 
-/** 開いた提供元(組の一覧に用途が 1 つでもある物、設定 connections の順)と開いた用途の label */
+/** 用途の項目の label(無ければ名前)。門番で外さない: 読むのは label だけで、開いているかは組の一覧(connectionCatalogOf)が決める */
+function labelOfUse(use: string): string {
+  return connectionUses.find((entry) => entry.plug.name === use)?.plug.label ?? use;
+}
+
+/** 開いた提供元(組の一覧に用途が 1 つでもある物、設定 connections の順)と開いた用途の名前 */
 export function openConnectionProvidersOf(providers: ConnectionProviderRegistry): OpenConnectionProvider[] {
   const catalog = connectionCatalogOf(providers.list());
   const out: OpenConnectionProvider[] = [];
@@ -128,7 +135,7 @@ export function openConnectionProvidersOf(providers: ConnectionProviderRegistry)
       entry = { name: provider.name, label: provider.label, issuer: provider.issuer, inAppBrowserUsable: provider.inAppBrowserUsable, uses: [] };
       out.push(entry);
     }
-    entry.uses.push({ use: pair.use, label: pair.useItem.label ?? pair.use });
+    entry.uses.push(pair.use);
   }
   return out;
 }

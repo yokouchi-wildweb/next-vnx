@@ -11,12 +11,15 @@ rules:
 using:
 - fs_entry: read only @/lib/formSuite (no inner path) | plain inputs, Label, options types (FormControlA11yProps) come from the shelf @/components/Input/\<Unit\>, never from here
 - submit_lock: AppForm drops a second submit → no own lock
+- native_submit: a raw <form> that is not a search carries method="dialog" (AppForm has it by default) | a submit before the page script is ready is a native one: GET puts the typed values in the URL, POST shows a blank page
+- native_dialog: never put an AppForm or such a <form> inside a native <dialog> (an early submit closes it) → src/components/Overlays/, or pass your own method
 - submit_failure: failed submit = onSubmit throws | the thrower toasts, not AppForm
 - media_commit: media field outside AppForm → commit() yourself
 - media_purpose: media field in a hand-written form → register a purpose, pass `purpose`
 - group_notice: section notice → beforeGroup / afterGroup, not beforeField on its first field
 - default_values: defaults match the schema type (`""` to array / object fails) | required jsonb + formInput none → defaultValue
 - autosave_values: AutoSave onSave gets pre-Zod values → a hand-written one converts them
+- typed_before_ready: text typed before the script is ready is carried by the shelf's inputs → an own input part with a raw <input> uses useTypedBeforeReady (Primitives card)
 editing:
 - fs_direction: the shelf (src/components) never reads this lib | this lib reads the shelf (peers components) and the libs in its package.json, never src/domains (tests too: a test that needs a domain lives in that domain and reads the entry)
 - fs_no_client_entry: index.ts never starts with "use client" | the mark stays on the files that need it

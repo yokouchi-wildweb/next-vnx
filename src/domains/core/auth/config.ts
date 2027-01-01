@@ -4,6 +4,8 @@
 // ほかの置き場: サインアップの入切 = 門番の規則 signup・mode = user/config.ts の signupMode・セッション Cookie = lib/jwt・メールチェック = lib/spamGuard・
 // reCAPTCHA の閾値 = lib/routeFactory の設定(src/lib/routeFactory/config.ts、上書き src/config/lib/routeFactory.config.ts)
 
+import { z } from "zod";
+
 import override, { type Extra } from "@/config/domains/auth.config";
 import type { LoginFailureCode } from "@/domains/core/auth/constants/loginFailure";
 import type { ConnectionErrorCode } from "@/domains/core/auth/services/server/connections/flow/errors";
@@ -26,6 +28,18 @@ export type WithdrawnPolicy = "rejoin" | "refuse";
 
 /** 提供元 × 用途の設定 1 つ(D54 (3)): enabled = 入切、info = 求める情報(省略 = 用途の項目の infoAsked) */
 export type ConnectionUseSetting = { enabled: boolean; info?: readonly string[] };
+
+/** 自前のパスワードのロックの決まり(ロールの区分 1 つ分) */
+export type AuthLockoutPolicy = {
+  /** 一時のロックが始まる、続けての失敗の数。ここから先は失敗 1 回ごとにロックする */
+  shortLockThreshold: number;
+  /** 一時のロックの長さ(秒)を順に。線に届いた失敗が 1 つ目、次の失敗が 2 つ目…、最後を繰り返す。1 つ以上 */
+  shortLockDurationsSeconds: readonly number[];
+  /** 永久のロック(users.status = security_locked、解くのは管理者)になる失敗の数。null・無し = 永久にはしない(上書きの null はキーを消すので同じ意味) */
+  permanentLockThreshold?: number | null;
+  /** 最後の失敗からこの秒数がたっていれば、次の失敗を 1 回目から数える */
+  countResetWindowSeconds: number;
+};
 
 export type AuthConfig = {
   /**
@@ -57,7 +71,7 @@ export type AuthConfig = {
     entryWelcomeDestination: string;
     /**
      * 新規登録の画面の文言(D42 D63、fork の値)。{email} = 送った宛先 / {providers} = 外部の提供元の名前(「、」区切り)
-     * - start*: 最初の画面 / sent*: リンクを送った後(同じ画面) / registered*: 本登録済みの人への案内(同じ画面、D86)
+     * - start*: 最初の画面 / sent*: リンクを送った後(同じ画面) / registered*: 本登録済みの人への案内の文(同じ画面、D86 D179)
      * - emailUnavailable: 管理者が削除した(論理削除の)利用者のメールで登録しようとした時の断り(D122、問い合わせの道 = withdrawnRefusal.contactPath)
      * - continue*: リンクの着地(『続ける』、D65) / linkInvalid: 使えないリンク / register*: 本登録フォーム
      * - welcome*: ようこそ(D41 D42) / entry*: 事前登録(/entry、D91 (e)) / entryWelcome*: /entry から来た人のようこそ(D91 (e))
@@ -73,8 +87,6 @@ export type AuthConfig = {
       registeredProviders: string;
       registeredNone: string;
       emailUnavailable: string;
-      registeredLoginLabel: string;
-      registeredForgotLabel: string;
       continueTitle: string;
       continueBody: string;
       continueLabel: string;
@@ -168,7 +180,7 @@ export type AuthConfig = {
     };
   };
   /**
-   * 確かめのリンク(auth.verificationLinks、D8 D83): 新規登録・パスワードの再設定(メールの変更は 02-7)。読み手 services/server/verificationLinks
+   * 確かめのリンク(auth.verificationLinks、D8 D83): 新規登録・パスワードの再設定・メールの変更。読み手 services/server/verificationLinks
    * - ttlMinutes: リンクの寿命(分)(送り直しの間は置かない、D139)
    * - perEmail: 宛先のメールごとの送る回数の制限(windowSeconds 秒に limit 回、種類ごと)。IP ごとの制限はルートの rateLimit(signupEmail・passwordReset)
    */
@@ -186,10 +198,17 @@ export type AuthConfig = {
     bodyLines: readonly string[];
   };
   /**
+   * 自前のパスワードの続けての失敗のロック(ロールの区分ごと。知らないロールは admin の値)。Firebase のパスワードのロックは Firebase の物
+   * - 数えとロックの期限は資格の行 auth_password_credentials。ロック中の試みは照らさず、数えず、期限も延ばさない
+   * - 数が 0 に戻る時: 正しいパスワード・パスワードの再設定 / 設定・管理者の security_locked の解除・countResetWindowSeconds
+   */
+  authLockout: { admin: AuthLockoutPolicy; user: AuthLockoutPolicy };
+  /**
    * メール + パスワードのログインの文言(D82 D87、fork の値)。応答の code(constants/loginFailure.ts)ごとの文
    * - failures: account_not_found / wrong_password(自前のログインの 401・account-status・再設定の 404 もこの文を返す)
    * - locked: 一時のロック中({minutes} = 残りの分、切り上げ)/ lockedNoTime: 残りの分が分からないロック(選んだ実装の提供元のロック)/
    *   lockedPermanent: 永続のロック(security_locked、再設定では戻らない)。ロック中は wrong_password を出さない
+   * - limited: 失敗の回数の上限に届いた断り(429 login_limited、{minutes} = 待つ分)。どの上限(IP・サブネット・メール)かは書かない
    * - failed: 理由の分からない失敗 / forgotLabel: 再設定への道 / otherMeansHint: ほかの方法(外部のログインの入口)への案内
    * - accountUnavailable: 退会した利用者のログイン(メール + パスワード・外部の提供元)を断る文(D124。券もセッションも出さない、戻るのは登録の道だけ)
    */
@@ -199,6 +218,7 @@ export type AuthConfig = {
       locked: string;
       lockedNoTime: string;
       lockedPermanent: string;
+      limited: string;
       failed: string;
       forgotLabel: string;
       otherMeansHint: string;
@@ -273,6 +293,7 @@ export type AuthConfig = {
    * - forgot*: 再設定のリンクを送る画面 / sent*: 送った後 / emailLimited: 宛先ごとの回数の上限 /
    *   notFoundSignupLabel: アカウントが無い時の新規登録への道
    * - reset*: リンクの着地(新しいパスワード、送ると今の端末でログインして行き先へ)/ linkInvalid: 使えないリンク / retryLabel: 送り直しへ
+   * - forgotTitle / resetTitle: ページの題(Screen が描く、部品 ForgotPassword / ResetPassword は描かない)
    */
   passwordReset: {
     texts: {
@@ -290,13 +311,6 @@ export type AuthConfig = {
       linkInvalid: string;
       retryLabel: string;
     };
-  };
-  /**
-   * 切り替えの命令 auth:switch(D61 (2)、services/server/identity/switchCommand.ts)。drainSeconds = 厳しい段に上げた後に待つ秒
-   * (配備先の要求の時間の上限 = 走っている要求を流し切る時間。Vercel の関数の最大の実行時間に合わせる。設定の読みのメモの期限は命令が足す)
-   */
-  switch: {
-    drainSeconds: number;
   };
 };
 
@@ -321,8 +335,6 @@ const defaults: AuthConfig = {
       registeredProviders: "このメールアドレスは登録済みです。{providers}でログインしてください。",
       registeredNone: "このメールアドレスは使われています。お心当たりが無い場合はお問い合わせください。",
       emailUnavailable: "このメールアドレスはご利用いただけません",
-      registeredLoginLabel: "ログインへ",
-      registeredForgotLabel: "パスワードを忘れた方",
       continueTitle: "登録を続けます",
       continueBody: "下のボタンを押すと、登録の手続きに進みます。",
       continueLabel: "続ける",
@@ -330,8 +342,8 @@ const defaults: AuthConfig = {
       backToStartLabel: "新規登録へ戻る",
       registerSubmitLabel: "登録を完了",
       termsAgreement: "利用規約とプライバシーポリシーに同意する",
-      welcomeTitle: "ようこそ",
-      welcomeBody: "ご登録ありがとうございます。さっそくはじめましょう。",
+      welcomeTitle: "登録完了",
+      welcomeBody: "ご登録ありがとうございます。\nアカウントの作成が完了しました。",
       welcomeLabel: "はじめる",
       entryTitle: "事前登録はこちら",
       entrySubmitLabel: "メールアドレスで事前登録",
@@ -380,7 +392,6 @@ const defaults: AuthConfig = {
         held_by_other: "その外部のアカウントは、ほかの利用者と連携しています。",
         limit_reached: "この使い方で連携できる数の上限に達しています。",
         not_available: "今はこの組み合わせでは連携できません。",
-        auth_switch_pending: "ただいまメンテナンス中です。しばらくしてからもう一度お試しください。",
         failed: "連携できませんでした。しばらくしてからお試しください。",
       },
       claimTitle: "外部アカウントを連携",
@@ -411,6 +422,20 @@ const defaults: AuthConfig = {
     title: "重複したユーザー登録が確認されました。",
     bodyLines: ["同一人物による複数アカウントの作成は", "重大な利用規約違反となります。"],
   },
+  authLockout: {
+    admin: {
+      shortLockThreshold: 5,
+      shortLockDurationsSeconds: [30 * 60],
+      permanentLockThreshold: 15,
+      countResetWindowSeconds: 24 * 60 * 60,
+    },
+    user: {
+      shortLockThreshold: 5,
+      shortLockDurationsSeconds: [60, 5 * 60, 15 * 60, 30 * 60, 60 * 60],
+      permanentLockThreshold: null,
+      countResetWindowSeconds: 24 * 60 * 60,
+    },
+  },
   login: {
     texts: {
       failures: {
@@ -420,6 +445,7 @@ const defaults: AuthConfig = {
       locked: "ログインの試行回数が多すぎます。{minutes}分後にもう一度お試しください。パスワードの再設定もできます。",
       lockedNoTime: "ログインの試行回数が多すぎます。しばらくしてからもう一度お試しください。パスワードの再設定もできます。",
       lockedPermanent: "セキュリティ上の理由でアカウントがロックされています。サポートまでご連絡ください。",
+      limited: "ログインの試行回数が多すぎます。{minutes}分後にもう一度お試しください。",
       failed: "ログインに失敗しました。しばらくしてからもう一度お試しください。",
       forgotLabel: "パスワードを再設定する",
       otherMeansHint: "下のほかの方法でもログインできます。",
@@ -485,7 +511,7 @@ const defaults: AuthConfig = {
   },
   passwordReset: {
     texts: {
-      forgotTitle: "パスワードをお忘れですか？",
+      forgotTitle: "パスワードの再設定",
       forgotBody: "ご登録のメールアドレスを入力してください。パスワードを再設定するリンクをお送りします。",
       forgotSubmitLabel: "再設定のリンクを送る",
       sentTitle: "メールを送りました",
@@ -493,19 +519,26 @@ const defaults: AuthConfig = {
       emailLimited: "このメールアドレスへの送信の回数が上限に達しました。しばらくしてからお試しください。",
       notFoundSignupLabel: "新規登録へ",
       backToLoginLabel: "ログイン画面に戻る",
-      resetTitle: "新しいパスワードを設定",
-      resetBody: "新しいパスワードを入れて『続ける』を押すと、パスワードを変えてログインします。",
+      resetTitle: "パスワードの再設定",
+      resetBody: "新しいパスワードを入力すると、パスワードを更新してログインします。",
       resetSubmitLabel: "続ける",
       linkInvalid: "このリンクは使えません(期限切れか、使用済みです)。もう一度再設定のリンクを送ってください。",
       retryLabel: "再設定のリンクを送り直す",
     },
   },
-  switch: {
-    drainSeconds: 300,
-  },
 };
 
-export const authConfigDef = defineConfig(defaults, { label: "auth" });
+const positive = z.number().int().positive();
+const lockoutSchema = z.object({
+  shortLockThreshold: positive,
+  shortLockDurationsSeconds: z.array(positive).min(1),
+  permanentLockThreshold: positive.nullish(),
+  countResetWindowSeconds: positive,
+});
+// 検査はロックの値だけ(空の並びや 0 はロックが無いのと同じになる)
+const schema = z.object({ authLockout: z.object({ admin: lockoutSchema, user: lockoutSchema }) });
+
+export const authConfigDef = defineConfig(defaults, { label: "auth", schema });
 
 /** 上書きのファイルの型(`export default { ... } satisfies AuthOverride`)。fork 独自の鍵は上書きの `export type Extra` */
 export type AuthOverride<E extends object = Record<never, never>> = OverrideOf<typeof authConfigDef, E>;

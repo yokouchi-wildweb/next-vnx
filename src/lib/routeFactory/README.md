@@ -88,7 +88,7 @@ export const POST = createApiRoute(
 
 止めるかは HTTP の方法ではなく、ルートの設定 `maintenance` の宣言で決まる（D61）。段は要求ごとに 1 回読む。
 
-| 宣言 | 書ける方法 | 通常（`normal`） | 厳しい（`strict`、切り替えの凍結） |
+| 宣言 | 書ける方法 | 通常（`normal`） | 厳しい（`strict`、書き込みの凍結） |
 |---|---|---|---|
 | なし（読む経路） | `GET`・`HEAD`・`OPTIONS` | 通る | 通る（DB の凍結の中。書けば 503） |
 | なし（書く経路） | `POST`・`PUT`・`PATCH`・`DELETE` | 503（バイパスできる利用者は通る） | 503（バイパスできる利用者も） |
@@ -106,7 +106,7 @@ export const POST = createApiRoute(
 - 通らない物: `user: "skip"` のルート（利用者を解かない）と端末の主体（利用者がいない）
 - 通す宣言: そのルート自身が設定に書く（中央の一覧は無い）
   - `"pass"`: 止めると困る経路: ログイン・ログアウト（ログインを止めると管理者がメンテナンスを解けない）。厳しい段では止まる
-  - `"always"`: 切り替えの凍結の間も止めてはいけない経路だけ: 決済の完了と支払いの webhook（止めると進行中の支払いを取りこぼす）と、購入の状態の問い合わせ。それ以外に書かない（凍結の意味がなくなる）
+  - `"always"`: 書き込みの凍結の間も止めてはいけない経路だけ: 決済の完了と支払いの webhook（止めると進行中の支払いを取りこぼす）と、購入の状態の問い合わせ。それ以外に書かない（凍結の意味がなくなる）
 - 汎用 CRUD（`createDomainRoute` / `createDomainIdRoute`）には宣言の鍵が無く、期間中の書き込みはいつも止まる（通常の段では管理者は通る）
 - Tier1 で `"always"` を書いているルート: `git grep -n 'maintenance: "always"' -- src/app`。`"pass"` / `{ write, display }`: `git grep -n -E 'maintenance: ("pass"|\{)' -- src/app`
 - 既定で止まる例: `wallet/purchase/initiate`・`auth/links/signup`・`auth/signup/submit`・`webhook/messaging/**`（provider は 503 を受けて自分の方針で再送する）・端末のルート
@@ -198,7 +198,7 @@ export const POST = createApiRoute(
 | `access` | `RouteAccess` | **必須**。上の語彙表 |
 | `allowStatuses` | `readonly UserStatus[]` | 通す status（省略時は利用可能な status だけ） |
 | `skipForDemo` | `boolean` | 下の表 |
-| `rateLimit` / `rateLimitSubnet` | `TCategory`(wiring が `RateLimitCategory` を渡す) | IP / サブネット（/24）単位のレート制限(カテゴリの持ち主 `src/domains/core/rateLimit/config.ts`。lib はカテゴリの名前を知らず、`createRouteFactories` の型引数 `TCategory` で受ける) |
+| `rateLimit` / `rateLimitSubnet` | `TCategory`(wiring が `RateLimitCategory` を渡す) | IP / サブネット（IPv4 /24・IPv6 /64、lib request の `subnetOf`）単位のレート制限(カテゴリの持ち主 `src/domains/core/rateLimit/config.ts`。lib はカテゴリの名前を知らず、`createRouteFactories` の型引数 `TCategory` で受ける) |
 | `recaptcha` | `RecaptchaConfig` | reCAPTCHA v3（中間スコアは v2 チャレンジ） |
 | `onRejected` | `(rejection: RouteRejection, req) => Promise<void>` | Factory 自身が断った時(回数制限の 429 = `{ kind: "rateLimit", scope: "ip" \| "subnet", category, identifier }`・reCAPTCHA の 403 / 428 = `{ kind: "recaptcha", version, outcome: "failed" \| "challenge", error?, score? }`)に、答えが決まった後・返す前に監査の文脈の中で待って呼ぶ口(省略可)。口の誤りは記録して飲み込み、答えは変えない。例: 登録の API の失敗の記録(auth の `signupRejectionRecorder`) |
 | `maintenance` | `"pass"` \| `"always"` \| `{ write: "pass" \| "stop", display: "page" \| "json" }` | メンテナンスの宣言（省略 = `POST` 等は止める・`GET` 等は読む経路。`"pass"` = `POST` 等を通常の段だけ通す、`"always"` = 厳しい段でも、`{ write, display }` = `GET` で書く経路。Usage の「メンテナンス中の書き込みの停止」）。`createMeRoute` / `createDeviceRoute` も同じ |

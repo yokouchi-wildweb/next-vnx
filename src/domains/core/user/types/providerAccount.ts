@@ -23,9 +23,9 @@ export type UserProviderAccountIntent = { intentId: string | null };
 export type UserProviderAccountHandle = UserProviderAccountRef & UserProviderAccountIntent & { localPasswordHash?: string };
 
 /**
- * 受け口の項目。提供元へ資格を書く操作は 3 段: ①② = 項目の create / setPassword / setLoginEmail / setLoginPhone(取引の外で呼ぶ)、
+ * 受け口の項目。提供元へ資格を書く操作は 3 段: ①② = 項目の create / setPassword / setLoginEmail(取引の外で呼ぶ)、
  * ③ = 呼び手が本体の取引で DB を書き、settle(intent, userId, tx) で意図を閉じる。行の作成が失敗したら remove(作ったアカウントを消す)。
- * 提供元に写すのは資格だけ(メール・パスワード・ログインの電話。表示名は写さない、D58 (3))
+ * 提供元に写すのは資格だけ(メール・パスワード。表示名と電話番号は写さない、D58 (3))
  */
 export type UserProviderAccountItem = {
   /**
@@ -36,14 +36,12 @@ export type UserProviderAccountItem = {
   /** 作ったアカウントを消して意図を閉じる(行の作成が失敗した時の後始末。在らなくても成功する) */
   remove(account: UserProviderAccountHandle): Promise<void>;
   /**
-   * 復元の時のパスワードを提供元に書く。自前(local)の行は何もしない(intentId null。ハッシュは user が行に書く)。
+   * 復元の時のパスワードを提供元に書く。自前(local)の行は何もしない(intentId null。ハッシュは linkLocalAccount が資格の表に書く)。
    * 失敗は DomainError 500
    */
   setPassword(input: { userId: string; password: string }): Promise<UserProviderAccountIntent>;
   /** ログインの名前のメールを提供元に書く(「この値にする」)。提供元がアカウントを持たない行は何もしない。ぶつかりは 409、ほか 500 */
   setLoginEmail(input: { userId: string; email: string }): Promise<UserProviderAccountIntent>;
-  /** ログインの電話を提供元に書く(null = 外す)。提供元がアカウントを持たない行は何もしない。ぶつかりは 409、ほか 500 */
-  setLoginPhone(input: { userId: string; phoneNumber: string | null }): Promise<UserProviderAccountIntent>;
   /**
    * ③ 本体の取引(tx)で意図を閉じ、作ったアカウントの身元と用途 login の許可を書く(intentId null は何もしない)。
    * create の手がかり(UserProviderAccountHandle)を渡せば、自前の実装のアカウント(localPasswordHash)の身元とパスワードの資格も書く
@@ -58,6 +56,16 @@ export type UserProviderAccountItem = {
   providerAccountOf(userId: string, tx?: DbTransaction): Promise<{ subject: string } | null>;
   /** 自前の身元(subject)。無ければ null(自前のパスワードで入れない利用者) */
   localAccountOf(userId: string, tx?: DbTransaction): Promise<{ subject: string } | null>;
+  /**
+   * ソフトデリート済みの利用者が持つ、以前の土台のアカウント(口 auth を自前に移した後の、前の実装のログインの身元)の subject。
+   * 無い・ソフトデリートされていない・自前を選んでいないなら null。自前の身元の有無は見ない(呼び手が localAccountOf を先に見る)
+   */
+  formerAccountOf(userId: string, tx?: DbTransaction): Promise<{ subject: string } | null>;
+  /**
+   * 居る利用者に自前の資格(自前の身元・用途 login の許可・パスワードの資格)を持たせる。今までの身元と許可には触らない。
+   * 復元では、行を戻した後に同じ取引で呼ぶ(ソフトデリート済みのままなら 404)
+   */
+  giveOwnAccount(input: { userId: string; passwordHash: string }, tx: DbTransaction): Promise<void>;
   /** 利用者ごとのログインに使える身元の発行元(用途 login の許可のある身元)。身元の無い利用者は空の並び */
   loginIssuersOf(userIds: readonly string[]): Promise<Map<string, string[]>>;
 };

@@ -2,7 +2,7 @@
 // 自前(local)の操作: 資格の読み書きは呼び手が渡す store、ハッシュと照合は @/lib/passwordHash。DB は読まない(D2)。
 // 選択に依らず公開の入口がいつも出す(D20: 管理者の自前ログインは firebase を選んだリポでも使う)
 
-import { hashPassword, verifyPassword } from "@/lib/passwordHash/server";
+import { hashPassword } from "@/lib/passwordHash/server";
 
 import { LOCAL_AUTH_ISSUER, type AuthAccount, type AuthOperations, type LocalCredentialRecord, type LocalCredentialStore } from "../adapter";
 import {
@@ -11,6 +11,7 @@ import {
   AuthCredentialRejectedError,
   AuthOperationUnsupportedError,
 } from "../errors";
+import { verifyOwnPassword } from "./verifyOwnPassword";
 
 const IMPLEMENTATION = "local";
 
@@ -18,7 +19,6 @@ function toAccount(record: LocalCredentialRecord): AuthAccount {
   return {
     accountId: record.accountId,
     email: record.email,
-    phoneNumber: record.phoneNumber,
     disabled: record.disabled,
     hasPassword: record.passwordHash !== null,
   };
@@ -35,7 +35,6 @@ export function createLocalAuthOperations(store: LocalCredentialStore): AuthOper
         email,
         passwordHash: await hashPassword(password),
         displayName: displayName ?? null,
-        phoneNumber: null,
         disabled: false,
       });
     },
@@ -55,7 +54,6 @@ export function createLocalAuthOperations(store: LocalCredentialStore): AuthOper
       if (input.email !== undefined) patch.email = input.email;
       if (input.password !== undefined) patch.passwordHash = await hashPassword(input.password);
       if (input.displayName !== undefined) patch.displayName = input.displayName;
-      if (input.phoneNumber !== undefined) patch.phoneNumber = input.phoneNumber;
       if (input.disabled !== undefined) patch.disabled = input.disabled;
       await store.update(accountId, patch);
     },
@@ -82,13 +80,12 @@ export function createLocalAuthOperations(store: LocalCredentialStore): AuthOper
       }
       const record = await store.findByEmail(credential.email);
       // 在らない・パスワード未設定・無効化も同じ拒否(どれかを外に漏らさない)。照合は在らない時も行わない: 時間差は呼び手のロックが受け持つ
-      if (!record || record.disabled || !(await verifyPassword(credential.password, record.passwordHash))) {
+      if (!record || record.disabled || !(await verifyOwnPassword(credential.password, record.passwordHash))) {
         throw new AuthCredentialRejectedError();
       }
       return {
         accountId: record.accountId,
         email: record.email,
-        phoneNumber: record.phoneNumber,
         authTime: null,
         issuer: LOCAL_AUTH_ISSUER,
         method: "pwd",

@@ -228,6 +228,9 @@ import { AppForm, FieldRenderer } from "@/lib/formSuite";
 
 - `fieldSpace`: 欄の縦の間隔。`SpacingValue`(余白の段の名前 `none`〜`4xl` か画面幅ごとのオブジェクト、`src/lib/spacing/README.md`)、既定 `"lg"`(24px)
 - `disableAutoCommitMedia`: メディアの自動コミットを止める
+- `method`: 既定 `"dialog"`(渡せばそちらが勝つ)。ページの script が動く前の送信はブラウザの素の送信になる。GET だと打った値が URL に出て、POST だと本番のビルドで画面が真っ白になる。`dialog` は何も起こさない(準備ができてから押し直す)
+  - 素の `<dialog>` の中に置くと、準備の前の送信でその `<dialog>` が閉じる。重なりは `src/components/Overlays/` を使う
+  - `dialog` を知らない古いブラウザ(Safari 15.3 以前など)では GET になる
 
 ### layout / inputLayout
 
@@ -281,7 +284,7 @@ ControlledField / ManualField / ControlledFieldGroup / ManualFieldGroup / Config
 
 ### 独自の入力部品の登録(点 formInputs)
 
-- 1 部品 1 ファイル。欄の定義に `formInput: "<name>"` と書ける(entity.json・profile.json・setting の欄・手書きの FieldConfig)
+- 1 部品 1 ファイル。欄の定義に `formInput: "<name>"` と書ける(entity.json・setting の欄・手書きの FieldConfig)
 - `pnpm generate extensions`(forge が回す)が一覧と結び目を生成物 `src/wiring/formSuite.ts` に書く。結び目 `FormInputsRoot`(client)が門番で閉じたドメインの項目を外して(`useGate().plugs`)`FormInputsProvider` に渡し、`src/wiring/AppProviders.tsx` が包む
 - 登録は描画だけ。初期値・Zod・列は `fieldType` が決め、一覧の表示(presenter)は含めない
 - 部品は `{ field, fieldConfig, inputClassName, id, "aria-describedby", "aria-invalid" }` を受ける(`FormInputProps`)。`id`・`aria-*` を入力要素に渡すとラベルと結び付く。Form/Input の部品(`SelectInput`・`AsyncComboboxInput`・`UserAsyncCombobox` など)を包むときは 3 つをそのまま部品へ渡す
@@ -328,6 +331,10 @@ export const formInput = {
 
 - 説明文(`helperText` / `description`)は枠(ControlledField)がラベルの下に描き、入力の `aria-describedby` が指す。組み込み・登録部品(`frame: true`)・メディア(`ConfiguredMediaField` / `ConfiguredMediaMultiField`)のどれも同じ
 - Field(ControlledField / ConfiguredField)の入力の `aria-describedby` は、実際に描いた説明文(`description`)とエラーだけを指す(`Field/FieldControl.tsx`)
+
+### 準備の前に打った値
+
+- script の準備が終わる前に打った値は棚の欄が引き継ぎ、`field.onChange` を 1 回呼ぶ(`src/components/Primitives/Input/README.md` Internals)。フォームの側の用意は要らない
 
 ### Controlled と Manual
 

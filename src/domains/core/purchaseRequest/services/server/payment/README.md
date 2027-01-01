@@ -10,7 +10,7 @@
 
 - **契約で抽象化**: プロバイダ差分は `PaymentProvider`（`types/payment.ts`）の中に閉じ、購入フローはプロバイダ名で分かれない（照合キーは `correlationKey`、order ID は `deriveProviderOrderId`、再起動方法は `launchType` で宣言する）
 - **1 支払い方法 = 1 プロバイダ**: `purchaseRequest/config.ts` の `payment` の `paymentMethods[i].provider` が唯一の真実。`resolveProviderForMethod()` で解決し、担当の切替は config 書き換えだけで済む（選択用の環境変数は無い）
-- **起動方式は値で多態化**: `createSession` は `LaunchInstruction`（`redirect` | `client_sdk`）を返し、クライアントの `executePaymentLaunch`（`services/client/launchers/`）が type で分岐する。新しい起動方式は union に variant + handler を足す
+- **起動方式は値で多態化**: `createSession` は `LaunchInstruction`（`redirect` | `client_sdk`）を返し、クライアントの `executePaymentLaunch`（`services/client/launchers/`）が type で分岐する。新しい起動方式は union に variant + handler を足す。起動の失敗（SDK の読み込み・設定の不足など）は `executePaymentLaunch` が `HttpError` に揃えて返す（元の失敗は `cause` とコンソール）ので、画面は `err(result.error, 画面の文)` で文を出す
 - **Webhook は 3 分岐**: `PaymentResult.status` = `completed` / `failed` / `pending`。成功でも確定失敗でもないものは全部 `pending`（無視して 200）
 - **金額照合**: `verifyWebhook` は実課金額を `paidAmount` で返し、`completePurchase` が `payment_amount` と照合する
 
@@ -58,7 +58,8 @@ redirect 型の 1〜6 に加えて以下を行う。
 
 **B. SDK ローダー**: `services/client/sdkLaunchers/<name>.ts` に `SdkLauncher` を実装し、`sdkLaunchers/index.ts` のレジストリに `<sdkName>: <name>SdkLauncher` を追加。
 
-- `load()`: SDK スクリプトの動的読み込み（複数回呼ばれても 1 回だけ）
+- `load()`: SDK スクリプトの動的読み込み。`createSharedLoad`（`@/lib/sharedLoad`）で `loadSdkScript`（同じフォルダ）を包む = 同時に呼ばれても 1 回だけ、失敗は覚えず次の押下で読み直す
+- 画面に自分で足した要素（覆いなど）は、SDK が投げた時も含めどの終わり方でも外す（手本 `paypal.ts`。残るとエラーの文が隠れる）
 - `launch(config)` → `SdkLaunchOutcome`: `authorized`（`providerPaymentId`）| `rejected`（`reason`）| `closed`（ユーザーが閉じた）
 
 **C. 確定 API ルート**: `src/app/api/wallet/purchase/[id]/<sdkName>/confirm/route.ts`。`clientSdkHandler` が `` `/api/wallet/purchase/${id}/${sdkName}/confirm` `` を組み立てるため、**ディレクトリ名は `sdkName` と一致させる**。`createApiRoute`（`@/wiring/apiRoute`）+ `access: "authenticated"` + `ctx.user.userId` + Zod でボディ検証をして確定サービスに委譲する（paidy / paypal の route が手本）。

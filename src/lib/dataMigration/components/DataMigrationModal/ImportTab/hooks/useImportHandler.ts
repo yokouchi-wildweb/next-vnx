@@ -6,6 +6,7 @@
 import { useState, useCallback } from "react";
 import axios from "axios";
 import JSZip from "jszip";
+import { createHttpError, err, isHttpError } from "@/lib/errors";
 import { storageClient, uploadToStorage, type UploadedFile } from "@/lib/storage";
 import { useUnsavedGuard } from "@/lib/unsavedGuard";
 import { toCamelCase } from "@/lib/stringCase/index.mjs";
@@ -31,7 +32,7 @@ export type UseImportHandlerOptions = {
   imageFields: string[];
   /** フィールド情報 */
   fields: ExportField[];
-  /** インポートで DB が変わったときのコールバック（途中で止まった場合も、入ったチャンクがあれば呼ぶ。一覧の再取得用） */
+  /** インポートで DB が変わったときのコールバック（途中で止まった場合も、入ったか入ったかもしれないチャンクがあれば呼ぶ。一覧の再取得用） */
   onImportSuccess?: () => void;
   /** 取り込み中のページの移動・再読み込みを未保存の守り(lib/unsavedGuard)で止めるか(既定 true) */
   guardUnsaved?: boolean;
@@ -74,8 +75,8 @@ function uploadOne(file: Blob, purpose: string): Promise<UploadedFile> {
 async function discardUploads(uploads: readonly UploadedFile[]): Promise<void> {
   await Promise.all(
     uploads.map((upload) =>
-      storageClient.discard(upload.objectId).catch((err) => {
-        console.error(`${LOG_PREFIX} 取り消しに失敗しました（未採用のファイルは掃除で消えます）: ${upload.ref}`, err);
+      storageClient.discard(upload.objectId).catch((error) => {
+        console.error(`${LOG_PREFIX} 取り消しに失敗しました（未採用のファイルは掃除で消えます）: ${upload.ref}`, error);
       }),
     ),
   );
@@ -105,15 +106,72 @@ async function uploadAssets(
       uploads.push(uploaded);
       refMap.set(`assets/${assetPath}`, uploaded.ref);
       onProgress?.(uploads.length, entries.length);
-    } catch (err) {
-      console.error(`${LOG_PREFIX} 画像アップロード失敗: ${assetPath}`, err);
+    } catch (error) {
+      console.error(`${LOG_PREFIX} 画像アップロード失敗: ${assetPath}`, error);
       await discardUploads(uploads);
-      const reason = err instanceof Error ? err.message : "不明なエラー";
-      throw new Error(`画像のアップロードに失敗しました: ${assetPath}（${reason}）`);
+      // 理由は見せる文を持つ失敗（HttpError）だけ添える（ブラウザの生の文は出さない）
+      const reason = isHttpError(error) ? `（${error.message}）` : "";
+      throw createHttpError({ message: `画像のアップロードに失敗しました: ${assetPath}${reason}`, cause: error });
     }
   }
 
   return { refMap, uploads };
+}
+
+/** manifest.json の中身を読む（JSON でなければ見せる文の失敗） */
+function parseManifest(text: string): ManifestV1 | ManifestV1_1 {
+  try {
+    return JSON.parse(text);
+  } catch (cause) {
+    throw createHttpError({ message: "manifest.json を読めません", cause });
+  }
+}
+
+/**
+ * ZIP を開く。中のファイルを全部ほどいて CRC を確かめる（checkCRC32）ので、壊れた ZIP は 1 行も書く前に断れる。
+ * 確かめないと、無圧縮の所の傷は誤った値のまま読めてしまう（時間とメモリの実測 = README「先に確かめる」）
+ */
+async function openZip(file: File): Promise<JSZip> {
+  const arrayBuffer = await file.arrayBuffer();
+  return JSZip.loadAsync(arrayBuffer, { checkCRC32: true }).catch((cause: unknown) => {
+    throw createHttpError({ message: "ZIP ファイルを読めません（壊れているか、ZIP ではありません）", cause });
+  });
+}
+
+/** ZIP の中のチャンクの置き場（v1.0 は chunk_001、v1.1 は <ドメイン>/chunk_001） */
+function chunkPathOf(step: ImportStep, chunkIndex: number): string {
+  const chunkName = chunkNameOf(chunkIndex);
+  return step.chunkPrefix ? `${step.chunkPrefix}/${chunkName}` : chunkName;
+}
+
+/** 全チャンクに data.csv があるかを、送り始める前に確かめる（名前の傷と入れ忘れは CRC では分からない） */
+function assertEveryCsv(zip: JSZip, steps: readonly ImportStep[]): void {
+  for (const step of steps) {
+    for (let chunkIndex = 0; chunkIndex < step.chunkCount; chunkIndex++) {
+      const path = `${chunkPathOf(step, chunkIndex)}/data.csv`;
+      if (!zip.file(path)) throw createHttpError({ message: `data.csv が見つかりません（${path}）` });
+    }
+  }
+}
+
+/** ZIP の中の 1 ファイルを読む（読めなければ、どのファイルかを添えた見せる文の失敗） */
+async function readEntry<T extends "string" | "arraybuffer">(entry: JSZip.JSZipObject, type: T) {
+  try {
+    return await entry.async(type);
+  } catch (cause) {
+    throw createHttpError({ message: `ZIP の中のファイルを読めません（壊れています）: ${entry.name}`, cause });
+  }
+}
+
+/**
+ * 送信の失敗が「サーバーの返事が届かなかった」か。返事が無い（切断・時間切れ）か、5xx で import-chunk の文（message）が無い
+ * （途中の中継が返した 502 / 504）。import-chunk が文を付けて断ったものは巻き戻っている
+ */
+function isAnswerLost(error: unknown): boolean {
+  if (!axios.isAxiosError(error)) return false;
+  if (!error.response) return true;
+  const data = error.response.data as { message?: unknown } | null | undefined;
+  return error.response.status >= 500 && typeof data?.message !== "string";
 }
 
 /**
@@ -155,7 +213,7 @@ export function useImportHandler({
     async (zip: JSZip, step: ImportStep, chunkIndex: number, stepIndex: number, totalSteps: number | undefined): Promise<ChunkResult> => {
       const { name: domainName, type: domainType, chunkCount, chunkPrefix } = step;
       const chunkName = chunkNameOf(chunkIndex);
-      const chunkPath = chunkPrefix ? `${chunkPrefix}/${chunkName}` : chunkName;
+      const chunkPath = chunkPathOf(step, chunkIndex);
       // v1.0（単一ドメイン）は totalSteps を渡さない（進捗にドメインの番号を出さない）
       const isMultiDomain = totalSteps !== undefined;
 
@@ -190,7 +248,12 @@ export function useImportHandler({
       if (!csvFile) {
         return fail(`data.csv が見つかりません（${chunkPath}/data.csv）`);
       }
-      let csvContent = await csvFile.async("string");
+      let csvContent: string;
+      try {
+        csvContent = await readEntry(csvFile, "string");
+      } catch (error) {
+        return fail(err(error, "ZIP の中のファイルを読めません"));
+      }
 
       // 同梱ファイル（assets/<列>/…）を用途 `<ドメイン>.<列>` にアップロードし、CSV の値を ref に置き換える
       // （メイン以外のドメインも同じ。中間テーブルはメディア列を持たない）
@@ -204,15 +267,14 @@ export function useImportHandler({
             path: `${chunkPath}/assets`,
           });
 
-          // アセットを収集
-          const assets = new Map<string, ArrayBuffer>();
-          for (const assetFile of actualAssetFiles) {
-            const assetBuffer = await assetFile.async("arraybuffer");
-            const assetPath = assetFile.name.replace(`${chunkPath}/assets/`, "");
-            assets.set(assetPath, assetBuffer);
-          }
-
           try {
+            // アセットを収集
+            const assets = new Map<string, ArrayBuffer>();
+            for (const assetFile of actualAssetFiles) {
+              const assetPath = assetFile.name.replace(`${chunkPath}/assets/`, "");
+              assets.set(assetPath, await readEntry(assetFile, "arraybuffer"));
+            }
+
             const uploaded = await uploadAssets(assets, domainName, (done, total) => {
               console.log(`${LOG_PREFIX}       📤 アップロード進捗: ${done}/${total}`);
             });
@@ -220,8 +282,8 @@ export function useImportHandler({
             // CSVの画像パスを ref に置換
             csvContent = replaceAssetPathsInCsv(csvContent, uploaded.refMap);
             console.log(`${LOG_PREFIX}     ✅ 画像アップロード完了、CSVを更新`);
-          } catch (err) {
-            return fail(err instanceof Error ? err.message : "画像のアップロードに失敗しました");
+          } catch (error) {
+            return fail(err(error, "画像のアップロードに失敗しました"));
           }
         }
       }
@@ -250,36 +312,29 @@ export function useImportHandler({
           { domain: domainName, recordCount: data.recordCount }
         );
         return { chunkName: data.chunkName, domain: domainName, success: true, recordCount: data.recordCount };
-      } catch (err) {
-        // エラーメッセージを複数のフィールドから取得を試みる
-        const responseData = axios.isAxiosError(err) ? err.response?.data : null;
-        const errorMsg =
-          responseData?.error ||
-          responseData?.message ||
-          (axios.isAxiosError(err) ? err.message : null) ||
-          (err instanceof Error ? err.message : "Unknown error");
-        const errorDetails = axios.isAxiosError(err)
+      } catch (error) {
+        const errorDetails = axios.isAxiosError(error)
           ? {
-              status: err.response?.status,
-              statusText: err.response?.statusText,
-              data: err.response?.data,
-              headers: err.response?.headers,
+              message: error.message,
+              status: error.response?.status,
+              statusText: error.response?.statusText,
+              data: error.response?.data,
+              headers: error.response?.headers,
             }
-          : { raw: err };
+          : { raw: error };
         console.error(`${LOG_PREFIX}   📋 エラー詳細:`, errorDetails);
-        if (responseData) {
-          console.error(`${LOG_PREFIX}   📋 サーバーレスポンス:`, JSON.stringify(responseData, null, 2));
-        }
         // チャンクは巻き戻っているので、このチャンクで上げたファイルは使われない
+        // （返事が届かず実は入っていた時は、使用中のファイルの取り消しをサーバーが断るので消えない）
         await discardUploads(uploads);
-        return fail(errorMsg);
+        const failed = fail(err(error, "チャンクの送信に失敗しました"));
+        return isAnswerLost(error) ? { ...failed, maybeWritten: true } : failed;
       }
     },
     [domain, fields]
   );
 
   /**
-   * インポート実行（最初に失敗したチャンクで止める。止まっても、入ったチャンクがあれば onImportSuccess を呼ぶ）
+   * インポート実行（先に ZIP 全体を確かめ、最初に失敗したチャンクで止める。止まっても、入ったか入ったかもしれないチャンクがあれば onImportSuccess を呼ぶ）
    */
   const handleImport = useCallback(
     async (file: File) => {
@@ -298,20 +353,19 @@ export function useImportHandler({
       });
 
       try {
-        // ZIP をブラウザ上で解凍
-        const arrayBuffer = await file.arrayBuffer();
-        const zip = await JSZip.loadAsync(arrayBuffer);
-        console.log(`${LOG_PREFIX} 📁 ZIP解凍完了`, {
+        // ZIP をブラウザ上で開き、壊れていないかを確かめる
+        const zip = await openZip(file);
+        console.log(`${LOG_PREFIX} 📁 ZIP の確認完了`, {
           fileCount: Object.keys(zip.files).length,
         });
 
         // manifest.json を読み込み
         const manifestFile = zip.file("manifest.json");
         if (!manifestFile) {
-          throw new Error("manifest.json が見つかりません");
+          throw createHttpError({ message: "manifest.json が見つかりません" });
         }
         const manifestText = await manifestFile.async("string");
-        const rawManifest = JSON.parse(manifestText);
+        const rawManifest = parseManifest(manifestText);
         console.log(`${LOG_PREFIX} 📋 マニフェスト読み込み完了`, rawManifest);
 
         let steps: ImportStep[];
@@ -320,7 +374,7 @@ export function useImportHandler({
           // v1.1（複数ドメイン）
           const manifest = rawManifest as ManifestV1_1;
           if (manifest.mainDomain !== domain) {
-            throw new Error(`ドメインが一致しません: ${manifest.mainDomain} !== ${domain}`);
+            throw createHttpError({ message: `ドメインが一致しません: ${manifest.mainDomain} !== ${domain}` });
           }
           // インポート順序に従ってソート（related → main → hasMany → junction）
           steps = sortImportSteps(manifest.domains).map((d) => ({
@@ -333,11 +387,13 @@ export function useImportHandler({
           // v1.0（単一ドメイン）
           const manifest = rawManifest as ManifestV1;
           if (manifest.domain !== domain) {
-            throw new Error(`ドメインが一致しません: ${manifest.domain} !== ${domain}`);
+            throw createHttpError({ message: `ドメインが一致しません: ${manifest.domain} !== ${domain}` });
           }
           steps = [{ name: domain, type: "main", chunkCount: manifest.chunkCount, chunkPrefix: "" }];
         }
         console.log(`${LOG_PREFIX} 📋 処理順序`, steps.map((s) => `${s.name}(${s.type})`));
+
+        assertEveryCsv(zip, steps);
 
         const outcome = await runImportSteps(steps, (step, chunkIndex, stepIndex) =>
           processChunk(zip, step, chunkIndex, stepIndex, isMultiDomain ? steps.length : undefined)
@@ -368,13 +424,13 @@ export function useImportHandler({
           notRunChunks: outcome.notRunChunks,
         });
 
-        // DB が変わったとき（途中で止まった場合も、入ったチャンクがあれば）一覧を読み直させる
-        if (outcome.successfulChunks > 0 && onImportSuccess) {
+        // DB が変わったとき（途中で止まった場合も、入ったか入ったかもしれないチャンクがあれば）一覧を読み直させる
+        if ((outcome.successfulChunks > 0 || outcome.stoppedAt?.maybeWritten) && onImportSuccess) {
           onImportSuccess();
         }
-      } catch (err) {
-        console.error(`${LOG_PREFIX} ❌ インポート失敗:`, err);
-        setError(err instanceof Error ? err.message : "インポートに失敗しました");
+      } catch (error) {
+        console.error(`${LOG_PREFIX} ❌ インポート失敗:`, error);
+        setError(err(error, "インポートに失敗しました"));
       } finally {
         setIsImporting(false);
         setProgress(null);

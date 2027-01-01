@@ -8,6 +8,8 @@
 import { before, test } from "node:test";
 import assert from "node:assert/strict";
 
+import { createSharedLoad } from "@/lib/sharedLoad";
+
 import type { AuthClientAdapter } from "./clientAdapter";
 import type { FirebaseClientSdk, FirebaseClientUser } from "./firebaseClient/operations";
 
@@ -23,7 +25,6 @@ function createFakeFirebaseClientSdk(accounts: readonly { accountId: string; ema
   const userOf = (account: { accountId: string; email: string }): FirebaseClientUser => ({
     uid: account.accountId,
     email: account.email,
-    phoneNumber: null,
     getIdToken: async () => `token-${account.accountId}`,
     reload: async () => {},
   });
@@ -52,20 +53,6 @@ function createFakeFirebaseClientSdk(accounts: readonly { accountId: string; ema
       listeners.add(listener);
       listener(current);
       return () => listeners.delete(listener);
-    },
-    createVerifier: () => ({ clear: () => {} }),
-    async linkWithPhoneNumber() {
-      return {
-        async confirm() {
-          throw firebaseError("auth/invalid-verification-code");
-        },
-      };
-    },
-    async verifyPhoneNumber() {
-      return "verification-id";
-    },
-    async replacePhoneNumber() {
-      throw firebaseError("auth/credential-already-in-use");
     },
   };
 }
@@ -114,19 +101,6 @@ test("local はログインとログアウトを渡したアプリのセッシ�
   assert.throws(() => auth.observeSession(() => {}), errors.AuthOperationUnsupportedError);
 });
 
-test("firebase: 電話番号の付け替えのぶつかりは AuthAccountExistsError(phoneNumber)、確認の部品は片づける", async () => {
-  const sdk = createFakeFirebaseClientSdk([authClientContractAccount]);
-  let cleared = 0;
-  sdk.createVerifier = () => ({ clear: () => void cleared++ });
-  const auth = ops.createFirebaseAuthClientOperations(async () => sdk);
-  await auth.signInWithPassword({ email: authClientContractAccount.email, password: authClientContractAccount.password });
-  const challenge = await auth.linkPhoneNumber({ phoneNumber: "+819012345678", mode: "replace", challengeContainer: "recaptcha" });
-  await assert.rejects(challenge.confirm("123456"), (error: unknown) => error instanceof errors.AuthAccountExistsError && error.field === "phoneNumber");
-  challenge.clear();
-  challenge.clear();
-  assert.equal(cleared, 1);
-});
-
 test("firebase: 聞くのを SDK を読む前にやめれば購読しない", async () => {
   const sdk = createFakeFirebaseClientSdk([authClientContractAccount]);
   let subscribed = 0;
@@ -140,4 +114,59 @@ test("firebase: 聞くのを SDK を読む前にやめれば購読しない", as
   stop();
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(subscribed, 0);
+});
+
+/** 待っている約束の続きを流す */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+test("firebase: SDK の読み込みに 1 度失敗しても、次の操作は読み直して通る。同時の操作は 1 度の読み込みを分け合う", async () => {
+  const sdk = createFakeFirebaseClientSdk([authClientContractAccount]);
+  const offline = new Error("Failed to load chunk");
+  let loads = 0;
+  const auth = ops.createFirebaseAuthClientOperations(
+    createSharedLoad(async () => {
+      loads++;
+      if (loads === 1) throw offline;
+      return sdk;
+    }),
+  );
+  const failed = await Promise.allSettled([auth.signOut(), auth.getIdToken()]);
+  assert.deepEqual(failed.map((r) => r.status === "rejected" && r.reason), [offline, offline]);
+  assert.equal(loads, 1);
+
+  await Promise.all([auth.signOut(), auth.getIdToken()]);
+  await auth.signOut();
+  assert.equal(loads, 2);
+});
+
+test("firebase: SDK を読めなければ observeSession は listener を呼ばず onError に 1 回伝え、無ければ console.error に 1 回出す", async (t) => {
+  const offline = new Error("Failed to load chunk");
+  const auth = ops.createFirebaseAuthClientOperations(async () => {
+    throw offline;
+  });
+  const logged = t.mock.method(console, "error", () => {});
+  const sessions: unknown[] = [];
+  const failures: unknown[] = [];
+  auth.observeSession((session) => sessions.push(session), { onError: (error) => failures.push(error) });
+  await settle();
+  assert.deepEqual(failures, [offline]);
+  assert.equal(logged.mock.callCount(), 0);
+
+  auth.observeSession((session) => sessions.push(session));
+  await settle();
+  assert.equal(logged.mock.callCount(), 1);
+  assert.deepEqual(sessions, []);
+});
+
+test("firebase: 聞くのを読み込みの失敗の前にやめれば、onError も console.error も呼ばない", async (t) => {
+  const auth = ops.createFirebaseAuthClientOperations(async () => {
+    throw new Error("Failed to load chunk");
+  });
+  const logged = t.mock.method(console, "error", () => {});
+  let failures = 0;
+  auth.observeSession(() => {}, { onError: () => void failures++ })();
+  auth.observeSession(() => {})();
+  await settle();
+  assert.equal(failures, 0);
+  assert.equal(logged.mock.callCount(), 0);
 });

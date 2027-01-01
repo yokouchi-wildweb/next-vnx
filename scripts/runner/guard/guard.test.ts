@@ -232,11 +232,11 @@ const WRITE_ENTRIES = [
   "scripts/operations/data/update.ts",
   "scripts/operations/data/delete.ts",
 ];
-const READ_ENTRIES = ["scripts/operations/data/export.ts", "scripts/operations/db/check-schema-roundtrip.ts", "scripts/operations/db/inspect.ts", "scripts/operations/firestore/inspect.ts", "scripts/operations/room/check.ts", "scripts/operations/claude/test.ts"];
+const READ_ENTRIES = ["scripts/operations/data/export.ts", "scripts/operations/db/check-schema-roundtrip.ts", "scripts/operations/db/inspect.ts", "scripts/operations/firestore/inspect.ts", "scripts/operations/room/check.ts", "scripts/operations/claude/test.ts", "scripts/operations/setup/firebase-password-keys.ts"];
 // pnpm task は env を ./env.ts で読み、run.ts の最初の import に置く(後ろの import が @/lib/drizzle を読む前に DATABASE_URL を入れる)
 const PREPARE_USERS = ["scripts/runner/task/env.ts", "scripts/runner/seed/run.ts", "scripts/workflow/dev-admin/run.ts"];
 // 本番の値を書く入口(ホスティング側の設定と checkout の .env.production。本番の確認だけ、何も出さないのでセーフポイントの知らせは無い)
-const VERCEL_WRITES = ["scripts/operations/vercel/env-add.ts", "scripts/operations/vercel/env-rm.ts", "scripts/operations/vercel/env-pull.ts", "scripts/operations/setup/env-production.ts"];
+const VERCEL_WRITES = ["scripts/operations/vercel/env-add.ts", "scripts/operations/vercel/env-rm.ts", "scripts/operations/vercel/env-pull.ts", "scripts/operations/setup/env-production.ts", "scripts/operations/setup/firebase-password-keys.ts"];
 const DEPLOY_ENTRIES = ["scripts/operations/deploy/app.ts", "scripts/operations/deploy/all.ts", "scripts/operations/deploy/room.ts", "scripts/operations/room/deploy.ts", "scripts/operations/room/secret.ts", ...VERCEL_WRITES];
 
 test("入口の一覧: 書く・読む入口は guardEntry、prepare の利用者は loadEnvFile、デプロイは guardDeploy を呼び、dotenv を自前で読まない", () => {
@@ -249,6 +249,23 @@ test("入口の一覧: 書く・読む入口は guardEntry、prepare の利用�
   for (const rel of DEPLOY_ENTRIES) assert.match(read(rel), /guardDeploy\(/, rel);
   for (const rel of DEPLOY_ENTRIES.filter((r) => !r.endsWith("/secret.ts") && !VERCEL_WRITES.includes(r))) assert.match(read(rel), /reportSafePoint\(/, rel);
   for (const rel of [...WRITE_ENTRIES, ...READ_ENTRIES, ...PREPARE_USERS, ...DEPLOY_ENTRIES]) assert.doesNotMatch(read(rel), /from ["']dotenv["']/, rel);
+});
+
+test("--help / -h: env ファイルを読む前・確認の前に、入口の先頭のコメントを出して exit 0(一時の入口。env ファイルの無いフォルダで)", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "guard-help-"));
+  dirs.push(dir);
+  const guard = JSON.stringify(path.join(ROOT, "scripts/runner/guard/index.ts"));
+  writeFileSync(path.join(dir, "push.ts"), `// 反映の使い方\n//   --force\nimport { guardEntry } from ${guard};\nguardEntry({ write: true, db: true, what: "x" });\nconsole.log("RAN");\n`);
+  writeFileSync(path.join(dir, "live.ts"), `// デプロイの使い方\nimport { guardDeploy } from ${guard};\nguardDeploy("x", true);\nconsole.log("RAN");\n`);
+  const run = (file: string, args: string[]) => spawnSync(process.execPath, [path.join(ROOT, "node_modules/tsx/dist/cli.mjs"), path.join(dir, file), ...args], { cwd: dir, stdio: ["ignore", "pipe", "pipe"], encoding: "utf8" });
+  for (const args of [["--help"], ["-h"], ["--", "--help"], ["--env", "production", "--help"]]) {
+    const r = run("push.ts", args);
+    assert.deepEqual([r.status, r.stdout], [0, "反映の使い方\n  --force\n"], args.join(" ") + r.stderr);
+  }
+  assert.deepEqual([run("live.ts", ["--help"]).status, run("live.ts", ["--help"]).stdout], [0, "デプロイの使い方\n"]);
+  const plain = run("push.ts", []);
+  assert.equal(plain.status, 1);
+  assert.match(plain.stderr, /\.env\.development がありません/);
 });
 
 test("デプロイ(指令 45 の事故の形): 非対話の pnpm live:all は許可が無ければ --confirm=production を付けても何も打たずに拒否、dep の許可があれば vercel --prod に進み許可を使う(偽の vercel。進む側はルームが無効で、このチェックアウトに人の許可が無い時だけ)", (t) => {

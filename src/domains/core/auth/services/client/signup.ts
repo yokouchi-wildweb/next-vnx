@@ -13,7 +13,7 @@ import axios from "axios";
 import type { RegistrationInviteCodeResult } from "@/domains/core/auth/entities/registration";
 import { isHttpError, normalizeHttpError } from "@/lib/errors";
 
-/** 本登録済みの人の手段(D86): password = ログイン・再設定へ / providers = その提供元で / none = 手段が無い */
+/** 本登録済みの人の手段(D86): password = パスワードでログイン / providers = その提供元で / none = 手段が無い */
 export type SignupGuidance = {
   means: "password" | "providers" | "none";
   providers: Array<{ name: string; label: string }>;
@@ -52,8 +52,6 @@ export type SignupTicketView = {
   /** 退会の時に消えて戻らない物 */
   /** パスワードの欄を出すか(メールで登録する時だけ) */
   needsPassword: boolean;
-  /** 同意を取る文書と版と題名(題名 = 文書の題名、表示だけ) */
-  consents: Array<{ document: string; version: string; title: string }>;
   destination: string | null;
 };
 

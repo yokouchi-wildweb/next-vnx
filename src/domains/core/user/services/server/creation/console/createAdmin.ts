@@ -8,8 +8,7 @@ import { UserTable } from "@/domains/core/user/entities/drizzle";
 import { UserCoreSchema } from "@/domains/core/user/entities/schema";
 import { auditLogger } from "@/domains/core/auditLog/services/server";
 import { DomainError } from "@/lib/errors";
-import { passwordRuleSchema } from "@/lib/passwordHash";
-import { createHash } from "@/utils/hash";
+import { hashPassword } from "@/lib/passwordHash/server";
 import { assertEmailAvailability } from "@/domains/core/user/services/server/helpers/assertEmailAvailability";
 import { withEmailUnique } from "@/domains/core/user/services/server/helpers/emailMatch";
 import { withUserNameGuard } from "@/domains/core/user/services/server/helpers/nameAvailability";
@@ -17,6 +16,7 @@ import { findSoftDeletedUser } from "@/domains/core/user/services/server/finders
 import { assertRoleEnabled } from "@/domains/core/user/utils/roleHelpers";
 import { recordStatusTransition } from "@/domains/core/user/services/server/statusHistory";
 import { userBase } from "../../userBase";
+import { assertPasswordRule } from "./assertPasswordRule";
 import { restoreSoftDeletedUser } from "./restore";
 import { getPublicColumns } from "@/lib/crud/server";
 import { lifecycleBaseOf, runUserLifecycle } from "@/domains/core/user/services/server/lifecycle";
@@ -35,13 +35,7 @@ function validateInput(input: CreateAdminInput): void {
     throw new DomainError("メールアドレスを入力してください");
   }
 
-  if (!input.password) {
-    throw new DomainError("パスワードを入力してください");
-  }
-  const rule = passwordRuleSchema.safeParse(input.password);
-  if (!rule.success) {
-    throw new DomainError(rule.error.errors[0]?.message ?? "パスワードの形式が正しくありません");
-  }
+  assertPasswordRule(input.password);
 }
 
 /**
@@ -54,19 +48,20 @@ export async function createAdmin(data: CreateAdminInput): Promise<User> {
   const role = data.role ?? "admin";
   assertRoleEnabled(role);
 
-  const softDeletedUser = await findSoftDeletedUser({
-    account: "local",
+  // ソフトデリート済みの管理者を検索。以前の土台のアカウントだけを持つ人も戻す
+  const softDeleted = await findSoftDeletedUser({
+    accounts: ["local", "former"],
     role,
     email: data.email,
   });
 
-  if (softDeletedUser) {
+  if (softDeleted) {
     return restoreSoftDeletedUser({
-      existingUser: softDeletedUser,
+      existingUser: softDeleted.user,
       name: data.name,
       password: data.password,
       role,
-      account: "local",
+      account: softDeleted.account,
     });
   }
 
@@ -83,7 +78,7 @@ export async function createAdmin(data: CreateAdminInput): Promise<User> {
   });
   // 自前の身元の subject(行の id とは別の値)とパスワードの資格のハッシュ
   const subject = randomUUID();
-  const passwordHash = await createHash(data.password);
+  const passwordHash = await hashPassword(data.password);
 
   // 行・状態の履歴(節目 statusChanged)・節目 created・監査を 1 つの節目の TX で
   const user = await withAfterCommit(undefined, async (tx) => {

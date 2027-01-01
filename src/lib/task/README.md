@@ -32,6 +32,7 @@ export const task: OneShotTask = {
 };
 ```
 
+- `pnpm task <名前> --help` はそのファイルの先頭のコメントを出すだけで、走らせない(env も読まない)。先頭のコメントに何をする物か・引数・使い方を書く
 - 引数は `process.argv.slice(3)`(`pnpm task <名前> -- <引数>`、`--` は除く)
 - タスクの間で共有する部品は同じフォルダの `lib.<名前>.ts`(タスクに数えない)。テスト `*.test.ts` も隣に置く
 - 定期実行はされない(`vercel.json` に載らない)。機能の門に掛からない(閉じたドメインのタスクも走る。定期タスクは閉じていれば飛ばす: `src/lib/cron/README.md`)
@@ -51,12 +52,12 @@ export const task: OneShotTask = {
 
 ### バックアップの段(差替点 taskBackup)
 
-書く前にバックアップを取るタスク(上流は切り替えの命令 `auth:switch`)は `taskBackup`(`@/lib/task/node`)を呼ぶ。
+書く前にバックアップを取るタスク(上流は移行 `messaging:overrides-to-simple`)は `taskBackup`(`@/lib/task/node`)を呼ぶ。
 
 ```ts
 import { taskBackup } from "@/lib/task/node";
 
-const input = { label: "auth:switch", tables: ["users", "auth_identities"], args };
+const input = { label: "shop:fill-codes", tables: ["shop_items", "shop_codes"], args };
 await taskBackup.check(input); // 何も書く前: 行き先・道具が無ければ TaskNotStartedError
 const backup = await taskBackup.run(input); // { method, location, ... } をタスクの結果に残す
 ```
@@ -104,7 +105,7 @@ const backup = await taskBackup.run(input); // { method, location, ... } をタ�
 - 入口の合図(D252): 同じ所で本体を `runWithEntryKicks`(`@/lib/drizzle`)で包み、本体の中で積んだ合図(tx の道の送信・送り箱の行)を本体の後にその場で出す(要求の外なので `after()` を使わない)
 
 - 通常の段・期間の外: 今どおり書ける
-- 厳しい段: 本体の db の書き込みは SQL を送る前に `WriteFrozenError`(`write_frozen`)で止まる。通るのは定期タスクの `maintenance: "always"`(「いつも通す」経路、cron の口と同じ `allowFrozenWrites("always-route")`)と、切り替えの命令 `auth:switch`(本体が自分で `allowFrozenWrites("switch-command")` を開く)・段を手で下ろす命令 `setting:maintenance-unlock`(`allowFrozenWrites("manual-unlock")`)だけ。ほかのタスクは許しを開かない
+- 厳しい段: 本体の db の書き込みは SQL を送る前に `WriteFrozenError`(`write_frozen`)で止まる。通るのは定期タスクの `maintenance: "always"`(「いつも通す」経路、cron の口と同じ `allowFrozenWrites("always-route")`)と、段を手で下ろす命令 `setting:maintenance-unlock`(本体が自分で `allowFrozenWrites("manual-unlock")` を開く)と、厳しい段の中で流す持ち込み `auth:firebase-password-import`(`--apply` の時の、資格を書く取引の所だけ `allowFrozenWrites("firebase-password-import")` を開く)だけ。ほかのタスクは許しを開かない
 - 実行の記録(`task_runs`)は範囲の外で書く(厳しい段でも記録は残る)
 - `--due` は今までどおり、厳しい段では `"always"` でない定期タスクを飛ばす
 

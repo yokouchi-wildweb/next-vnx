@@ -13,7 +13,6 @@ import type { AuthAdapter } from "./adapter";
 type FakeUser = {
   uid: string;
   email?: string;
-  phoneNumber?: string;
   disabled: boolean;
   providerData: { providerId: string; uid?: string }[];
 };
@@ -48,17 +47,6 @@ function createFakeFirebaseAuth() {
         user.email = props.email;
       }
       if (typeof props.disabled === "boolean") user.disabled = props.disabled;
-      if ("phoneNumber" in props) {
-        if (props.phoneNumber === null) {
-          delete user.phoneNumber;
-        } else {
-          user.phoneNumber = props.phoneNumber as string;
-          user.providerData.push({ providerId: "phone" });
-        }
-      }
-      if (Array.isArray(props.providersToUnlink)) {
-        user.providerData = user.providerData.filter((p) => !(props.providersToUnlink as string[]).includes(p.providerId));
-      }
       return user;
     },
     async deleteUser(uid: string) {
@@ -109,6 +97,17 @@ test("firebase は口 auth の契約を満たす(偽の Admin Auth)", async () =
   assertAllPass(await authContract.run(adapter));
 });
 
+test("発行元の見分け: どの実装の accountIssuer() も自分の名前になり、外部の提供元と知らない発行元は null", async () => {
+  const { accountBaseOf } = await import("./accountBase");
+  const { createMemoryCredentialStore } = await import("./memoryStore");
+  const firebase = createFirebaseAuthOperations(() => createFakeFirebaseAuth() as unknown as import("firebase-admin/auth").Auth);
+  assert.equal(accountBaseOf(firebase.accountIssuer()), "firebase");
+  assert.equal(accountBaseOf(localAdapter.bind(createMemoryCredentialStore()).accountIssuer()), "local");
+  for (const issuer of ["https://accounts.google.com", "https://access.line.me#provider=1", "https://x.com", "local2", ""]) {
+    assert.equal(accountBaseOf(issuer), null, issuer);
+  }
+});
+
 test("local は store の外を読まない: 渡した store だけに書く", async () => {
   const { createMemoryCredentialStore } = await import("./memoryStore");
   const store = createMemoryCredentialStore();
@@ -116,5 +115,5 @@ test("local は store の外を読まない: 渡した store だけに書く", a
   const { accountId } = await auth.createAccount({ email: "s@example.com", password: "pw-123456" });
   const record = store.records.get(accountId);
   assert.ok(record);
-  assert.match(record.passwordHash ?? "", /^[0-9a-f]{32}:[0-9a-f]{128}$/);
+  assert.match(record.passwordHash ?? "", /^\$argon2id\$/);
 });

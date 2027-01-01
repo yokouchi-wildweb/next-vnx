@@ -69,7 +69,7 @@ before(async () => {
     isConfigured: () => ({ configured: true }),
     bind: () =>
       ({
-        verifyCredential: async () => ({ accountId: "provider-uid", email: null, phoneNumber: null, authTime: null, issuer: "https://securetoken.google.com/test", method }),
+        verifyCredential: async () => ({ accountId: "provider-uid", email: null, authTime: null, issuer: "https://securetoken.google.com/test", method }),
       }) as unknown as import("@/lib/authBackend/server").AuthOperations,
   });
 });
@@ -141,4 +141,17 @@ test("スイッチが切: 一般の利用者の手段 pwd は 403 email_password
   currentUser = { ...row("active"), role: "admin" };
   await createFirebaseSession(input);
   assert.deepEqual(calls.slice(1), ["findIdentity", `lastAuth:${row("active").id}:198.51.100.7`, "token"]);
+});
+
+test("口 auth が自前(local)なら、Firebase の ID トークンは 401。利用者を引かず、何も書かない", async () => {
+  const { createLocalAuthOperations, getAuthAdapter, setAuthAdapterOverride } = await import("@/lib/authBackend/server");
+  const fake = getAuthAdapter();
+  setAuthAdapterOverride({ isConfigured: () => ({ configured: true }), bind: createLocalAuthOperations });
+  try {
+    currentUser = row("active");
+    await assert.rejects(createFirebaseSession(input), (error: { status?: number }) => error.status === 401);
+    assert.deepEqual(calls, []);
+  } finally {
+    setAuthAdapterOverride(fake);
+  }
 });

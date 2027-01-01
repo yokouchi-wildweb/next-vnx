@@ -40,7 +40,6 @@ import { messageRegistry } from "@/registry/messageRegistry";
 import { messagingLayouts } from "@/domains/core/messaging/extensions/messagingLayouts";
 import { configEnabled } from "@/featureGate/node";
 import { assertUpstreamItems as assertUpstreamItemsIn, readForkIdentity } from "@/lib/forkOwnership/node.mjs";
-import { listOneShotTasks, loadOneShotTask } from "../../runner/task/discover";
 import { itemsOf, planExtensions } from "./extensions.mjs";
 
 const ROOT = resolve(import.meta.dirname, "../../..");
@@ -84,7 +83,7 @@ test("1 行スイッチの既定: 何も足さない状態で今までと同じ(
   // NoticeEmail.default・NoticeInApp.default は上流のレイアウト「汎用」の見た目(messaging/plugs/messagingLayouts/notice、指令 54 d5)
   // SimpleEmail.default・SimpleInApp.default は上流のレイアウト「シンプル」の見た目(messaging/plugs/messagingLayouts/simple、D119)
   // ScreenWait.default は画面の本文の読みを待つ間の既定(src/app/_layout/ScreenWait、区切り cc-screen-maker: fork は ScreenWait.replace で丸ごと替える)
-  // backup.default はタスクのバックアップの段の既定(src/lib/task、差替点 taskBackup: pg_dump。切り替えの命令 auth:switch の --backup-to が使う)
+  // backup.default はタスクのバックアップの段の既定(src/lib/task、差替点 taskBackup: pg_dump。移行 messaging:overrides-to-simple の --backup-to が使う)
   const targets = plan.switches.map((s: { target: string }) => s.target).sort();
   assert.deepEqual(targets, [
     "AdminHeader.default",
@@ -145,31 +144,6 @@ test("提供元の出来事 connectionEvents: 上流の項目は auth の lineFr
   if (isTier1) assert.deepEqual(connectionEvents.map((entry) => `${entry.domain}/${entry.name}`), ["auth/lineFriendStatus"]);
 });
 
-test("タスクの走査: 上流のドメインのタスク・移行 17 本、名前の一致と読み込み(置き方の誤りの形は scripts/runner/task/discover.test.ts)", async () => {
-  const tasks = listOneShotTasks(ROOT).filter((t) => t.file.startsWith("src/domains/core/"));
-  assert.deepEqual(tasks.map((t) => t.name), [
-    "analytics:rollup-backfill",
-    "auth:identity-backfill",
-    "auth:identity-check",
-    "auth:switch",
-    "messaging:overrides-to-simple",
-    "outbox:reprocess",
-    "pairedDevice:pair",
-    "purchaseQuota:cleanup",
-    "setting:maintenance-unlock",
-    "user:bulk-change-status",
-    "user:hard-delete",
-    "user:name-dedup",
-    "user:status-history-backfill",
-    "wallet:bulk-grant",
-    "wallet:lots-init",
-    "wallet:lots-init-from-history",
-    "wallet:reverse-history",
-    "walletHistory:reason-key-backfill",
-  ]);
-  for (const file of tasks) assert.equal((await loadOneShotTask(ROOT, file)).name, file.name);
-});
-
 test("システムの連絡: 上流の auth・user の連絡は生成の一覧にあり、レイアウトを持つ", async () => {
   const keys = Object.keys(messageRegistry).filter((key) => key.startsWith("auth.") || key.startsWith("user."));
   assertUpstreamItems(keys, [
@@ -178,6 +152,7 @@ test("システムの連絡: 上流の auth・user の連絡は生成の一覧�
     "auth.emailChange",
     "auth.emailChanged",
     "auth.loginAdded",
+    "auth.loginLocked",
     "auth.passwordChanged",
     "auth.passwordReset",
     "auth.verification",

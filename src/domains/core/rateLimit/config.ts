@@ -36,7 +36,7 @@ const defaults = {
   },
 
   /**
-   * サインアップ: 登録系（サブネット /24 単位）
+   * サインアップ: 登録系（サブネット単位: IPv4 /24・IPv6 /64）
    * 同一サブネットから10分に3回まで
    * iCloud Private Relay 等でIPが分散する攻撃への対策
    * ※ signupRegister とハイブリッドで併用（どちらか先に到達した方で制限）
@@ -47,24 +47,41 @@ const defaults = {
   },
 
   /**
-   * ログイン試行
-   * 同一IPから15分に5回まで
-   * ※ loginSubnet とハイブリッドで併用（どちらか先に到達した方で制限）
+   * 自前のログインの失敗(IP 単位)
+   * 同一IPから15分に20回まで。数えるのは失敗だけ(成功・ロックの断りは数えない)
+   * ※ loginFailureSubnet・loginFailureEmail と併用（どれか先に到達した方で制限）。数え方: src/domains/core/auth/services/server/loginLimit.ts
    */
-  login: {
+  loginFailureIp: {
     windowSeconds: 900,
-    maxRequests: 5,
+    maxRequests: 20,
   },
 
   /**
-   * ログイン試行（サブネット /24 単位）
-   * 同一サブネットから15分に20回まで
-   * iCloud Private Relay やボットネット等でIPが分散する攻撃への対策
-   * ※ login とハイブリッドで併用（どちらか先に到達した方で制限）
+   * 自前のログインの失敗（サブネット単位: IPv4 /24・IPv6 /64）
+   * 同一サブネットから15分に100回まで
    */
-  loginSubnet: {
+  loginFailureSubnet: {
     windowSeconds: 900,
+    maxRequests: 100,
+  },
+
+  /**
+   * 自前のログインの失敗（入力されたメールアドレス単位）
+   * 1時間に20回まで。ログインの成功とパスワードの設定で0に戻る
+   * アカウントのあるメールは、先にアカウントのロック(authConfig.authLockout)が掛かる値にする
+   */
+  loginFailureEmail: {
+    windowSeconds: 3600,
     maxRequests: 20,
+  },
+
+  /**
+   * 本人のパスワードの変更（POST /api/me/password/change。今のパスワードの当て推量の対策）
+   * 同一IPから15分に5回まで
+   */
+  passwordChange: {
+    windowSeconds: 900,
+    maxRequests: 5,
   },
 
   /**
@@ -106,7 +123,7 @@ const defaults = {
   },
 
   /**
-   * インタラクション計測 ingest（サブネット /24 単位）
+   * インタラクション計測 ingest（サブネット単位: IPv4 /24・IPv6 /64）
    * 同一サブネットから1分に300回まで
    * IPが分散するボット等によるカウント水増しへの対策
    * ※ interactionIngest とハイブリッドで併用（どちらか先に到達した方で制限）
@@ -128,7 +145,7 @@ const defaults = {
   },
 
   /**
-   * インタラクション計測バッチ ingest（サブネット /24 単位）
+   * インタラクション計測バッチ ingest（サブネット単位: IPv4 /24・IPv6 /64）
    * 同一サブネットから1分に120回まで
    * IPが分散するボット等によるカウント水増しへの対策
    * ※ interactionBatch とハイブリッドで併用（どちらか先に到達した方で制限）

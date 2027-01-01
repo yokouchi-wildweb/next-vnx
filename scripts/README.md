@@ -17,7 +17,7 @@ pnpm generate [<対象>]                           # 生成器
 pnpm task <ドメイン>:<名前> | <定期タスク> | --list | --due | --resolve <runId> succeeded|failed
 pnpm ops <対象> <動作> [<引数>...]               # 手で行う操作と閲覧
 pnpm workflow <対象> <動作> [<引数>...]          # 開発の進め方の道具
-pnpm forge                                       # 宣言(domain.json + entity.json)/ role.json / profile.json から生成 + 検査を一度に
+pnpm forge                                       # 宣言(domain.json + entity.json)/ role.json から生成 + 検査を一度に
 pnpm e2e                                         # 動いているアプリを外から見るテスト(tests/e2e、playwright)
 pnpm db:push | db:push:check                     # スキーマを DB に反映 / 読むだけの差分(push は人が打つ)
 pnpm live | live:app | live:room | live:all      # デプロイ(本番は確認が要り、セーフポイントの上かを 1 行出す。アプリは HEAD の中身だけを上げる)
@@ -30,6 +30,7 @@ pnpm live | live:app | live:room | live:all      # デプロイ(本番は確認�
 
 ```bash
 pnpm ops setup env                                  # .env.development と .env.production を作る(最初の一歩)
+pnpm ops setup firebase-password-keys [--env <段階>]   # Firebase のパスワードのハッシュの鍵 4 つを読んで env のファイルに書く(値は出さない)
 pnpm db:push && pnpm ops db seed --all              # DB を作ってシードを入れる
 pnpm ops db inspect tables | describe <表> | count [表] | query "SQL" | seqscans [--min-rows=<n>] | triggers   # seqscans = seq scan で多く読まれる表、triggers = アプリの表のトリガー(上流の表にあれば終了コード 1)。どちらも読むだけ
 pnpm ops db clear [--all]                           # データを消す(閉じた機能の表は選べない)
@@ -71,7 +72,7 @@ pnpm generate cron -- --plan hobby|pro              # vercel.json の crons を�
 
 | 分類 | 置く物 | 呼び方 | 今の対象 |
 |---|---|---|---|
-| `structure/` | 生成器と検査器。全部どこかの段階(phase.json)に乗る | `pnpm generate <対象>` / `pnpm check <対象>` | admin-menu・bundle・business・cache・config・config-overrides・cron・cycles・district-map・domain・domain-tables・eslint・extensions・forge・legal・lib-package・lockfile・message・next-config・proxies・registry・role・routes・styles・typecheck |
+| `structure/` | 生成器と検査器。全部どこかの段階(phase.json)に乗る | `pnpm generate <対象>` / `pnpm check <対象>` | admin-menu・bundle・business・cache・config・config-overrides・cron・cycles・district-map・domain・domain-tables・eslint・extensions・forge・legal・lib-package・lockfile・message・next-config・proxies・registry・role・routes・styles・typecheck・user-menu |
 | `workflow/` | 開発の進め方の道具(ワークツリー・規則と notice とスキルの書式の検査・所有の検査・開発サーバーのタブ・tmux・確認用の管理者・開発中の確かめの入口・普通のセッション同士の連絡・手元の Claude Code の設定・auto-memory と文脈の行の事実・リポの名のパスの検査) | `pnpm workflow <対象> <動作>`(段階に乗る物は `pnpm check <対象>` も) | agent-terminal・backend-selection・context・dev-admin・dev-tab・devcheck・local-migrations・local-settings・memory・notices・ownership・peer・repo-json・repo-paths・rules・skills・tmux-launch・worktree |
 | `runner/` | 入口と、テスト・運用コマンド・シードを動かすランナー、書く入口の守り | `pnpm test` / `pnpm task` / `pnpm check` / `pnpm ops db seed` の中身 | entries・phases・guard・preload・seed・task・test |
 | `operations/` | 手で行う操作と閲覧(DB・Firestore・データ・デプロイ・初期化・storage・ルーム・メール・機能の入切・Claude API・Vercel) | `pnpm ops <対象> <動作>` | business・claude・data・db・deploy・features・firestore・legal・mail・room・setup・storage・vercel |

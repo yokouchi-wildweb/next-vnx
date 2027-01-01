@@ -16,6 +16,7 @@ import {
 import { assertRoleEnabled } from "@/domains/core/user/utils/roleHelpers";
 import { recordStatusTransition } from "@/domains/core/user/services/server/statusHistory";
 import { userBase } from "../../userBase";
+import { assertPasswordRule } from "./assertPasswordRule";
 import { providerAccountItem } from "./providerAccount";
 import { restoreSoftDeletedUser } from "./restore";
 import { getPublicColumns } from "@/lib/crud/server";
@@ -36,9 +37,7 @@ function validateInput(input: CreateGeneralUserInput): void {
     throw new DomainError("メールアドレスを入力してください");
   }
 
-  if (!input.password) {
-    throw new DomainError("パスワードを入力してください");
-  }
+  assertPasswordRule(input.password);
 }
 
 /**
@@ -57,21 +56,20 @@ export async function createGeneralUser(input: CreateGeneralUserInput): Promise<
   // (原子性は insert 時のガードで担保。insert が失敗したら作ったアカウントは消す)
   await assertUserNameAvailable(data.name);
 
-  // ソフトデリート済みユーザーを検索（提供元のアカウントを作る前に実行）
-  const accountKind = generalAccountKind();
-  const softDeletedUser = await findSoftDeletedUser({
-    account: accountKind,
+  // ソフトデリート済みユーザーを検索（提供元のアカウントを作る前に実行）。以前の土台のアカウントだけを持つ人も戻す
+  const softDeleted = await findSoftDeletedUser({
+    accounts: [generalAccountKind(), "former"],
     role,
     email: data.email,
   });
 
-  if (softDeletedUser) {
+  if (softDeleted) {
     return restoreSoftDeletedUser({
-      existingUser: softDeletedUser,
+      existingUser: softDeleted.user,
       name: data.name,
       password: data.password,
       role,
-      account: accountKind,
+      account: softDeleted.account,
     });
   }
 

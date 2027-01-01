@@ -1,6 +1,7 @@
 // src/domains/core/user/entities/user/schema.ts
 
 import { USER_ROLES, USER_STATUSES } from "@/domains/core/user/constants";
+import { PhoneNumberSchema } from "@/domains/core/user/entities/phoneNumber";
 import { UserNameNullishSchema, UserNameSchema } from "@/domains/core/user/entities/userName";
 import { storageMediaValueSchema } from "@/lib/storage";
 import { normalizeEmail } from "@/utils/normalizeEmail";
@@ -20,10 +21,7 @@ export const UserCoreSchema = z.object({
     .transform((value) => emptyToNull(value))
     .transform((value) => (value == null ? value : normalizeEmail(value))),
   lastAuthenticatedAt: z.coerce.date().nullish(),
-  phoneNumber: z
-    .string()
-    .regex(/^\+[1-9]\d{1,14}$/, { message: "電話番号はE.164形式で入力してください" })
-    .nullish(),
+  phoneNumber: PhoneNumberSchema.nullish(),
   phoneVerifiedAt: z.coerce.date().nullish(),
   avatarUrl: storageMediaValueSchema.nullish(),
   signupIp: z.string().nullish(),
@@ -35,7 +33,7 @@ export const UserCoreSchema = z.object({
     .string()
     .nullish()
     .transform((value) => emptyToNull(value)),
-  // セッション失効境界時刻。user の invalidateSessionBoundary(auth の invalidateSessionsForUser が呼ぶ)だけが書く。
+  // セッション失効境界時刻。user の invalidateSessionBoundary(auth の invalidateSessionsForUser と userLifecycle の項目が呼ぶ)だけが書く。
   sessionsInvalidatedAt: z.coerce.date().nullish(),
   user_tag_ids: z.array(z.string()).optional(),
 });
@@ -48,12 +46,12 @@ export const UserOptionalSchema = UserCoreSchema.partial();
  * （update ラッパーは操作者が admin ならこのスキーマを使う）。書けるのは storage binding が通す
  * 「操作者本人が上げた未紐付けの ref」か同じ値・null だけで、他人の画像は 400 になる。
  * パスワードは users に無い: auth の setAccountPassword だけが資格の表に書く。
+ * role は含めない: ロールは changeRole(監査つき)だけが書く(update は今と違う role を 400 で拒む)。
  * status は含めない: 状態は changeStatus など状態の履歴(節目 statusChanged)を書くサービスだけが書く(update は status を 400 で拒む)。
  */
 export const UserUpdateByAdminSchema = UserOptionalSchema.pick({
   name: true,
   email: true,
-  role: true,
   isDemo: true,
   phoneNumber: true,
   adminMemo: true,

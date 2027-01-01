@@ -13,6 +13,7 @@ import { Stack } from "@/components/Layout/Stack";
 import { Para } from "@/components/TextBlocks/Para";
 import { SecTitle } from "@/components/TextBlocks/SecTitle";
 import type { PhoneVerificationMode } from "@/domains/core/phoneVerification/hooks/usePhoneVerification";
+import { formatForDisplay } from "@/domains/core/user/utils/phoneNumber";
 
 export type PhoneNumberStepProps = {
   phoneNumber: string;
@@ -76,12 +77,12 @@ export function PhoneNumberStep({
               現在の電話番号
             </Para>
             <Para size="sm" className="text-muted-foreground">
-              {currentPhoneNumber}
+              {formatForDisplay(currentPhoneNumber)}
             </Para>
           </Stack>
         )}
 
-        <form onSubmit={handleSubmit} className="flex flex-col gap-6">
+        <form method="dialog" onSubmit={handleSubmit} className="flex flex-col gap-6">
           <Stack gap="xs">
             <Label htmlFor="phone-number" className="block text-foreground">
               {isChangeMode ? "新しい電話番号" : "電話番号"}

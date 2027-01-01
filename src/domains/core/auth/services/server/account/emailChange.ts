@@ -1,13 +1,13 @@
 // src/domains/core/auth/services/server/account/emailChange.ts
 //
 // メールアドレスの変更・登録(auth.account、D81 D90 D91 (f)(h) D58 (1) D65)。依存は createEmailChange に渡す(単体テストは偽物、本物の束は ./index.ts)。
-// - requestEmailChange: 新しいアドレスを正規化 → 今と同じ 400 email_unchanged → ほかの利用者(退会者・論理削除の行も = users_email_uq が数える行の全部)が持つ 409 email_taken →
+// - requestEmailChange: 新しいアドレスを正規化 → 今と同じ 400 email_unchanged → ほかの利用者(退会者・論理削除の行も = users_email_uq が数える行の全部)が持つ 409 email_taken(Gmail の点違いも同じアドレスと見る、D178。自分のアドレスの点違いへは変えられる)→
 //   確かめのリンク(kind email_change、user_id = 本人、文脈 = 行き先)を新しいアドレスへ。古いアドレスは使う時まで触らない。
 //   メールの無い利用者も同じ道(『メールを登録』、D91 (f))
 // - confirmEmailChange: 『続ける』の POST だけが呼ぶ(セッションは要らない: リンクが本人を運ぶ)。リンクを使い切る → もう一度ぶつかりを確かめる →
 //   user の書き手 userService.update(資格の操作の 3 段: 意図 → 提供元のログインの名前(パスワードを持つ人だけ)→ 本体の TX で users.email と意図を閉じる)。
 //   users.email が変わるのはここだけ。前にアドレスがあった時だけ、古いアドレスへ知らせ auth.emailChanged(コミットの後、送れなくても変更は止めない)
-// ぶつかりの最後の守りは 02-10 の DB の一意(それまで同時に 2 人が使い切ると重なりうる)
+// ぶつかりの最後の守りは DB の一意 users_email_uq(同時に 2 人が使い切っても片方は 409)
 
 import { DomainError } from "@/lib/errors";
 import { sanitizeRedirectPath } from "@/lib/url";
@@ -31,7 +31,7 @@ export class EmailTakenError extends DomainError {
 export type EmailChangeDeps = {
   /** 本人の今のアドレス(利用者が居なければ undefined、アドレスが無ければ null) */
   currentEmailOf: (userId: string) => Promise<string | null | undefined>;
-  /** 正規化したアドレスを持つ利用者の id(論理削除の行も) */
+  /** 正規化したアドレスと同じ受信箱を持つ利用者の id(論理削除の行も、Gmail は点違いも) */
   holdersOf: (normalizedEmail: string) => Promise<string[]>;
   issueLink: (input: IssueLinkInput<"email_change">) => Promise<{ expiresAt: Date }>;
   consumeLink: (token: string, kind: "email_change") => Promise<ConsumedLink<"email_change">>;

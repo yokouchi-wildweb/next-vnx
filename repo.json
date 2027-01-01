@@ -1,6 +1,18 @@
 {
   "repo_id": "next-vnx",
   "tier": "leaf",
+  "agent": {
+    "browser": "auto",
+    "db_delete": "auto",
+    "db_push": "manual",
+    "db_write": "auto",
+    "deploy": "manual",
+    "env_add": "auto",
+    "env_production": "manual",
+    "login": "auto",
+    "peer": "auto",
+    "server": "auto"
+  },
   "vercel": {
     "plan": "pro"
   }

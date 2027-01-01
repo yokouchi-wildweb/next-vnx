@@ -15,6 +15,7 @@ import {
   type ReelManifestFragment,
   type ReelValidationReport,
 } from "@/lib/seamlessVideo";
+import { err } from "@/lib/errors";
 import { uploadToStorage } from "@/lib/storage";
 import { useToast } from "@/lib/toast";
 import { Button } from "@/components/Button/Button";
@@ -53,8 +54,10 @@ function uploadFile(file: File): Promise<string> {
   });
 }
 
+// 初めの枠の id は位置で決める: 描画の中で乱数を作ると、ビルドの時に先に作る HTML が壊れる(src/lib/screens/README.md の「Cache Components とこのリポ」)
+const makeInitialSlots = (n: number): Slot[] => Array.from({ length: n }, (_, i) => ({ id: `initial-${i}` }));
+/** 押した時に足す枠 */
 const makeSlot = (): Slot => ({ id: crypto.randomUUID() });
-const makeSlots = (n: number): Slot[] => Array.from({ length: n }, makeSlot);
 
 // 環境サポート(不変)を useSyncExternalStore で読む
 type EnvSupport = { mse: boolean; webAudio: boolean };
@@ -86,7 +89,7 @@ const fmtSec = (s: number | null | undefined) => (s == null ? "—" : `${s.toFix
 export function SeamlessAvDemo() {
   const env = useSyncExternalStore(subscribeEnv, getClientEnv, getServerEnv);
 
-  const [slots, setSlots] = useState<Slot[]>(() => makeSlots(INITIAL_SLOTS));
+  const [slots, setSlots] = useState<Slot[]>(() => makeInitialSlots(INITIAL_SLOTS));
   const [report, setReport] = useState<ReelValidationReport | null>(null);
   const [valBySlot, setValBySlot] = useState<Record<string, ReelFragmentValidation>>({});
   const [logs, setLogs] = useState<string[]>([]);
@@ -255,7 +258,7 @@ export function SeamlessAvDemo() {
       setShareUrl(`${window.location.origin}/demo/seamless-av/play`);
       showToast("保存しました。共有 URL を発行しました", "success");
     } catch (e) {
-      showToast(e instanceof Error ? e.message : "保存に失敗しました", "error");
+      showToast(err(e, "保存に失敗しました"), "error");
     } finally {
       setSaving(false);
       setSaveMsg(null);
@@ -580,7 +583,7 @@ export function SeamlessAvDemo() {
             {ended && <Para size="sm" className="text-success-text">演出終了（onEnded 発火）</Para>}
             {error && (
               <Para size="sm" className="text-destructive-text">
-                エラー: {error.message}
+                エラー: {err(error, "動画を再生できませんでした")}
               </Para>
             )}
           </Stack>

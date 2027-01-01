@@ -1,9 +1,9 @@
-// src/domains/core/setting/fields/maintenance.ts
+// src/domains/core/setting/plugs/settingFields/maintenance.ts
 // メンテナンスの入切と期間(1 つのキー: 片方だけ変えると意味が壊れる値は部分を持つ 1 つのキーにする)。
 // 判定は ../utils/maintenanceWindow.ts の activeMaintenanceLevel(期間の中なら段、外なら null)。読み手は settingService と /maintenance の loader。
 // 段 level: normal(通常: 今までのメンテ) | strict(厳しい: 書き込みは maintenance: "always" の route だけ、cron も "always" だけ。画面は同じ)。
 // level は設定画面に出さない(ui の parts に無い): strict では管理者の保存も 503 になり画面から戻せなくなるため。
-// 立てて戻すのは切り替えの命令・codeValues・終了日時(endAt)だけ(src/domains/core/setting/README.md「メンテナンスの段」)
+// 立てて戻すのは codeValues・終了日時(endAt)だけ(src/domains/core/setting/README.md「メンテナンスの段」)
 
 import { z } from "zod";
 

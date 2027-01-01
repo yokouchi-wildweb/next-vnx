@@ -4,7 +4,8 @@
 
 ユーザー管理の core ドメイン。ユーザーテーブル `users`・ロールの定義・状態とその遷移の記録・表示名の規則・退会と削除の後始末を持つ。
 
-- メールは正規化した形で持ち、1 メール 1 アカウント(部分一意 `users_email_uq`、退会・論理削除の行も、D73)。パスワード・ロックの数・ログインの身元は auth の身元と資格の表にある。users の古い列(`provider_type`・`provider_uid`・`local_password`・ロックの列)は 02-9 の形で宣言だけ残り、書き手は無く、読むのは auth の切り替えと守りだけ(D121、消すのは計画書 03)
+- メールは正規化した形で持ち、1 メール 1 アカウント(部分一意 `users_email_uq`、退会・論理削除の行も、D73)。本人の登録とメールの変更は Gmail の点違いも同じ人と見る(D178、API.md)。パスワード・ロックの数・ログインの身元は users に無い(auth の身元と資格の表)
+- 電話番号は 1 番号 1 人(一意の列 `phone_number`)で、退会・論理削除した人の番号は空く。凍結(`banned`)された人の番号だけは、削除した後も残る(決まりは [Internals.md「電話番号」](./Internals.md#電話番号))
 - 文書の分け方: 一覧と型・口の契約は `API.md`、仕組み(ロールの流れ・利用できる利用者・表示名の一意性・削除・状態の履歴)は `Internals.md`
 
 ### ユーザーステータス
@@ -13,22 +14,22 @@
 
 | ステータス | ラベル | 意味 | 主な遷移元 |
 |-----------|--------|------|-----------|
-| `pending` | 仮登録(02-6 で作られなくなった古い行) | 前の流れの本登録の前の行(02-9 の切り替えで消す) | - (本登録の送信が同じ users.id で `active` に戻す) |
+| `pending` | 仮登録(新しくは作られない) | 本登録の前の古い行 | - (本登録の送信が同じ users.id で `active` に戻す) |
 | `active` | 有効 | 通常利用可能 | 本登録フォームの送信・`withdrawn` からの戻り（`registration/createSignupUser.ts`）、`inactive` から復帰（accountLifecycle の `reactivate.ts`） |
 | `inactive` | 休会中 | ユーザー自身による一時休止 | `active` から本人操作（accountLifecycle の `pause.ts`） |
 | `suspended` | 処分保留 | 管理者による一時的な利用制限（復帰可能） | 管理者のステータス変更 |
 | `banned` | 永久追放 | 規約違反等による恒久的な利用停止 | 管理者のステータス変更 |
-| `security_locked` | セキュリティロック | 不正ログイン試行の検知等によるロック | ローカルログインのロックアウト（`wrappers/lockoutPolicy.ts`）等 |
-| `withdrawn` | 退会済み | 退会済み（再サインアップで `pending` に戻り再入会できる） | `active` から本人退会（accountLifecycle の `withdraw.ts`）、管理者のソフトデリート |
+| `security_locked` | セキュリティロック | 不正ログイン試行の検知等によるロック | 自前のパスワードの続けての失敗（移すのは `userService.lockForSecurity`、数える決まりは auth の `authConfig.authLockout`。上流の値では管理者だけ）・管理者の変更 |
+| `withdrawn` | 退会済み | 退会済み（登録し直すと同じ users.id で `active` に戻る） | `active` から本人退会（accountLifecycle の `withdraw.ts`）、管理者のソフトデリート |
 
 | 定数 | 値 | 用途 |
 |------|-----|------|
 | `USER_AVAILABLE_STATUSES` | `active` | サービス利用可能 = ログイン済みとして扱うステータス。ページの守り(guard.ts / createLoader)の `allowStatuses` 既定値、API の Factory の認可（`apiAccess` の evaluateApiAccessRule、`allowStatuses` の既定値）が参照 |
-| `USER_REGISTERED_STATUSES` | `active` / `inactive` / `suspended` / `banned` / `security_locked` | 本登録済み = 再登録不可。サインアップ時の既存ユーザー判定（`auth/services/server/registration.ts`）が参照 |
+| `USER_REGISTERED_STATUSES` | `active` / `inactive` / `suspended` / `banned` / `security_locked` | 本登録済み = 再登録不可。auth の重複の確かめ・パスワードの再設定・以前の土台の人の判断が参照 |
 
 「利用不可」グループは `!USER_AVAILABLE_STATUSES.includes(status)` で表現できるため定義しない。
 
-`active` 以外でログインした場合の扱いは範囲の守りの `statusRedirects` が振り分ける（`(user)/(protected)/guard.ts`: `inactive` → `/reactivate`、`suspended` / `banned` / `security_locked` → `/restricted`、`pending` / `withdrawn` → ログアウトしてサインアップへ）。ログイン時点で拒否されるステータスの詳細は auth ドメインの `localLogin.ts` / `firebaseSession.ts` を参照。
+`active` 以外でログインした場合の扱いは範囲の守りの `statusRedirects` が振り分ける（`(user)/(protected)/guard.ts`: `inactive` → `/reactivate`、`suspended` / `banned` / `security_locked` → `/restricted`、`pending` / `withdrawn` → ログアウトしてサインアップへ。退会は全部の端末のセッションを終わらせるので、退会者は普通ここへ来ず、未ログインとして `/login` へ行く）。ログイン時点で拒否されるステータスの詳細は auth ドメインの `localLogin.ts` / `firebaseSession.ts` を参照。
 
 ステータス遷移の記録は ステータス遷移履歴(表 = [API.md「ステータス遷移履歴の表」](./API.md#ステータス遷移履歴の表user_status_histories)、記録の仕組み = [Internals.md「ステータス遷移履歴」](./Internals.md#ステータス遷移履歴user_status_histories))、操作の監査は audit_logs（`user.withdrew` / `user.status.changed` 等）が担う。
 
@@ -37,12 +38,14 @@
 users の行を書くのは `services/server` だけ(状態の履歴と節目 userLifecycle を必ず通すため)。他のドメインは `userBase` も `UserTable` の書き込みも使わず、`userService` の名前のある入口を呼ぶ:
 
 - 状態: 管理者の変更 `changeStatus(input, tx?)` / 退会 `withdrawUser({ userId, fromStatus, trigger, tx })`(tx 必須)/ 休会 `pauseUser({ userId, fromStatus, tx? })`(inactive、trigger `self_pause`)/ 復帰 `reactivateUser({ userId, fromStatus, tx? })`(active、trigger `self_reactivate`)。どれも状態と履歴(節目 statusChanged)を 1 つの節目の TX で書く。tx を渡すなら一番外は `withAfterCommit`(`@/lib/drizzle`)。どの状態から休会・復帰できるかの判定と監査(`user.paused` 等)は呼び手(accountLifecycle)の業務の決まり
-- セッション失効の境界: `invalidateSessionBoundary(userId, tx?)` が `sessions_invalidated_at` を今にして時刻を返す(それより前の JWT が無効になる)。提供元の側の失効と監査は auth の `invalidateSessionsForUser`(banned / security_locked への遷移では auth の userLifecycle の項目が TX の中でこれを呼ぶ)
-- 提供元のアカウントの副作用(物理削除の時の削除・ban の時の取り消しと無効化)は user が呼ばない: auth の userLifecycle の項目が節目の TX で送り箱に積む。ログインの名前(メール・電話)は書き手が受け口 userProviderAccount の `setLoginEmail` / `setLoginPhone` を呼ぶ
-- アカウントの種類と身元は auth の身元の表(user は auth を読まず、受け口 userProviderAccount の項目を通す): 自前の身元 `localAccountOf`・選んだ実装のアカウント `providerAccountOf`・ログインの発行元 `loginIssuersOf`。ゲストのデモの条件は「is_demo かつメールなし かつ身元なし」(demo の `utils/guestDemoUser.ts`、身元の有無は auth の読み口)
+- セッション失効の境界: `invalidateSessionBoundary(userId, tx?)` が `sessions_invalidated_at` を今にして時刻を返す(それより前の JWT が無効になる)。提供元の側の失効と監査は auth の `invalidateSessionsForUser`(banned / security_locked / withdrawn への遷移では auth の userLifecycle の項目が TX の中でこれを呼ぶ)
+- 提供元のアカウントの副作用(物理削除の時の削除・ban の時の取り消しと無効化)は user が呼ばない: auth の userLifecycle の項目が節目の TX で送り箱に積む。ログインの名前(メール)は書き手が受け口 userProviderAccount の `setLoginEmail` を呼ぶ。電話番号は `users.phone_number` だけが持ち、提供元へ書かない
+- アカウントの種類と身元は auth の身元の表(user は auth を読まず、受け口 userProviderAccount の項目を通す): 自前の身元 `localAccountOf`・選んだ実装のアカウント `providerAccountOf`・ログインの発行元 `loginIssuersOf`・ソフトデリート済みの人の以前の土台のアカウント `formerAccountOf`。ゲストのデモの条件は「is_demo かつメールなし かつ身元なし」(demo の `utils/guestDemoUser.ts`、身元の有無は auth の読み口)
 - ログインできる利用者の作り手(管理者・管理画面の一般利用者・デモの管理者と一般利用者・復元)は行と同じ節目の TX で身元を書く: 自前のパスワード = `linkLocalAccount({ userId, subject, passwordHash }, tx)`(自前の身元・login の許可・パスワードの資格)、提供元のアカウント = `settle`。ゲスト・シードのデモ利用者は身元を持たない(D97)
 - 提供元のアカウントを作る・消す・パスワードを書くのも user は提供元(Firebase など)を直に呼ばない: 管理画面の一般利用者の作成(`createGeneralUser`)・デモの一般利用者の作成(`createDemoUser`)・ソフトデリートからの復元(`restoreSoftDeletedUser`)は受け口 `userProviderAccount`(0〜1 個、上流は auth の `plugs/userProviderAccount/providerAccount.ts`、auth の資格の操作を通す)に頼む。同じメールは 409・ほかの提供元の誤りは 500・復元のパスワードの書き込みの失敗は 500(今までと同じ)。行の作成が失敗したら作ったアカウントを消す(`remove`)。項目が無い構成では一般利用者をパスワードで作れない(500)
-  - 資格の操作の 3 段: 項目の `create` / `setPassword` / `setLoginEmail` / `setLoginPhone` は取引の外で呼び(意図 → 提供元)、書き手は自分の節目の TX の中で `settle(intent, userId, tx)` を呼んで意図を閉じる。提供元に写すのは資格だけ(表示名は渡さない)。詳細: src/domains/core/auth/API.md「資格の操作」
+  - ソフトデリートからの復元で拾う行(`findSoftDeletedUser`): 同じメール・作るロールと同じ区分・その区分の種類のアカウントを持つ行だけ。管理者 = 自前の身元、一般 = 口 auth が `local` なら自前の身元、ほかは選んだ実装のアカウント(`generalAccountKind`)。区分が違う行には触れず、同じメールの 409 になる
+    - 口 auth が `local` で、以前の土台(Firebase など)のログインの身元だけを持つ人も、管理者と一般の作成は拾う(種類 `former`。自前の身元を持つ行が先)。復元の決まりは同じで、行を戻した後に同じ取引で `giveOwnAccount({ userId, passwordHash }, tx)` が自前の資格を持たせる。前の身元と許可はそのまま残る(ログインには使えない)。デモの作成は拾わず 409(実在の人をデモとして戻さない)。ログインのアカウントを 1 つも持たない行(ゲスト・シードのデモ)は 409
+  - 資格の操作の 3 段: 項目の `create` / `setPassword` / `setLoginEmail` は取引の外で呼び(意図 → 提供元)、書き手は自分の節目の TX の中で `settle(intent, userId, tx)` を呼んで意図を閉じる。提供元に写すのは資格だけ(表示名と電話番号は渡さない)。詳細: src/domains/core/auth/API.md「資格の操作」
 - 身元つきの利用者は本登録フォームの送信で auth の `createWithIdentity` が作る(user の書き手 `createSignupUser` を auth だけが呼ぶ)。身元を持たない利用者(デモ・シミュレーター・管理の側の記録)は user の公開の `createIdentitylessUser`(API.md)。user の書き手はロールを必須で受け、登録の既定のロールは auth が決める
 - `update` / `updateSelf` は status を書かない: status を渡すと 400(黙って捨てない)
 
@@ -84,16 +87,25 @@ fork で親の持ち物（基準にある JSON。持ち主は所有の道具の 
 
 - `pnpm generate role -- --toggle <id> --on|--off` → `enabled`
 - `--delete <id> --remove-json` → ロールは `enabled: false`（プロフィールの JSON は残して 1 行で知らせる）
-- `--delete-profile <id>` → `hasProfile: false`（`--remove-json` でもプロフィールの JSON は残す）
+- `--delete-profile <id>` → `hasProfile: false`（プロフィールの登録 `entities/<role>Profile/` は消さない）
 - 自分で足した JSON は今どおり JSON を書く・消す。親の持ち物か見分けられない（親の remote が無い等）時は書かずに止まる
 
 ### 退会済みのユーザーを物理削除する
 
-運用者が退会済みのユーザーの行を消す(切り替えの命令の確かめが止めた退会済みの重複の行など、auth の Internals.md「切り替えの命令」)。
+運用者が退会済みのユーザーの行を消す。
 
 - コマンド(運用者): `pnpm task user:hard-delete -- --users <id>[,<id>...] --reason "<理由>" [--dry-run]`
   - 中身は 1 人ずつ `userService.hardDelete`(監査 `user.hard_deleted`・節目 `hardDeleting`)。消すのは `withdrawn` の人だけで、ほかの状態の人が 1 人でも並びに居れば何も消さずに止める
   - 止める鍵は無い: 打ち直すと消えた人は「見つからない」で飛ばす
+
+### 前に退会した人の電話番号を空ける
+
+退会・削除の時に番号を消す前からの行に残る番号を、運用者が 1 度だけ空ける。
+
+- コマンド(運用者): `pnpm task user:free-ended-phone-numbers`(試し走り、件数だけ)→ `pnpm task user:free-ended-phone-numbers -- --apply`
+  - 番号と id は出さない。何度打ってもよい(済んだ行は当たらない)
+  - 残す行は件数を分けて出す: 凍結された人の行 / 退会の履歴が無い行(凍結されていたか分からない)
+  - 履歴が無い行があれば、先に `pnpm task user:status-history-backfill` で履歴を戻して打ち直す。それでも残る行は、凍結された人がいないと確かめてから `--include-unknown` を足して空ける
 
 ### 状態をまとめて変える
 
@@ -112,7 +124,7 @@ fork で親の持ち物（基準にある JSON。持ち主は所有の道具の 
 // <fork のドメイン>/plugs/adminBulkActions/userStatus.tsx
 export const bulkAction: UserAdminBulkActionItem = { ...bulkUserStatusAction<User, AdminBulkActionAccess>({ key: "userStatus", lists: ["general"], order: 50 }), domain: "user" };
 ```
-- 1 人ずつ `changeStatus` と同じ道: users の更新・遷移の履歴(trigger `admin_change_status`)・監査 `user.status.changed` を 1 人 1 transaction で書き、確定の後にロック解除の監査(`afterStatusChange`)。banned / security_locked のセッション失効は節目 statusChanged の auth の項目(境界時刻は同じ transaction、提供元の失効と監査は確定の後)。1 人の失敗は他の人を戻さない
+- 1 人ずつ `changeStatus` と同じ道: users の更新・遷移の履歴(trigger `admin_change_status`)・監査 `user.status.changed` を 1 人 1 transaction で書き、確定の後にロック解除の監査(`afterStatusChange`)。banned / security_locked のセッション失効は節目 statusChanged の auth の項目(境界時刻と監査は同じ transaction、提供元の失効は同じ transaction で送り箱に積む)。1 人の失敗は他の人を戻さない
 - 変えられる先: `active` / `inactive` / `suspended` / `banned` / `security_locked`。`withdrawn`(退会の流れ `withdraw` がある)と `pending`(登録の途中)は先に止める
 - 飛ばす: 知らない id・削除済み・既にその状態・`--from` でない・管理者のカテゴリのロール(管理者は 1 人ずつの画面で)
 - `changeStatus(input, tx?)`: tx を渡すと更新・履歴・監査はその transaction の中で書き、確定の後の処理はしない(呼び手が commit の後に `afterStatusChange(before, newStatus, reason)` を呼ぶ)
@@ -209,7 +221,7 @@ const result = await userClient.searchWithProfile("contributor", {
 - 両方指定時は AND 結合。いずれも未指定の場合は通常の `userService.search()` にフォールバック
 
 > API エンドポイント: `GET /api/admin/user/search-with-profile?role=contributor&searchQuery=田中&profileWhere={"field":"prefecture","op":"eq","value":"東京都"}`
-> 検索対象のプロフィールフィールドは `profile.json` の `searchFields` で設定する。`profileWhere` の DSL 詳細は `src/domains/core/userProfile/README.md` を参照。
+> 検索対象のプロフィールフィールドは、プロフィールの登録の `entity.json`（`src/domains/core/userProfile/entities/<role>Profile/`）の `searchFields` で設定する。`profileWhere` の DSL 詳細は `src/domains/core/userProfile/README.md` を参照。
 
 ### 一括更新
 
@@ -416,7 +428,7 @@ const SORT_OPTIONS = [...DEFAULT_USER_LIST_SORT_OPTIONS, { label: "保有コイ�
 ## Extension
 
 - マイページのアカウントの項目・マイページのメニュー・利用者の節目(拡張点 userLifecycle)・登録の完了のメール: `Extension.md`(この README の Extension を分けた文書)
-- 提供元のアカウント(拡張点 userProviderAccount、0〜1 個、上流は auth): 項目の型 `UserProviderAccountItem`(`types/providerAccount.ts`: `create` / `remove` / `setPassword` / `setLoginEmail` / `setLoginPhone` / `settle`、意図の手がかり `UserProviderAccountIntent`)。読み手 `services/server/creation/console/providerAccount.ts`(Overview「他のドメインから users を書く」)
+- 提供元のアカウント(拡張点 userProviderAccount、0〜1 個、上流は auth): 項目の型 `UserProviderAccountItem`(`types/providerAccount.ts`: `create` / `remove` / `setPassword` / `setLoginEmail` / `settle`、意図の手がかり `UserProviderAccountIntent`)。読み手 `services/server/creation/console/providerAccount.ts`(Overview「他のドメインから users を書く」)
 - 管理のユーザー管理モーダルのタブ: `Extension.md`「管理のユーザー管理モーダルのタブ(拡張点 userAdminManageTabs)」
 - 表示名の予約名: `Extension.md`「表示名の予約名プロバイダ(拡張点 userReservedNames)」
 - 管理一覧の一括操作: 受け口 `adminBulkActions/`(Usage「一括更新」)

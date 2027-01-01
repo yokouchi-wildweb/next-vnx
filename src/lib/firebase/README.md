@@ -4,9 +4,9 @@
 
 Firebase SDK のクライアント・サーバーの初期化と、各種のユーティリティ。閉じた lib(`package.json` の exports)で、外からは 3 つの入口だけで読む。
 
-- `@/lib/firebase`(入口 `.`、client でも server でも読める): client の設定済みの判定 `isFirebaseClientConfigured`(純粋、SDK を読まず初期化しない。サーバーの起動時の知らせの読み手 `@/lib/authBackend` も読む)・誤り `FirebaseNotConfiguredError`・`getFirebasePhoneAuthErrorMessage`・`hasFirebaseErrorCode`、鍵の正規化 `normalizeJsonString`(firebase-admin を読まない純粋な関数。`scripts/operations/storage/iam/iamGrant.ts` も読む)、設定の型 `FirebaseOverride` など
-- `@/lib/firebase/client`(入口 `./client`、読み込むとブラウザの SDK の app を初期化する): `app`・`auth`・`fstore`・`isFirebaseClientConfigured`(`.` と同じ物)・Analytics(根の layout が手で描く常駐の部品 `FirebaseAnalytics` も)・メールのリンクと確認コードの処理
-- `@/lib/firebase/server`(入口 `./server`、Admin SDK): `isFirebaseServerConfigured`・`getServerApp` / `Auth` / `Firestore` / `Storage`・Firebase Auth のユーザー操作
+- `@/lib/firebase`(入口 `.`、client でも server でも読める): client の設定済みの判定 `isFirebaseClientConfigured`(純粋、SDK を読まず初期化しない。サーバーの起動時の知らせの読み手 `@/lib/authBackend` も読む)・誤り `FirebaseNotConfiguredError`・`hasFirebaseErrorCode`、鍵の正規化 `normalizeJsonString`(firebase-admin を読まない純粋な関数。`scripts/operations/storage/iam/iamGrant.ts` も読む)、設定の型 `FirebaseOverride` など
+- `@/lib/firebase/client`(入口 `./client`、読み込むとブラウザの SDK の app を初期化する): `app`・`auth`・`fstore`・`isFirebaseClientConfigured`(`.` と同じ物)・Analytics(根の layout が手で描く常駐の部品 `FirebaseAnalytics` も)
+- `@/lib/firebase/server`(入口 `./server`、Admin SDK): `isFirebaseServerConfigured`・`getServerApp` / `Auth` / `Firestore` / `Storage`・Firebase Auth のユーザー操作・プロジェクトのハッシュの鍵の読み出し `readPasswordHashKeys`
 - 設定: `config.ts`(既定 + 上書き `src/config/lib/firebase.config.ts`)。lib の中は env を読まない(Usage「設定」)
 - ファイル: [src/lib/storage](../storage/README.md)(Firebase Storage のクライアント SDK の経路は無い。リポ直下の `storage.rules` は全拒否)
 - 使う時・直す時の決まりは札 .claude/rules/items/lib/firebase.md にある。この README は使い方と仕組み
@@ -25,11 +25,18 @@ export default {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
   // authDomain・projectId・storageBucket・messagingSenderId・appId・measurementId も同じ形(NEXT_PUBLIC_FIREBASE_*)
   serviceAccountKey: () => process.env.MY_SERVICE_ACCOUNT_KEY,
+  passwordHashKeys: {
+    signerKey: () => process.env.FIREBASE_PASSWORD_HASH_SIGNER_KEY,
+    // saltSeparator・rounds・memCost も同じ形(FIREBASE_PASSWORD_HASH_*)
+  },
 } satisfies FirebaseOverride;
 ```
 
 - 公開の値(`FirebasePublicConfig`: `apiKey`・`authDomain`・`projectId`・`storageBucket`・`messagingSenderId`・`appId`・`measurementId`): `process.env.NEXT_PUBLIC_*` をこの字面で書く(client ではビルド時に埋め込まれる。変数を介すと埋め込まれない)。既定はすべて `""`(= 未設定)
 - サーバーだけの値(`FirebaseServerConfig`: `serviceAccountKey`): 呼んだ時に読む関数。`./server` の中でだけ、Admin を使う時に毎回呼ぶ(読み込み時には読まない)。関数の本体は client にも載るが、値は載らない(埋め込まれるのは `NEXT_PUBLIC_*` だけ)
+- パスワードのハッシュの鍵(`passwordHashKeys`、サーバーだけの値): Firebase から持ち込んだパスワードを自前のログインで照らす時だけ要る 4 つ。1 つずつ、呼んだ時に読む関数。入口 `.` の `firebasePasswordHashKeys()` が 4 つの今の値を返す(空の物も字面のまま)
+  - 読み手は `@/lib/authBackend` の自前の照合だけ。Admin SDK を読まずに済むように `./server` ではなく `.` に置く。client で呼んでも env が無いので値は出ない
+  - 埋め方: `pnpm ops setup firebase-password-keys`(Firebase から読んで env のファイルに書く。[scripts/operations/setup](../../../scripts/operations/setup/README.md))。手で取る所は Firebase コンソールの Authentication > Users > パスワード ハッシュのパラメータ。持ち込みをしないリポは空のまま(ほかの動きは変わらない)
 - 別の env の名前で読みたい fork は自分の上書きの右辺を変える
 
 ### Firebase Analytics を使う
@@ -161,16 +168,24 @@ useEffect(() => {
 
 `@/lib/firebase/server`（`server/authAdmin.ts`。Firebase Auth ユーザー操作。`uid` は Firebase のアカウントの id = その身元の subject）
 
+- `firebaseProjectId()` — 設定の projectId（空なら null）。Admin SDK を起こさないので、鍵の誤りで投げない
 - `getAuthUser(uid)` — 存在しなければ null
 - `deleteAuthUser(uid)` / `disableAuthUser(uid)` / `enableAuthUser(uid)` / `revokeAuthTokens(uid)` — 対象ユーザーが既に存在しない場合は警告ログのみで正常終了
+  - 正常終了にする誤りは `auth/user-not-found` だけ。権限の不足・API の停止・通信の失敗などは投げたまま
+  - Firebase Auth を一度も用意していないプロジェクトの誤り `auth/configuration-not-found` も投げたまま。公式の説明は無く（SDK の説明は「指定した ID の設定が無い」だけ）、実物の応答で見た。「消す物が無い」と受け取るかは呼び手が決める（受け取るのは auth の送り箱の処理 `auth.deleteCustomTokenAccount` だけ）
 
-### クライアント側ヘルパー(`@/lib/firebase/client`。Firebase Auth の確認コード)
+`@/lib/firebase/server`(`server/passwordHashConfig.ts`。プロジェクトがパスワードのハッシュに使う鍵の元の値)
 
+- `readPasswordHashKeys(): Promise<{ signerKey, saltSeparator, rounds, memCost }>` — Firebase のプロジェクトの設定を 1 回読む(読むだけ。`GET https://identitytoolkit.googleapis.com/admin/v2/projects/<プロジェクト>/config` の `signIn.hashConfig`、時間切れ 10 秒)。プロジェクトは設定の `projectId`、`signerKey` と `saltSeparator` は API の base64 のまま。値は秘密なので、出さない・ログに書かない
+- `FirebaseHashConfigUnavailableError` — 権限が無い(403)か、応答にハッシュの設定が無い。文は要る権限の名前と付け方で、値は持たない。ほかの失敗(API が止まっている・時間切れなど)は誤りのコードだけを持つ `Error`
+- 要る権限: `firebaseauth.configs.get` と `firebaseauth.configs.getHashConfig`。付ける人 = ロールを作れて IAM を変えられる人か、プロジェクトのオーナー
+  - 画面: Google Cloud コンソール > IAM と管理 > ロール で 2 つの権限を持つロールを作り、IAM でサービスアカウントに付ける
+  - 命令: `gcloud iam roles create <ロールID> --project=<プロジェクト> --permissions=firebaseauth.configs.get,firebaseauth.configs.getHashConfig` の後に `gcloud projects add-iam-policy-binding <プロジェクト> --member=serviceAccount:<メール> --role=projects/<プロジェクト>/roles/<ロールID>`
+  - 外す: 同じ引数で `gcloud projects remove-iam-policy-binding`
 
 ### 誤り(`@/lib/firebase`。`errors.ts`)
 
 - `FirebaseNotConfiguredError(side)`: 未設定で触れたときの誤り。`side` = `"client"` | `"server"`。共通の親 `BackendNotConfiguredError`(`@/lib/errors`)を継ぐ(`port` `"firebase"`、`missing` = client は `NEXT_PUBLIC_FIREBASE_API_KEY`・`NEXT_PUBLIC_FIREBASE_PROJECT_ID`、server は `MY_SERVICE_ACCOUNT_KEY`)
-- `getFirebasePhoneAuthErrorMessage(error, fallbackMessage)`: 電話番号の認証の Firebase エラーを日本語の文言にする
 - `hasFirebaseErrorCode(error, expectedCode)`: Firebase エラーのコードが `expectedCode` か(型ガード)
 
 ### Analytics
@@ -242,7 +257,7 @@ Google Analytics 4 では以下の推奨イベントを使用すると、自動�
 - 判定は「未設定」だけ。設定済みで初期化・接続に失敗した場合は理由付きの Error / Firebase SDK のエラーになる（`DatabaseNotConfiguredError` と同じ線引き）
 - 全ページに常時マウントされる経路は未設定でも落ちない: `useFirebaseAuthSync`（root layout の `AuthSessionClientProvider` から呼ばれる）と `getFirebaseAnalytics` は `isFirebaseClientConfigured()` でスキップする
 - Firestore の `createFirestoreCrudService`（`@/lib/crud/server`）は構築時に Firestore を解決せず、初回のメソッド呼び出し時に memoize する。これにより `serviceRegistry` 経由で全 API ルートが module 評価時に落ちることを防いでいます。
-- それ以外の消費者（ログイン hooks、メール送信、Storage 等）はガード不要です。未設定で呼べば即座に `FirebaseNotConfiguredError` になり、ユーザーには通常のエラー表示として出ます。
+- それ以外の消費者（ログイン hooks、メール送信、Storage 等）はガード不要です。未設定で呼べば即座に `FirebaseNotConfiguredError` になり、ユーザーには画面ごとの失敗の文が出ます(案内の文は出しません)。ブラウザで起きた時は、開発中だけ、足りない env の案内をコンソールに 1 回出します(`client/notConfigured.ts` の `firebaseClientNotConfigured()`。直に `FirebaseNotConfiguredError("client")` を投げる代わりに使う)。
 
 未設定で動く範囲と、各機能に必要な設定の一覧は手順書の「機能別に必要なバックエンド」を参照してください。
 

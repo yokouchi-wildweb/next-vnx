@@ -3,7 +3,7 @@
 // 口 auth の local の store(credentialStore)の検査(DB なし。user の末端のファインダー・localCredentials・身元の表を偽物に差し替え)。
 // - 記録の写し: accountId = 自前の身元の subject、passwordHash = 資格のハッシュのまま、disabled = 論理削除
 // - メールで引く: 自前の身元の無い利用者は null / id で引く: 身元 → 利用者
-// - update: ハッシュは資格の行と users の古い列(D29)の両方へそのまま(二重にハッシュしない)、displayName・disabled は書かない、tx を渡す
+// - update: ハッシュは資格の行だけへそのまま(二重にハッシュしない)、displayName・disabled は書かない、tx を渡す
 // - create / delete は口から扱わない(AuthOperationUnsupportedError)
 // 実行: pnpm test src/domains/core/auth/services/server/credentialStore.test.ts
 // (package.json に type: module が無いので tsx は CJS として読む → before() で import)
@@ -44,7 +44,7 @@ beforeEach(() => {
   calls.length = 0;
   hash = "aa:bb";
   identity = { id: "idn-1", user_id: "u1", issuer: "local", subject: "uid-1" };
-  user = { id: "u1", email: "admin@example.com", name: "管理者", phoneNumber: null, deletedAt: null };
+  user = { id: "u1", email: "admin@example.com", name: "管理者", deletedAt: null };
 });
 
 const tx = { marker: "tx" } as never;
@@ -56,7 +56,6 @@ test("身元と資格を記録に写す(accountId = 身元の subject、ハッ�
     email: "admin@example.com",
     passwordHash: "aa:bb",
     displayName: "管理者",
-    phoneNumber: null,
     disabled: false,
   });
   user = { ...user, deletedAt: new Date() };
@@ -68,12 +67,12 @@ test("身元と資格を記録に写す(accountId = 身元の subject、ハッ�
   assert.equal(await store.findByEmail("admin@example.com"), null, "自前の身元の無い利用者は null");
 });
 
-test("update はハッシュを資格の行へそのまま、メール・電話は身元の利用者の行へ渡し、displayName・disabled は書かない", async () => {
+test("update はハッシュを資格の行へそのまま、メールは身元の利用者の行へ渡し、displayName・disabled は書かない", async () => {
   const store = createCredentialStore(tx);
-  await store.update("uid-1", { passwordHash: "cc:dd", email: "new@example.com", displayName: "x", disabled: true, phoneNumber: null });
+  await store.update("uid-1", { passwordHash: "cc:dd", email: "new@example.com", displayName: "x", disabled: true });
   assert.deepEqual(calls, [
     ["credential.upsert", "idn-1", "cc:dd", tx],
-    ["users.update", "u1", { email: "new@example.com", phoneNumber: null }, tx],
+    ["users.update", "u1", { email: "new@example.com" }, tx],
   ]);
   calls.length = 0;
   await store.update("other", { email: "x@example.com" });
@@ -83,7 +82,7 @@ test("update はハッシュを資格の行へそのまま、メール・電話�
 test("create / delete は口から扱わない", async () => {
   const store = createCredentialStore();
   await assert.rejects(
-    store.create({ email: "a@example.com", passwordHash: null, displayName: null, phoneNumber: null, disabled: false }),
+    store.create({ email: "a@example.com", passwordHash: null, displayName: null, disabled: false }),
     AuthOperationUnsupportedError,
   );
   await assert.rejects(store.delete("uid-1"), AuthOperationUnsupportedError);

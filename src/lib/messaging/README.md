@@ -16,22 +16,22 @@
 
 ```ts
 import { z } from "zod";
-import { defineMessage } from "@/lib/messaging";
+import { defineMessage, secretVar } from "@/lib/messaging";
 
 export const message = defineMessage({
   key: "auth.verification",
+  label: "メールアドレスの確認", // 管理画面に出す名前(必須)
   category: "emailVerification", // 種別(functional)と送信チャンネル(email)はカテゴリーから引く
-  vars: z.object({ verificationUrl: z.string().url() }),
+  vars: z.object({ verificationUrl: secretVar(z.string().url()) }),
   varNames: { verificationUrl: { alias: "確認のURL", description: "メールアドレスを確かめるリンク" } },
   required: true,
   record: "meta",
-  layout: "link", // レイアウト(messaging の 点 messagingLayouts のフォルダの名前)
+  layout: "simple", // レイアウト(messaging の 点 messagingLayouts のフォルダの名前)
   values: {
     subject: "メールアドレスの確認",
     heading: "メールアドレスの確認",
-    received: "{{recipientName}} 様、{{serviceName}} への登録を受け付けました。",
+    body: "{{recipientName}} 様、{{serviceName}} への登録を受け付けました。\n\n心当たりがない場合は無視してください。",
     button: { label: "確認する", url: "{{verificationUrl}}" },
-    footer: "心当たりがない場合は無視してください。",
   },
 });
 ```
@@ -87,7 +87,7 @@ export const messageOverride = {
 - `record`: 本文の残し方 `meta` | `vars`(既定)| `full`
 - `throttle`: 会話の間引き `{ by: [vars の鍵], mode: "untilRead" | "window", seconds }`
 - `silent`: 静かなお知らせ(既定 false)。true = お知らせ(inApp)の行を静かな行(`metadata.silent = true`)で書く: 受け取り箱の一覧には出し、未読の数と未読だけの一覧(未読のモーダル)には入れない。ほかの送信チャンネルには効かない。上書きで変えられない(送る口 = src/domains/core/messaging/services/server/sendMessage/content.ts、読む側 = services/server/inbox/readState.ts)
-- `layout`(必須): レイアウトの鍵(`src/domains/core/messaging/plugs/messagingLayouts/<名前>/`。上流は simple・notice・link・welcome・statement・alert)。受け口に無い鍵は誤り: 字面は `pnpm check extensions`(messageGuards)、実行時は `validateMessageDefinition` の `layouts`(`unknown_layout`)。無効(`disabled`)のレイアウトも誤り(`disabled_layout`)。上書きで変えられない
+- `layout`(必須): レイアウトの鍵(`src/domains/core/messaging/plugs/messagingLayouts/<名前>/`。上流は simple・notice)。受け口に無い鍵は誤り: 字面は `pnpm check extensions`(messageGuards)、実行時は `validateMessageDefinition` の `layouts`(`unknown_layout`)。無効(`disabled`)のレイアウトも誤り(`disabled_layout`)。上書きで変えられない
 - `values`: レイアウトの欄の中身(欄の鍵 → 値。文字列に `{{鍵}}` を書ける)。レイアウトの欄の zod(`layoutValuesSchema`、カテゴリーの送信チャンネルで使う欄だけ必須)を通る(`invalid_values`)。検査の前に空を「無い」にする(`normalizeLayoutValues` / `normalizeFieldValue`: 画像の空文字・ボタン / リンクの全部が空・空の並び。ボタンの片方だけ空・URL の無いリンクは空の側の誤り)
 - `extras`: fork が足す欄の入れ物
 - 管理者が送る時の宣言(D175・D195。どれも省略でき、今の上流の定義は書かない):
@@ -207,7 +207,7 @@ export const messageOverride = {
 - 置き場: 持ち主のドメインの `<domain>/plugs/recordTargets/<名前>.ts` に `export const recordTarget: MessageRecordTarget = { key, label, messages, enabled?, resolveRecipients, afterSend? }`。fork の物は fork の自分のドメインに置く(上流のドメインの記録でも、requires を付けて自分のドメインに。D26)
 - 鍵 = `<ドメインのフォルダ名>.<ファイル名>` の文字列リテラル(場所とずれる・重なる = `pnpm generate registry` が止める)。管理 API の `target`、送り元の既定 `<鍵>.bulk`
 - `resolveRecipients(recordIds)` → `MessageRecordRecipient[]` = `{ userId, vars, recordIds }`(1 人 1 件。記録ごとか、まとめるかは項目が決める)。`vars` = 記録から埋める連絡の値
-- `afterSend?(sent: MessageRecordTargetSent)`: 定義連絡の送る口の記録の入口で、送信の受け付けの直後に 1 回(投げても送信は戻らない。自由連絡の一括送信は呼ばない、D196)。`sent` = `{ recordIds, dispatchId, counts, channels, message, fields }`(`channels` = 使うと決めた送信チャンネル、`message` = 送った連絡定義の鍵、`fields` = テキストの編集の後の欄の中身、差し込む前の字)
+- `afterSend?(sent: MessageRecordTargetSent)`: 定義連絡の送る口の記録の入口で、送信の受け付けの直後に 1 回(投げても送信は戻らない。管理者に見せたい理由は `DomainError` で投げる。ほかの失敗は画面に決まった文だけが出る。自由連絡の一括送信は呼ばない、D196)。`sent` = `{ recordIds, dispatchId, counts, channels, message, fields }`(`channels` = 使うと決めた送信チャンネル、`message` = 送った連絡定義の鍵、`fields` = テキストの編集の後の欄の中身、差し込む前の字)
 - `messages`: この項目で送れる連絡定義の鍵の並び(文字列リテラルの配列。空も可、D217)。どの鍵も連絡定義があり、その定義の `adminTargets` に `records` があること(書いていない = records)。外れたら `pnpm generate registry` が項目(上書きならそのファイル)と鍵を名指して止める(D218)
 - 上書き: fork は隣の `<名前>.override.ts` に `export const recordTargetOverride = { messages: [...] } satisfies MessageRecordTargetOverride` で `messages` だけを丸ごと差し替える(上書きの点 = `extensionPoints.ts` の `recordTargets`、ほかの鍵は `pnpm check extensions` が止める)。上流の項目(`user.users`・`bankTransferReview.reviews`)に連絡を足す道
 - 生成の一覧 `src/registry/recordTargetRegistry.ts`(`MessageRecordTargetRegistry` = 鍵 → `{ key, domain, target: () => import, override?: () => import }`、絞らない)。読み手は messaging の門番 `loadRecordTarget`(`recordTargetOpen` = 項目の domain の門。閉じていれば null。上書きの `messages` を重ねて返す)を通す
