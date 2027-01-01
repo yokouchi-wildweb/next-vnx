@@ -353,6 +353,14 @@ export { WalletBalanceScreen as default, generateMetadata } from "./_screen/Wall
 - 静的な殻（PPR、使う）: 境界の外は先に描いた殻として配られ、境界の中は要求の時に流れ込む。待つ間は `ScreenWait`（範囲の守りは `<Guard>`）。参照: `node_modules/next/dist/docs/01-app/03-api-reference/05-config/01-next-config-js/cacheComponents.md`
 - Activity による移動（離れた画面の保ちだけ使わない）: Next は離れた画面を外さず React の `<Activity>` で隠し、state と DOM を残す（最大 3 画面）。参照: `node_modules/next/dist/docs/01-app/02-guides/preserving-ui-state.md`
 
+描画の中で時刻と乱数を読まない（公開の画面の "use client" の部品）:
+
+- ビルドの時に殻を描く途中で `Date.now()`・`new Date()`・`Math.random()`・`crypto.randomUUID()`・uuid を読むと、Next はそこで描画を打ち切る。外側の要素の開始タグが要求の時の HTML から抜け、React #418（HTML）が出て画面が全部描き直される（16.4.6 の本番のビルドで確認。`next dev` では出ない）
+- `useState`・`useMemo` の最初の値も描画の中。決まった値にし（並びの id は位置から `initial-0` など）、時刻や乱数は押した時か effect で読む
+- サーバーの部品は `await io()` で要求の時まで待つ（Next の docs の `03-api-reference/04-functions/io.md`）
+- ログインの内側と、DB を読む load の画面は殻に入らないので起きない
+- lint の `react-hooks/purity` が止めるのは `Date.now()`・`Math.random()` を直に読む形だけ（`useState(() => …)`・`new Date()`・UUID・別の関数越しは通る）
+
 使わない背景と理由:
 
 - 実際の障害: 派生リポの本番で、ログアウトしてログインし直した後に前の利用者の状態が画面に残った。戻った画面には前の state・ref が残り、effect は走り直すので、訪れるたびの初期化（取得の印、開いたままの一覧、一度だけの合図）が崩れる（注文 20261126-141109-activity-state-carryover-root-fix）
