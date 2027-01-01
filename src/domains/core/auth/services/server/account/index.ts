@@ -12,6 +12,7 @@ import { userService } from "@/domains/core/user/services/server/userService";
 import type { ConnectionProviderRegistry } from "@/lib/authBackend/server";
 
 import { authConfig } from "../../../config";
+import { connectionUses } from "../../../extensions/connectionUses";
 import { message as emailChangedMessage } from "../../../plugs/messages/emailChanged";
 import { message as loginAddedMessage } from "../../../plugs/messages/loginAdded";
 import { message as passwordChangedMessage } from "../../../plugs/messages/passwordChanged";
@@ -105,6 +106,7 @@ export const { setOwnPassword, changeOwnPassword } = createOwnPassword<ResponseC
 export function accountConnectionsOf(providers: ConnectionProviderRegistry) {
   return createAccountConnections({
     openProviders: () => openConnectionProvidersOf(providers),
+    labelOfUse,
     listIdentities: (userId) => listIdentitiesOfUser(userId),
     listGrants: (userId) => listGrantsOfUser(userId),
     listNames: (userId) => listInfosOfUser(userId, CONNECTION_NAME_INFO),
@@ -116,7 +118,12 @@ export function accountConnectionsOf(providers: ConnectionProviderRegistry) {
   });
 }
 
-/** 開いた提供元(組の一覧に用途が 1 つでもある物、設定 connections の順)と開いた用途の label */
+/** 用途の項目の label(無ければ名前)。門番で外さない: 読むのは label だけで、開いているかは組の一覧(connectionCatalogOf)が決める */
+function labelOfUse(use: string): string {
+  return connectionUses.find((entry) => entry.plug.name === use)?.plug.label ?? use;
+}
+
+/** 開いた提供元(組の一覧に用途が 1 つでもある物、設定 connections の順)と開いた用途の名前 */
 export function openConnectionProvidersOf(providers: ConnectionProviderRegistry): OpenConnectionProvider[] {
   const catalog = connectionCatalogOf(providers.list());
   const out: OpenConnectionProvider[] = [];
@@ -128,7 +135,7 @@ export function openConnectionProvidersOf(providers: ConnectionProviderRegistry)
       entry = { name: provider.name, label: provider.label, issuer: provider.issuer, inAppBrowserUsable: provider.inAppBrowserUsable, uses: [] };
       out.push(entry);
     }
-    entry.uses.push({ use: pair.use, label: pair.useItem.label ?? pair.use });
+    entry.uses.push(pair.use);
   }
   return out;
 }
