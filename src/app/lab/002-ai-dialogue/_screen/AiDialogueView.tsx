@@ -511,7 +511,7 @@ export function AiDialogueView() {
       </Stack>
 
       {/* 入力フォーム */}
-      <form onSubmit={handleSubmit} className="flex gap-2">
+      <form method="dialog" onSubmit={handleSubmit} className="flex gap-2">
         <input
           ref={inputRef}
           type="text"
