@@ -7,13 +7,25 @@
 - 置き場: サーバーの処理 `services/server/`(セッション `session/`・ページの守りに渡す部品 `authorization.ts`・API の Factory に渡す部品 `apiAccess.ts`・強制失効・登録の流れ `signup/`(券・本登録の送信)・確かめのリンク `verificationLinks/`・ログイン・認証のメール)| `/api/auth/*` を呼ぶ ClientService `services/client/` | 公開 hook `hooks/` | 部品 `components/`(SMS 認証の部品は core/phoneVerification、デモのログインは core/demo)| 連絡の定義 `plugs/messages/` | API の Factory の利用者の束 `plugs/routeFactoryUser/session.ts`(点 routeFactoryUser の上流の項目、1 行スイッチ。既定 `session.default.ts`、fork は差替点 `authRouteFactoryUser` で替える)| ページの守りの利用者の束 `plugs/pageGuardUser/session.ts`(点 pageGuardUser の上流の項目、1 行スイッチ。既定 `session.default.ts`、fork は差替点 `authPageGuardUser` で替える)
 - 文書の分け方: 口の契約・形・誤りのコードは `API.md`、仕組み(セッション・クレーム・身元と用途の表・ページの認可・置き場所の検査)は `Internals.md`
 - 提供元のアカウントへの副作用は節目の tx の段で送り箱に積むだけ(取引の中で提供元を呼ばない。どの場面の tx の段でも `getAuthOperations` を呼ぶと `ProviderCallInSceneTxError`、`authPort.ts`): 項目 `plugs/userLifecycle/providerAccount.ts` が hardDeleting で `auth.deleteAccount`(行が消える前に読んだ id)、`plugs/userLifecycle/sessionInvalidation.ts` が banned / security_locked / withdrawn で `auth.revokeSessions`、banned で `auth.disableAccount`(true)、banned → active で `auth.disableAccount`(false)。処理の項目は `plugs/outboxHandlers/`(在らないアカウントは成功 = 何度届いても同じ)。積むのは選んだ実装のアカウントを持つ利用者だけ(身元の表の `providerAccountOf`、API.md「利用者のアカウントの読み口」)。
-  - カスタムトークンのアカウント(Firebase の uid = users.id。`createFirebaseToken`・`localLogin` が、チャットと既定の Firebase アプリのサインインの写しのために発行): 物理削除の hardDeleting で同じ項目が `auth.deleteCustomTokenAccount` も積む。条件は発行と同じ(Firebase の鍵がある = `customTokenAccountsExist`、選んだ実装に依らない。uid は本人の id なので共有の守りは通さない)。在らなくても成功。送り箱が閉じている(開く条件は変えていない: 自前の認証で Firebase の鍵だけある fork)時は積まずに警告 `custom token account kept (outbox closed)` を残し、物理削除は止めない(アカウントは残る)
+  - カスタムトークンのアカウント(Firebase の uid = users.id。`createFirebaseToken`・`localLogin` が、チャットと既定の Firebase アプリのサインインの写しのために発行): 物理削除の hardDeleting で同じ項目が `auth.deleteCustomTokenAccount` も積む。条件は発行と同じ(Firebase の鍵がある = `customTokenAccountsExist`、選んだ実装に依らない。uid は本人の id なので共有の守りは通さない)。在らなくても成功。送り箱が閉じている(開く条件は変えていない: 自前の認証で Firebase の鍵だけある fork)時は積まずに警告を 1 行残し、物理削除は止めない(アカウントは残る)
+    - Firebase の鍵はあるが Firebase Auth を一度も用意していないプロジェクトでは、`auth/configuration-not-found` を「消す物が無い」として警告つきの済みにする(公式の説明は無く、実物の応答で見た)。この仕事だけの扱いで、ほかの仕事は誤りのまま
+  - 以前の Firebase のアカウント(口 auth を firebase から local に移した人): 物理削除の hardDeleting で同じ項目が `auth.deleteFormerAccount` を積む。口が local で、前の Firebase の鍵と projectId が設定に残っている間だけ(鍵を先に外すと、消した人の古いアカウントは Firebase に残る)
+    - uid は行が消える前に身元の行から読む。退会・論理削除の人も。物理削除の取引が戻れば仕事も残らない
+    - 積まない物: ほかのプロジェクトの発行元の身元 | uid = users.id の身元(カスタムトークンの仕事が消す)
+    - 走る時に、まだ誰かのアカウントか(`isAppAccount`)を見て、そうなら消さずに 1 行残して済み。在らなくても済み、ほかの誤りは再試行と隔離
+  - 後の 2 つを積めない時の警告は 1 つの形 `firebase accounts kept on hard delete`: `reason` = `outbox_closed`(送り箱が閉)か `firebase_not_configured`(以前の Firebase の身元を持つ人なのに鍵か projectId が無い)、`kinds` = 積めなかった仕事。誰の事かは書かない
 - ログインの名前(メール)の提供元への書き込みは節目に無い: 書き換える user の書き手(`userService.update` / `updateSelf`、`confirmEmailChange` もこれを通る)が受け口 userProviderAccount の `setLoginEmail`(資格の操作の 3 段)を呼び、節目の TX で settle する。電話番号は提供元へ書かない(利用者の行だけが持つ)
 - 送り箱は上流で既定の開(機能 outbox)。認証の口に firebase を選ぶと宣言の `requiresFeatures: ["outbox"]` で、閉じたままなら生成と検査が止まる。自前の local だけの fork は `src/config/featureGate/switches.config.ts` で閉じてよい
   - auth が送り箱を読むのは `services/server/outboxScope.ts` だけ(門番で確かめる: auth は常設、送り箱は閉じうる): 開 = `withOutbox`・`enqueueOutbox`(押すのは withOutbox のコミットの後か入口の合図、手で押さない)、閉 = ふつうの取引で回し、積むと `OutboxClosedError`(開く条件 D58 (5) が破れた設定 = 鍵を保存する用途を閉じた送り箱で使った)。節目の項目・つながりの道・セッションの失効はここから積む。処理の項目は道具を `ctx.requireDep(name)` で取る(送り箱の値を import しない)
 - 提供元(口 auth、[lib/authBackend](../../../lib/authBackend/README.md))はサーバーのサービスから `services/server/authPort.ts` の `getAuthOperations(tx?)` だけで呼ぶ(選んだ実装に local の store `credentialStore.ts` を束ねた操作)。サービスは Firebase Admin を直に呼ばない。例外はカスタムトークン(`createFirebaseToken`・`localLogin`。チャットと既定の Firebase アプリのサインインの写しのため、口の外)
   - 運用のタスク `pnpm task auth:phone-provider-unlink`(`scripts/tasks/`)も Admin を直に呼ぶ: アプリの利用者のアカウントから電話番号を外す(前の番号は提供元に要らない)。旗なし = 試し走り、`-- --apply` = 本実行。出すのは件数だけで、何度でも打てる
     - 持ち主は同じ段階の DB に聞くので段階ごとに 1 回打つ。`notOurs` が多い時は、同じ Firebase を使う別の段階のアカウントのことがある
+  - 運用のタスク `pnpm task auth:firebase-password-import`: Firebase のパスワードを自前の資格に持ち込む(本人は今のパスワードのまま自前のログインに入れる)。旗なし = 試し走り、`-- --apply` = 本実行。何度でも打てる。打つまでは何も変わらない(認証に firebase を選ぶ fork も)
+    - 移す順の手順(鍵・試し走り・本実行・切り替え・戻り道): [Firebaseから自前のログインへの移行](../../../../docs/setup/Firebaseから自前のログインへの移行.md)
+    - 終わりに日本語のまとめを出し、試し走りは次に打つ命令も出す(一番下の JSON の 1 行のすぐ上)。記録に残るのは件数だけ
+    - `--show-ids` を足すと(試し走りでも本実行でも)、移さなかった人の `users.id` を理由ごとに画面だけに出す。自前のパスワードがもう在る人は出さない
+    - 先に、プロジェクトのハッシュの鍵 4 つを env に入れる: `pnpm ops setup firebase-password-keys --env <段階>`。空・プロジェクトの物と違う・読む権限が無い時は、本実行は何も書かずに止まって直し方を言う(試し走りは同じ事を言って数え続ける)
+    - 件数の意味・移さない理由・かかる時間は [Internals.md](Internals.md) の「Firebase のパスワードの持ち込み」
 - 画面の側の提供元(口 auth の点 authClient、`@/lib/authBackend/client`)はフックから `services/client/authClientPort.ts` の `getAuthClientOperations()` だけで呼ぶ(選んだ実装に local の時のアプリのセッションの操作 = 自前のログイン `localLogin`・`logout` を束ねた操作。local のログインの応答は `AuthClientSignIn.app` で戻り、`requiresReactivation` をそこから読む)
   - 載せたフック: `useEmailPasswordLogin`・`useLogout`・`useChangeOwnPassword`(提供元が持つパスワードの確かめ直し)
   - 文言の表は提供元の誤りの名前で引く: 口の誤りは元の誤りを `cause` に持つので `providerErrorCode(error)` で読む。画面に出す HttpError は `toAuthHttpError`(cause のサーバーの文言を優先)
